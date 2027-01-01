@@ -45,6 +45,10 @@ $code = FogReportWiring::check(
     'storagereport-table'
 );
 FogReportWiring::checkSql($t, 'FOG\Audit\StorageStats');
+FogReportWiring::checkGraphs($t, $db, 'Storage_Report', static function ($start, $end, $graph) {
+    StorageStats::images($start, $end, '', $graph);
+}, [], ['storage-largest']);
+FogReportWiring::checkTiles($t, 'Storage_Report', ['stale'], ['FOG\Audit\StorageStats', '_imagesSql']);
 
 /*
  * 1. The counting rules stay in StorageStats.

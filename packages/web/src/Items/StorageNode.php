@@ -16,7 +16,9 @@ namespace FOG\Items;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\FosTlsPin;
+use FOG\Db\DatabaseManager;
 use FOG\Db\NodeReadSchema;
+use FOG\Db\PDODB;
 use FOG\Exception\ServerFault;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\ContentToken;
@@ -25,8 +27,12 @@ use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
+use FOG\Service\FOGService;
 use FOG\Service\NodeWrites;
 use FOG\Util\FOGLogPaths;
+use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
+use FOG\Util\StoreClash;
 
 /**
  * Storage node handler class.
@@ -45,6 +51,14 @@ class StorageNode extends FOGController
      * @var string
      */
     public $location_url = '';
+    /**
+     * True when StorageGroup::getOptimalStorageNode() chose this node without
+     * knowing the image, for example for a location with no node of its own. Then
+     * another node of the group is as good (#4172).
+     *
+     * @var bool
+     */
+    public $isGroupPick = false;
     /**
      * How long imagingBudgetMbps() keeps a link speed above 0, in seconds.
      *
@@ -82,6 +96,13 @@ class StorageNode extends FOGController
         'pass',
         'key'
     ];
+    /**
+     * What lockRoles() reads of each node.
+     *
+     * @var string
+     */
+    const ROLE_COLUMNS = '`ngmMemberName` AS `name`, `ngmGroupID` AS `group`,'
+        . ' `ngmIsMasterNode` AS `master`, `ngmIsEnabled` AS `enabled`';
     /**
      * Whether a save that makes this node the master takes the flag from the
      * other nodes of the group, as the node pages do. The save then does not
@@ -142,6 +163,19 @@ class StorageNode extends FOGController
             )
             : _('Another storage node of this storage group is no longer a master node, because a storage group can have only one.');
     }
+    /**
+     * The fields that say which folders the node has, and on which machine.
+     *
+     * @var string[]
+     */
+    const PLACE_FIELDS = [
+        'ip',
+        'isExternal',
+        'path',
+        'ftppath',
+        'snapinpath',
+        'sslpath'
+    ];
     /**
      * Builds the request object imagingBudgetMbps() fetches with. Null builds
      * a new FOGURLRequests. A test sets a callable that returns a stub.
@@ -227,7 +261,9 @@ class StorageNode extends FOGController
         'pullHttps' => 'ngmPullHttps',
         // 1 accepts an image capture over HTTPS (#3028). It takes effect
         // only with serveHttps = 1 and a pin.
-        'acceptUpload' => 'ngmAcceptUpload'
+        'acceptUpload' => 'ngmAcceptUpload',
+        // 1 marks a NAS or other storage that runs no FOG software (#3257).
+        'isExternal' => 'ngmIsExternal'
     ];
     /**
      * The required fields.
@@ -240,6 +276,15 @@ class StorageNode extends FOGController
         'ftppath',
         'user',
         'pass'
+    ];
+    /**
+     * The fields stored sealed (#3156).
+     *
+     * @var array
+     */
+    protected $sealedFields = [
+        'pass',
+        'key'
     ];
     /**
      * Additional fields.
@@ -431,27 +476,98 @@ class StorageNode extends FOGController
      * Stores the node. The check is here, so the page, the REST routes, the
      * bulk edit and the import all pass it.
      *
-     * @throws \Exception as assertAssignable() and _assertOnlyMaster()
+     * It also keeps an existing legacy-backed default in sync with the stored
+     * node paths. It locks the nodes before reading either path, as a default
+     * switch does.
+     *
+     * A new node, and a change of a folder or of the machine, may not put a
+     * folder in or above an additional storage pool of the machine (#3995). It
+     * is written first and then checked, so the check reads the stored rows.
+     *
+     * Two storage groups may not use one image store either (#4177). That check
+     * asks the nodes, so it runs before any row is locked.
+     *
+     * @throws \Exception as assertAssignable() and _assertOnlyMaster(); code
+     *                    409 for such a folder or such a store
      *
      * @return bool|object
      */
     public function save()
     {
         $this->assertAssignable();
+        // Before the checks that ask the nodes, and for each way to save.
         $this->_assertOnlyMaster();
+        $nodeID = (int)$this->get('id');
+        $this->_assertNoStoreClash($nodeID);
         $this->_replacedMasters = [];
-        if (!$this->_replacesMaster) {
+        $isPlaced = ($nodeID < 1 || [] !== array_filter(self::PLACE_FIELDS, [$this, 'isDirty']))
+            && DatabaseManager::tableColumns('storageNodePaths');
+        if (!$isPlaced && !$this->_replacesMaster) {
             return parent::save();
         }
+
+        // A pool update can fail after the controller marks the object clean.
+        // Preserve the pending edit so the caller can retry after rollback.
+        $state = [$this->data, $this->original, $this->dirty, $this->editWritten];
+        $saved = null;
         try {
+            if ($isPlaced) {
+                StoragePaths::lookUpNames((string)$this->get('ip'));
+            }
             // All or nothing: the group never keeps two masters, or none.
-            return self::$DB->transaction(function () {
-                return $this->_saveAndReplaceMaster();
+            return self::$DB->transaction(function () use ($nodeID, $isPlaced, &$saved) {
+                if (!$isPlaced) {
+                    $saved = $this->_saveAndReplaceMaster();
+                    return $saved;
+                }
+                $places = StoragePaths::lockPlaces();
+                // The columns of PLACE_FIELDS.
+                $paths = self::$DB->link()->prepare(
+                    'SELECT ngmRootPath, ngmFTPPath, ngmHostname, ngmIsExternal, ngmSnapinPath, ngmSSLPath'
+                    . ' FROM nfsGroupMembers WHERE ngmID = ? FOR UPDATE'
+                );
+                $paths->execute([$nodeID]);
+                $before = $paths->fetch(\PDO::FETCH_ASSOC);
+                $paths->closeCursor();
+                $saved = $this->_replacesMaster ? $this->_saveAndReplaceMaster() : parent::save();
+                if (!$saved) {
+                    throw new \RuntimeException(_('The storage node could not be saved'));
+                }
+                $after = false;
+                if ($before) {
+                    $paths->execute([$nodeID]);
+                    $after = $paths->fetch(\PDO::FETCH_ASSOC);
+                    $paths->closeCursor();
+                    if ($after) {
+                        StoragePaths::syncLegacyDefault($nodeID, $before, $after);
+                    }
+                }
+                // The edit page sets each field that it shows, so a field that
+                // was set is no proof of a change. The stored row is.
+                if (!$before || $before !== $after) {
+                    StoragePaths::assertStoresApart((int)$this->get('id'), $places);
+                }
+                return $saved;
             });
-        } catch (\PDOException | ServerFault $e) {
+        } catch (\Throwable $e) {
             $this->_replacedMasters = [];
-            self::logFault($e->getMessage());
-            return false;
+            [$this->data, $this->original, $this->dirty, $this->editWritten] = $state;
+            // Inside a caller's transaction the caller's work is gone too, so
+            // the error is the caller's, which runs it again (#3437).
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
+            // A ServerFault is the failed read of visibleNodes().
+            if ($e instanceof \PDOException || $e instanceof ServerFault) {
+                self::logFault($e->getMessage());
+                // For the reference on a page's 500 (#4627).
+                Problem::noteFailedSave(self::faultText($e->getMessage()));
+                return false;
+            }
+            if (false === $saved) {
+                return false;
+            }
+            throw $e;
         }
     }
     /**
@@ -460,14 +576,13 @@ class StorageNode extends FOGController
      *
      * @throws \PDOException
      *
-     * @return array node ID => name, group, master, enabled
+     * @return array node ID => a row of ROLE_COLUMNS
      */
     public static function lockRoles(): array
     {
         // Not on link(): fetch() sees an error after the first row (#4671).
         $rows = self::$DB->query(
-            'SELECT `ngmID`, `ngmMemberName` AS `name`, `ngmGroupID` AS `group`, `ngmIsMasterNode` AS `master`,'
-            . ' `ngmIsEnabled` AS `enabled` FROM `nfsGroupMembers` ORDER BY `ngmID` FOR UPDATE'
+            'SELECT `ngmID`, ' . self::ROLE_COLUMNS . ' FROM `nfsGroupMembers` ORDER BY `ngmID` FOR UPDATE'
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $nodes = [];
         foreach ((array)$rows as $row) {
@@ -590,6 +705,33 @@ class StorageNode extends FOGController
         return $saved;
     }
     /**
+     * Refuses a save that gives one image store to two storage groups.
+     *
+     * @param int $nodeID this node, 0 for a new one
+     *
+     * @throws \RuntimeException code 409
+     *
+     * @return void
+     */
+    private function _assertNoStoreClash(int $nodeID): void
+    {
+        if ($nodeID > 0 && [] === array_filter(StoreClash::FIELDS, [$this, 'isDirty'])) {
+            return;
+        }
+        $settings = [];
+        foreach (StoreClash::FIELDS as $field) {
+            // save() keeps the stored value of a field that this edit did not
+            // change.
+            if (!$this->editUntouched($field)) {
+                $settings[$field] = $this->get($field);
+            }
+        }
+        $refusal = StoreClash::refusal($nodeID, $settings);
+        if (null !== $refusal) {
+            throw new \RuntimeException($refusal, HTTPResponseCodes::HTTP_CONFLICT);
+        }
+    }
+    /**
      * Refuses a save that gives a storage group a second enabled master (#4582).
      *
      * Two masters replace each other's images. A node that is one of two
@@ -632,8 +774,7 @@ class StorageNode extends FOGController
     /**
      * Refuses a node the caller may not store.
      *
-     * The bulk edit asks this before its transaction, so the audit row of a
-     * refusal is kept (Route::_joiningUpdate()).
+     * save() calls it. The page asks it first, before it does other work.
      *
      * @throws \Exception code 403 when a new node, or a change of one of
      *                    FULL_ACCESS_FIELDS, comes from a user without full
@@ -654,7 +795,7 @@ class StorageNode extends FOGController
         );
         if (in_array('snapinpath', $changed, true)
             // The value as sent: get() reads '//' as no path.
-            && self::_isProgramPath($this->data['snapinpath'] ?? '')
+            && self::isProgramPath($this->data['snapinpath'] ?? '')
         ) {
             throw new \Exception(
                 _('The snapin path cannot be the FOG web folder or a folder that FOG uses for its own files, such as its programs, sessions, cache or PKI. It also cannot be a folder in one or above one.'),
@@ -713,7 +854,7 @@ class StorageNode extends FOGController
      *
      * @return bool
      */
-    private static function _isProgramPath($path)
+    public static function isProgramPath($path)
     {
         if ('' === trim((string)$path)) {
             return false;
@@ -821,6 +962,68 @@ class StorageNode extends FOGController
         // a list (#3695).
         usort($paths, 'strnatcasecmp');
         $this->set('logfiles', (array)$paths);
+    }
+    /**
+     * The log files of this node for /api/v2, or null when the node does not
+     * answer. get('logfiles') answers [] for that too, and v1 keeps it.
+     *
+     * The node reports names only, so the folders FOG knows are taken out and
+     * another one in a log directory stays.
+     *
+     * @return array|null the full paths, each one once
+     */
+    public function logListing(): ?array
+    {
+        // A NAS keeps no FOG logs, so nothing is asked of it.
+        if ($this->get('isExternal')) {
+            return [];
+        }
+        if (!$this->get('online')) {
+            return null;
+        }
+        $directories = FOGLogPaths::directories();
+        $status = 0;
+        $response = self::$FOGURLRequests->process(
+            $this->_listingUrl(urlencode(implode(':', $directories))),
+            'GET',
+            null,
+            false,
+            false,
+            function ($output, $info) use (&$status) {
+                $status = (int)$info;
+            },
+            false,
+            // The default is a day, and a node can take the connection and
+            // then say nothing.
+            10
+        );
+        $files = json_decode((string)($response[0] ?? ''));
+        if (200 !== $status || !is_array($files) || array_filter($files, 'is_string') !== $files) {
+            return null;
+        }
+        $folders = array_merge(
+            preg_grep('/\*/', $directories, PREG_GREP_INVERT),
+            [FOGLogPaths::FOG_LINK . '/web', FOGLogPaths::FOG_LINK . '/root-web']
+        );
+
+        return array_values(array_unique(array_diff(self::filterListing($files), $folders)));
+    }
+    /**
+     * The address of the file listing of this node.
+     *
+     * @param string $path The directories, as one encoded value.
+     *
+     * @return string
+     */
+    private function _listingUrl($path)
+    {
+        return sprintf(
+            '%s://%s/fog/status/getfiles.php?path=%s',
+            self::$httpproto,
+            // Bracket an IPv6 literal: URL host part.
+            self::urlHost($this->get('ip')),
+            rtrim($path, DS)
+        );
     }
     /**
      * Get the storage group of this node.
@@ -1201,12 +1404,12 @@ class StorageNode extends FOGController
      *
      * @param string $item The item to get.
      *
-     * @return array|null The paths; null for an offline node.
+     * @return array the full paths, [] when the node is offline
      */
     private function _getData($item)
     {
         if (!$this->get('online')) {
-            return null;
+            return [];
         }
         // Owned by FOGLogPaths, which getfiles.php reads too -- the two used
         // to be separate copies that had to agree, with nothing checking.
@@ -1217,7 +1420,73 @@ class StorageNode extends FOGController
             'logfiles' => urlencode(implode(':', $logPaths))
         ];
         if (!array_key_exists($item, $items)) {
-            return null;
+            return [];
+        }
+        // An external node (a NAS) runs no FOG software, so it has no
+        // /fog/status/getfiles.php. List its directories over SFTP instead.
+        if ($this->get('isExternal')) {
+            if ('logfiles' === $item) {
+                // A NAS keeps no FOG logs.
+                return [];
+            }
+            $dir = ('images' === $item)
+                ? (string)$this->get('ftppath')
+                : (string)$this->get('snapinpath');
+            if (!$this->sftpConnect(self::$FOGSSH)) {
+                // Same answer as an unreachable node.
+                return [];
+            }
+            try {
+                return self::sftpFileList(self::$FOGSSH, $dir);
+            } catch (\Exception $e) {
+                // Same answer as an unreachable node.
+                return [];
+            } finally {
+                self::$FOGSSH->disconnect();
+            }
+        }
+        $nodeID = (int)$this->get('id');
+        if ('images' === $item && $nodeID > 0 && StoragePaths::imageListingRoots($nodeID)) {
+            // An older node cannot verify additional pools. In that case the
+            // probe returns no listing instead of using an unchecked root.
+            $response = self::$FOGURLRequests->process(
+                sprintf(
+                    '%s://%s/fog/status/getfiles.php?imageNode=%d',
+                    self::$httpproto,
+                    self::urlHost($this->get('ip')),
+                    $nodeID
+                ),
+                'GET',
+                null,
+                false,
+                false,
+                false,
+                false,
+                // Seconds, as for the other listings below.
+                10
+            );
+            $listing = json_decode((string)($response[0] ?? ''), true);
+            if (!is_array($listing) || !is_array($listing['files'] ?? null) || !is_array($listing['pools'] ?? null)) {
+                // Not "no images": say it, for the answer looks the same.
+                self::logFault(sprintf(
+                    'Storage node %s did not list its images by storage pool. It can run an older FOG, or its address %s is not on one of its network interfaces.',
+                    $this->get('name'),
+                    $this->get('ip')
+                ));
+                return [];
+            }
+            // Not for a pool that somebody disabled: that is no fault.
+            $off = array_filter(StoragePaths::enabledPools($nodeID), static function (int $poolID) use ($listing): bool {
+                return true !== ($listing['pools'][$poolID] ?? null);
+            });
+            if ($off) {
+                self::logFault(sprintf(
+                    'Storage node %s lists no images of its storage pools %s: not readable, or on another filesystem.',
+                    $this->get('name'),
+                    implode(', ', $off)
+                ));
+            }
+            return self::filterListing(array_filter($listing['files'], 'is_string'));
         }
         $imagePaths = [$this->get('path')];
         $snapinPaths = [$this->get('snapinpath')];
@@ -1235,15 +1504,8 @@ class StorageNode extends FOGController
         if (count($pathTest ?: []) < 1) {
             return [];
         }
-        $url = sprintf(
-            '%s://%s/fog/status/getfiles.php?path=%s',
-            self::$httpproto,
-            // Bracket an IPv6 literal: URL host part.
-            self::urlHost($this->get('ip')),
-            rtrim($items[$item], DS)
-        );
         $response = self::$FOGURLRequests->process(
-            $url,
+            $this->_listingUrl($items[$item]),
             'GET',
             null,
             false,
@@ -1254,22 +1516,168 @@ class StorageNode extends FOGController
             // hold the page or the API request that long.
             10
         );
-        // array_values, because preg_grep PRESERVES KEYS. Every entry it
-        // filters out leaves a gap, and json_encode renders an array with
-        // gaps as an OBJECT -- so `snapinfiles` reached API clients as
-        // {"0":"a","2":"b"} whenever the node held anything matching the
-        // filter, while `images` looked fine only because it is mapped
-        // through Route::getIds() and rebuilt on the way out.
-        //
-        // The whole last name counts, so `win-dev` and `ssl-kiosk` stay
-        // (#3695).
+        return self::filterListing(json_decode($response[0], true) ?? []);
+    }
+
+    /**
+     * The answer of status/getfiles.php to ?imageNode=. Only a request that a
+     * server of this installation signed gets a listing.
+     *
+     * @param bool      $signed whether the request has a valid node signature
+     * @param int|false $nodeID the node of the request, false for no valid ID
+     *
+     * @return array the HTTP status, and the listing or null
+     */
+    public static function imageNodeAnswer(bool $signed, $nodeID): array
+    {
+        if (!$signed) {
+            return [403, null];
+        }
+        if (!is_int($nodeID) || $nodeID < 1) {
+            return [400, null];
+        }
+        $listing = self::verifiedImageListing($nodeID);
+        return [null === $listing ? 404 : 200, $listing];
+    }
+    /**
+     * List verified image roots belonging to a native record on this machine.
+     * The status endpoint authenticates the internal request before calling.
+     *
+     * @return array{pools: array<int, bool>, files: string[]}|null
+     */
+    public static function verifiedImageListing(int $nodeID): ?array
+    {
+        $node = new self($nodeID);
+        if ((int)$node->get('id') !== $nodeID || $node->get('isExternal')) {
+            return null;
+        }
+        if (!FosTlsPin::ownsHost((string)$node->get('ip'))) {
+            return null;
+        }
+        $roots = StoragePaths::imageListingRoots($nodeID, true);
+        $byRoot = [];
+        $available = [];
+        foreach ($roots as $poolID => $root) {
+            $available[$poolID] = false;
+            if (null === $root) {
+                continue;
+            }
+            if (!array_key_exists($root, $byRoot)) {
+                $byRoot[$root] = @scandir($root);
+            }
+            $available[$poolID] = false !== $byRoot[$root];
+        }
+        $files = [];
+        foreach ($byRoot as $root => $names) {
+            foreach ($names ?: [] as $name) {
+                $path = $root . '/' . $name;
+                if ('.' !== substr($name, 0, 1) && 1 === preg_match('//u', $path)) {
+                    $files[] = $path;
+                }
+            }
+        }
+        return ['pools' => $available, 'files' => self::filterListing($files)];
+    }
+    /**
+     * Drops the entries of a node listing FOG never offers, for the HTTP
+     * listing and the SFTP one alike.
+     *
+     * array_values, because preg_grep PRESERVES KEYS. Every entry it
+     * filters out leaves a gap, and json_encode renders an array with
+     * gaps as an OBJECT -- so `snapinfiles` reached API clients as
+     * {"0":"a","2":"b"} whenever the node held anything matching the
+     * filter, while `images` looked fine only because it is mapped
+     * through Route::getIds() and rebuilt on the way out.
+     *
+     * The whole last name counts, so `win-dev` and `ssl-kiosk` stay (#3695).
+     *
+     * @param array $paths The full paths of a listing.
+     *
+     * @return array a list
+     */
+    public static function filterListing(array $paths): array
+    {
         return array_values(
             preg_grep(
                 '#(^|/)(ssl|' . implode('|', Image::RESERVED_FOLDERS) . ')$#D',
-                json_decode($response[0], true) ?? [],
+                $paths,
                 PREG_GREP_INVERT
             )
         );
+    }
+    /**
+     * Lists a directory of an external node over SFTP, in the shape
+     * getfiles.php answers: full paths, filtered the same way.
+     *
+     * @param object $ssh A connected FOGSSH (anything with listDir()).
+     * @param string $dir The directory to list.
+     *
+     * @return array the full paths, [] when the directory cannot be read
+     */
+    public static function sftpFileList($ssh, string $dir): array
+    {
+        $names = $ssh->listDir($dir);
+        if (null === $names) {
+            return [];
+        }
+        $base = rtrim($dir, '/');
+        $paths = [];
+        foreach ($names as $name) {
+            $paths[] = $base . '/' . $name;
+        }
+        return self::filterListing($paths);
+    }
+    /**
+     * Connects to this node over SSH and opens its SFTP subsystem.
+     *
+     * @param object $ssh A FOGSSH (or a stand-in).
+     *
+     * @return bool true when both the connection and SFTP opened
+     */
+    public function sftpConnect($ssh): bool
+    {
+        return self::openSftp(
+            $ssh,
+            (string)$this->get('user'),
+            (string)$this->get('pass'),
+            (string)$this->get('ip'),
+            (int)$this->sshPort()
+        );
+    }
+    /**
+     * Connects and opens SFTP on a FOGSSH, closing it again on any failure.
+     *
+     * FOGSSH::sftp() throws through ssherror() when the subsystem does not
+     * open, so a node that accepts SSH but refuses SFTP lands here as false.
+     *
+     * @param object $ssh  A FOGSSH (or a stand-in).
+     * @param string $user The SSH user.
+     * @param string $pass The SSH password.
+     * @param string $host The node's address.
+     * @param int    $port The SSH port.
+     *
+     * @return bool true when both the connection and SFTP opened
+     */
+    public static function openSftp($ssh, string $user, string $pass, string $host, int $port): bool
+    {
+        $ssh->username = $user;
+        $ssh->password = $pass;
+        $ssh->host = $host;
+        try {
+            if ($ssh->connect('', $port)) {
+                $ssh->sftp();
+                return true;
+            }
+        } catch (\Exception $e) {
+            // FOGSSH::sftp() throws through ssherror() when the subsystem is
+            // refused. An \Error is a code defect and stays loud.
+        }
+        try {
+            $ssh->disconnect();
+        } catch (\Exception $e) {
+            // Nothing to close.
+        }
+        return false;
     }
     /**
      * Loads the snapins available on this node.
@@ -1279,7 +1687,9 @@ class StorageNode extends FOGController
     public function getSnapinfiles()
     {
         $response = $this->_getData('snapinfiles');
-        $values = array_map('basename', (array)$response);
+        $values = array_values(array_filter(array_map('basename', (array)$response), static function (string $file): bool {
+            return $file !== \FOG\Util\SyncPathRules::SNAPIN_PICK_STAGE;
+        }));
         $this->set('snapinfiles', $values);
     }
     /**
@@ -1310,15 +1720,11 @@ class StorageNode extends FOGController
      */
     public function getClientLoad()
     {
-        if ($this->getUsedSlotCount() + $this->getQueuedSlotCount() < 0) {
-            return 0;
-        }
         if ($this->get('maxClients') < 1) {
             return 0;
         }
-        return (float) (
-            $this->getUsedSlotCount() + $this->getQueuedSlotCount()
-        ) / $this->get('maxClients');
+        // Each count is a query, so each is read once.
+        return (float)($this->getUsedSlotCount() + $this->getQueuedSlotCount()) / $this->get('maxClients');
     }
     /**
      * Load used tasks.
@@ -1613,6 +2019,8 @@ class StorageNode extends FOGController
      *    serveHttps = 1 and a non-empty tlsPin;
      *  - the image is enabled, toReplicate = 1, and associated with the
      *    node's group;
+     *  - the image does not wait for data (imageDataState = 0): after a
+     *    change of its imaging engine the files are not of its engine (#3690);
      *  - imageVerifications has a row for the master, the image and the
      *    image's current generation with ivState = 'verified'.
      *
@@ -1654,13 +2062,14 @@ class StorageNode extends FOGController
             return false;
         }
         $image = $rows(
-            'SELECT `imageEnabled`, `imageReplicate`, `imageGeneration` '
-            . 'FROM `images` WHERE `imageID` = :id',
+            'SELECT `imageEnabled`, `imageReplicate`, `imageGeneration`, '
+            . '`imageDataState` FROM `images` WHERE `imageID` = :id',
             [':id' => $imageID]
         )[0] ?? null;
         if (null === $image
             || 1 !== (int)$image['imageEnabled']
             || 1 !== (int)$image['imageReplicate']
+            || ImagingEngine::DATA_READY !== (int)$image['imageDataState']
         ) {
             return false;
         }
@@ -1724,10 +2133,48 @@ class StorageNode extends FOGController
         )[0] ?? null;
     }
     /**
+     * The ID of groupMasterRow(). It asks no node. A failed read throws.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return int|null
+     */
+    public static function groupMasterID(int $groupID): ?int
+    {
+        $master = self::groupMasterRow($groupID, static function (string $sql, array $binds): array {
+            $statement = self::$DB->link()->prepare($sql);
+            $statement->execute($binds);
+            return $statement->fetchAll(\PDO::FETCH_ASSOC);
+        });
+        return null === $master ? null : (int)$master['ngmID'];
+    }
+    /**
+     * The storage groups at a node's location: its own group, and each group
+     * with a node at the same address and path. A failed read throws.
+     *
+     * @param string $type    'image' or 'snapin'
+     * @param int    $groupId the node's group
+     * @param string $ip      the node's address
+     * @param string $path    the node's path for the type
+     *
+     * @return int[]
+     */
+    public static function groupsAt(string $type, int $groupId, string $ip, string $path): array
+    {
+        $nodePath = 'image' === $type ? 'ngmFTPPath' : 'ngmSnapinPath';
+        $statement = self::$DB->link()->prepare(
+            'SELECT DISTINCT `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmHostname` = :ip '
+            . "AND REPLACE(TRIM(BOTH '/' FROM `$nodePath`), '//', '/') = :path"
+        );
+        $statement->execute([':ip' => $ip, ':path' => str_replace('//', '/', trim($path, '/'))]);
+        return array_values(
+            array_unique(array_merge([$groupId], array_map('intval', $statement->fetchAll(\PDO::FETCH_COLUMN))))
+        );
+    }
+    /**
      * The images or snapins at a node's location, the lowest id first.
      *
-     * An item is there when it is on the node's group, or on a group with a
-     * node at the same address and path. An item with no group row is on the
+     * An item is there when it is on a group of groupsAt(). An item with no group row is on the
      * lowest group id. Every row counts: disabled, any site. A failed read
      * throws. The caller compares the paths in PHP, as plainPath() gives them.
      *
@@ -1735,6 +2182,7 @@ class StorageNode extends FOGController
      * @param int    $groupId the node's group
      * @param string $ip      the node's address
      * @param string $path    the node's path for the type
+     * @param bool $collocatedGroups Include the other groups at the node's location.
      *
      * @return array rows of ['id' => int, 'name' => string, 'path' => string],
      *               the path as plainPath() gives it
@@ -1743,23 +2191,20 @@ class StorageNode extends FOGController
         string $type,
         int $groupId,
         string $ip,
-        string $path
+        string $path,
+        bool $collocatedGroups = true
     ): array {
-        list($table, $id, $name, $file, $assoc, $item, $group, $nodePath) = 'image' === $type
-            ? ['images', 'imageID', 'imageName', 'imagePath', 'imageGroupAssoc', 'igaImageID', 'igaStorageGroupID', 'ngmFTPPath']
-            : ['snapins', 'sID', 'sName', 'sFilePath', 'snapinGroupAssoc', 'sgaSnapinID', 'sgaStorageGroupID', 'ngmSnapinPath'];
+        list($table, $id, $name, $file, $assoc, $item, $group) = 'image' === $type
+            ? ['images', 'imageID', 'imageName', 'imagePath', 'imageGroupAssoc', 'igaImageID', 'igaStorageGroupID']
+            : ['snapins', 'sID', 'sName', 'sFilePath', 'snapinGroupAssoc', 'sgaSnapinID', 'sgaStorageGroupID'];
         $on = "COALESCE(`a`.`$group`, (SELECT MIN(`ngID`) FROM `nfsGroups`))";
         $statement = self::$DB->link()->prepare(
             "SELECT DISTINCT `o`.`$id`, `o`.`$name`, `o`.`$file` FROM `$table` `o` "
             . "LEFT JOIN `$assoc` `a` ON `a`.`$item` = `o`.`$id` "
-            . "WHERE $on = :group OR EXISTS (SELECT 1 FROM `nfsGroupMembers` `n` "
-            . "WHERE `n`.`ngmGroupID` = $on AND `n`.`ngmHostname` = :ip "
-            . "AND REPLACE(TRIM(BOTH '/' FROM `n`.`$nodePath`), '//', '/') = :path) "
+            . "WHERE $on IN (" . implode(',', $collocatedGroups ? self::groupsAt($type, $groupId, $ip, $path) : [$groupId]) . ') '
             . "ORDER BY `o`.`$id`"
         );
-        $statement->execute(
-            [':group' => $groupId, ':ip' => $ip, ':path' => str_replace('//', '/', trim($path, '/'))]
-        );
+        $statement->execute();
         $rows = [];
         foreach ($statement->fetchAll(\PDO::FETCH_NUM) as $row) {
             $rows[] = [
@@ -1780,32 +2225,38 @@ class StorageNode extends FOGController
      * Two addresses of another machine look like two machines, unless a record
      * with one of them has the other as an extra address.
      *
-     * @param string $one a node's address or name, as stored
-     * @param string $two the other one
+     * @param string        $one  a node's address or name, as stored
+     * @param string        $two  the other one
+     * @param callable|null $look host => [addresses of the name, extra addresses
+     *                            of the nodes with that host], for a caller that
+     *                            compares many. Null looks both up now.
      *
      * @throws \PDOException when the read fails, so the caller refuses
      *
      * @return bool|null null when nobody can tell: one does not resolve, or
      *                   one is known by IPv4 only and the other by IPv6 only
      */
-    public static function sameMachine(string $one, string $two): ?bool
+    public static function sameMachine(string $one, string $two, ?callable $look = null): ?bool
     {
         if (0 === strcasecmp(self::canonicalIP($one), self::canonicalIP($two))) {
             return true;
         }
-        $extra = self::$DB->link()->prepare(
-            'SELECT `naAddress` FROM `nodeAddresses`'
-            . ' JOIN `nfsGroupMembers` ON `ngmID` = `naStorageNodeID` WHERE `ngmHostname` = ?'
-        );
+        $look = $look ?? static function (string $host): array {
+            $extra = self::$DB->link()->prepare(
+                'SELECT `naAddress` FROM `nodeAddresses`'
+                . ' JOIN `nfsGroupMembers` ON `ngmID` = `naStorageNodeID` WHERE `ngmHostname` = ?'
+            );
+            $extra->execute([$host]);
+            return [NetworkScopes::nodeAddresses(self::canonicalIP($host)), $extra->fetchAll(\PDO::FETCH_COLUMN)];
+        };
         // One spelling, and an IPv4-mapped address is the IPv4 address in it.
         $binary = [NetworkScopes::class, 'addressBinary'];
         $known = [];
         $resolved = true;
         foreach ([$one, $two] as $host) {
-            $found = NetworkScopes::nodeAddresses(self::canonicalIP($host));
+            list($found, $extra) = $look($host);
             $resolved = $resolved && $found;
-            $extra->execute([$host]);
-            $all = array_merge($found, $extra->fetchAll(\PDO::FETCH_COLUMN));
+            $all = array_merge($found, $extra);
             $known[] = array_map('inet_ntop', array_filter(array_map($binary, $all)));
         }
         list($ones, $twos) = $known;
@@ -1819,10 +2270,38 @@ class StorageNode extends FOGController
         return $resolved && array_intersect(array_map($family, $ones), array_map($family, $twos)) ? false : null;
     }
     /**
+     * Whether a node can serve HTTPS (#4193).
+     *
+     * serveHttps is on by default, also for a NAS, which has no certificate.
+     * ContentToken::nodeConnection() offers HTTPS only with a pin: the stored
+     * one, or the live one of a node on this machine. The answer here is never
+     * no where it can offer HTTPS, so a local node counts by its address, with
+     * the same isLocalAddress(). On a storage node install the FOG server's own
+     * node is not local and can have no stored pin, so there each node with
+     * serveHttps counts.
+     *
+     * @param bool     $serveHttps the serveHttps of the node
+     * @param string   $tlsPin     the stored tlsPin of the node
+     * @param string[] $addresses  the resolved primary addresses of the node
+     *                             (NetworkScopes::addressesByNode())
+     *
+     * @return bool
+     */
+    public static function canServeHttps(bool $serveHttps, string $tlsPin, array $addresses): bool
+    {
+        if (!$serveHttps) {
+            return false;
+        }
+        return FosTlsPin::isPin($tlsPin)
+            || [] !== array_filter($addresses, [FosTlsPin::class, 'isLocalAddress'])
+            || FOGService::onStorageNodeInstall();
+    }
+    /**
      * Takes the locks for writing the files of an image: one for the image,
      * and one for the folder on the node, because two images can have one
-     * path. A capture that lands and a pull that moves files hold both, so
-     * neither writes over the other, in this storage group or in another one.
+     * path. A capture that lands, a pull that moves files and a WIM import
+     * hold both, so none writes over another, in this storage group or in
+     * another one.
      *
      * The folder lock is the last one: MySQL before 5.7.5 and MariaDB before
      * 10.0.2 keep only the last lock of a connection.
@@ -1866,6 +2345,32 @@ class StorageNode extends FOGController
         return self::_lock('samedisk|' . min($one, $two) . '|' . max($one, $two), $wait, true);
     }
     /**
+     * Would lockImageFiles() find one of its locks busy now? It takes no lock.
+     *
+     * @param int    $imageID The image.
+     * @param string $ip      The address of the node.
+     * @param string $folder  The full path of the folder.
+     *
+     * @return bool
+     */
+    public static function isImageFilesLocked(int $imageID, string $ip, string $folder): bool
+    {
+        $link = self::$DB->link();
+        $look = $link->prepare('SELECT IS_FREE_LOCK(?), IS_FREE_LOCK(?)');
+        $look->execute([
+            self::_lockName(self::_mainDb($link) . '|image|' . $imageID),
+            self::_lockName(strtolower($ip) . '|' . self::plainPath($folder))
+        ]);
+        $free = array_map('strval', $look->fetch(\PDO::FETCH_NUM));
+        $look->closeCursor();
+        return ['1', '1'] !== $free;
+    }
+    /** The name of a lock. It has 64 characters at the most. */
+    private static function _lockName(string $key): string
+    {
+        return 'fog_landing_' . md5($key);
+    }
+    /**
      * Takes one lock, server-wide: the key names the database when it needs to.
      *
      * @param string $key  What it locks.
@@ -1884,12 +2389,9 @@ class StorageNode extends FOGController
         $name = '';
         try {
             if ($own) {
-                // A storage node reads through its own database (ADR 0063),
-                // and has to ask for the lock of the main server.
-                $key = NodeReadSchema::mainDb((string)$link->query('SELECT DATABASE()')->fetchColumn()) . '|' . $key;
+                $key = self::_mainDb($link) . '|' . $key;
             }
-            // A lock name has 64 characters at the most.
-            $name = 'fog_landing_' . md5($key);
+            $name = self::_lockName($key);
             $lock = $link->prepare('SELECT GET_LOCK(:name, :wait)');
             $lock->execute([':name' => $name, ':wait' => $wait]);
             $got = $lock->fetchColumn();
@@ -1911,6 +2413,29 @@ class StorageNode extends FOGController
                 unset($e);
             }
         };
+    }
+    /**
+     * The name of the main database, on the main server and on a storage node,
+     * which reads the views of its own database (ADR 0063).
+     *
+     * @param \PDO $link The connection.
+     *
+     * @return string
+     */
+    private static function _mainDb(\PDO $link): string
+    {
+        $db = (string)$link->query('SELECT DATABASE()')->fetchColumn();
+        $main = NodeReadSchema::mainDb($db);
+        if ($main === $db) {
+            return $db;
+        }
+        // The name of a main database can end like one of a node, so ask what
+        // is in it: a node database has views only.
+        $type = $link->query(
+            'SELECT `TABLE_TYPE` FROM `information_schema`.`TABLES`'
+            . " WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'images'"
+        )->fetchColumn();
+        return 'VIEW' === $type ? $main : $db;
     }
     /**
      * A stored or queued path in one spelling, to ask whether two paths can

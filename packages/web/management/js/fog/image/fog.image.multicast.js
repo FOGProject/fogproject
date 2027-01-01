@@ -34,6 +34,8 @@
         sessionCancelBtn.prop('disabled', disable);
     }
 
+    $.bindMulticastGeneration(sessionCreateForm);
+
     sessionCreateForm.on('submit', function(e) {
         e.preventDefault();
     });
@@ -45,6 +47,7 @@
                 return;
             }
             $('#sessionname, #sessioncount, #sessiontimeout, #image, select#sessionsite').val('');
+            sessionCreateForm.find('[name="image"]').trigger('change');
             // dropdownParent, or this re-init undoes the one
             // fog.common.js gave #image at page load. The select carries
             // fog-select2, so the shared loop already anchored its dropdown
@@ -122,15 +125,13 @@
             {
                 render: function(data, type, row) {
                     data = parseInt(data);
-                    return '<div class="progress progress-md active">'
+                    return '<div class="fog-progress"><div class="progress progress-md active">'
                         + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="'
                         + data
                         + '" aria-valuemin="0" aria-valuemax="100" style="width:'
                         + data
-                        + '%">'
-                        + data
-                        + '%</div>'
-                        + '</div>';
+                        + '%"></div></div>'
+                        + '<span>' + data + '%</span></div>';
                 },
                 targets: 3
             }

@@ -7,8 +7,8 @@
  * fresh run against the corrected tree -- so the current run's suite is
  * testing a tree that is already gone.
  *
- * The guard that stops it is `needs.regen.outputs.pushed != 'true'` on both
- * dependent jobs. It was described in the comment above `suite:` for weeks
+ * The guard that stops it is `needs.regen.outputs.pushed != 'true'` on every
+ * dependent job. It was described in the comment above `suite:` for weeks
  * and never written into the expression, which cost a full suite on
  * essentially every push: the suite started, regen's push superseded the run
  * mid-flight, and everything ran again on the bot's commit. The comment puts
@@ -56,8 +56,10 @@ foreach (preg_split('#\r?\n#', $src) as $line) {
     }
 }
 
-// The two guarded jobs, by the condition they must carry. regen's own `if:`
-// is a multi-line block scalar (`if: >-`) and so is not one of these.
+// The guarded jobs, by the condition they must carry: the suite and the two
+// phpstan passes (one matrix job). regen's own `if:` is a multi-line block
+// scalar (`if: >-`) and so is not one of these. Nor is `phpstan`, which
+// reports the passes and always runs: see the end of this file.
 $guarded = array_values(
     array_filter(
         $conditions,
@@ -76,7 +78,7 @@ $results[] = [
 
 $results[] = [
     2 === count($guarded),
-    'exactly two jobs hang off regen (suite and phpstan), found '
+    'exactly two jobs are guarded (suite and phpstan_pass), found '
         . count($guarded),
 ];
 
@@ -134,19 +136,77 @@ $results[] = [
         . '(regen skipped) still runs the suite',
 ];
 
-// Both jobs must still depend on regen at all; the guard reads its output.
+// The jobs must still depend on regen at all; the guard reads its output.
 // `needs` may be the scalar `regen`, a flow list (`[regen, changes]`) or a
 // block list (`- regen` lines) -- the suite and phpstan also need the path
 // filter job `changes`, so the list forms are the normal shape now.
 $results[] = [
-    2 === preg_match_all(
+    3 === preg_match_all(
         '#^\s+needs:\s*(?:regen\s*$'
             . '|\[[^\]\n]*\bregen\b[^\]\n]*\]\s*$'
             . '|\n(?:\s+-\s*[\w-]+\s*\n)*?\s+-\s*regen\s*$)#m',
         $src
     ),
-    'both jobs still declare regen in needs, which is what makes the output '
+    'the jobs still declare regen in needs, which is what makes the output '
         . 'readable',
+];
+
+// `phpstan` holds the required name and only reports the passes. A required
+// job that is skipped counts as success, so it must always run, and wait for
+// the passes.
+$job = function ($name) use ($src) {
+    return preg_match('#^  ' . $name . ':\n((?:    .*\n|\s*\n|  \#.*\n)*)#m', $src, $m) ? $m[1] : '';
+};
+$if = function ($text) {
+    return preg_match('#^    if:\s*(.+?)\s*$#m', $text, $m) ? $m[1] : '';
+};
+$results[] = [
+    '${{ always() }}' === $if($job('phpstan')),
+    'phpstan always reports, also in a canceled run',
+];
+$results[] = [
+    1 === preg_match('#^    needs:.*\bphpstan_pass\b#m', $job('phpstan'))
+        && false !== strpos($job('phpstan'), 'RESULT: ${{ needs.phpstan_pass.result }}')
+        && false !== strpos($job('phpstan'), 'PUSHED: ${{ needs.regen.outputs.pushed }}')
+        && false !== strpos($job('phpstan'), 'WANTED: ${{ needs.changes.outputs.phpstan }}'),
+    'phpstan waits for the passes and reads why they were skipped',
+];
+
+// Run its step for each result. Only a skip on purpose, by the two terms of
+// the condition of phpstan_pass, passes without an analysis.
+$step = preg_match('#^        run: \|\n((?:          .*\n?)+)#m', $job('phpstan'), $m) ? $m[1] : 'exit 9';
+foreach ([
+    // result, regen pushed, path filter, passes
+    ['success', '', 'true', true],
+    ['success', 'false', '', true],
+    ['skipped', 'true', 'true', true],
+    ['skipped', '', 'false', true],
+    ['skipped', '', 'true', false],
+    ['skipped', '', '', false],
+    ['skipped', 'false', 'true', false],
+    ['cancelled', '', 'true', false],
+    ['cancelled', 'true', 'true', false],
+    ['failure', '', 'true', false],
+    ['failure', 'true', 'false', false],
+    ['', '', '', false],
+] as list($result, $pushed, $wanted, $passes)) {
+    $out = [];
+    exec(
+        'RESULT=' . escapeshellarg($result) . ' PUSHED=' . escapeshellarg($pushed)
+            . ' WANTED=' . escapeshellarg($wanted) . ' bash -c ' . escapeshellarg($step) . ' 2>&1',
+        $out,
+        $code
+    );
+    $results[] = [
+        ($passes ? 0 : 1) === $code,
+        "passes '$result', pushed '$pushed', filter '$wanted': phpstan "
+            . ($passes ? 'passes' : 'fails') . ", exit $code",
+    ];
+}
+$results[] = [
+    1 === preg_match('#config: phpstan\.neon$#m', $job('phpstan_pass'))
+        && 1 === preg_match('#config: phpstan-tests\.neon$#m', $job('phpstan_pass')),
+    'the application and tests/ are both analyzed',
 ];
 
 $failed = 0;

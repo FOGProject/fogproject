@@ -241,6 +241,26 @@ $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES (
 $r = $register(['02:45:50:00:00:0d', NIC], $nic);
 $t->check('2. of two cards, the one that waits for approval is not named' . $show($r), NIC === $named($r));
 
+// 2b. The MACs tie between hosts, and the hardware decides (#4506).
+$reset('register');
+$r = $register([NIC, OTHER], $other);
+$t->check('2b. a tie that the hardware settles names that host, by its own MAC' . $show($r), OTHER === $named($r) && false !== strpos($r['body'], 'registered as zz-other') && 'zz-other rightimage' === $ask(OTHER));
+$r = $register([NIC, OTHER], $other, [], [], 'service/man.hostexists.php');
+$t->check('2b. the check of the same computer sends no header' . $show($r), 'absent' === $named($r));
+$reset('register');
+$r = $register([NIC, OTHER], $new);
+$t->check('2b. a tie that nothing settles names no host' . $show($r), 'none' === $named($r) && '' === $newest());
+// Both hosts have the MACs of the computer as additional ones only.
+$shared = "UPDATE hostMAC SET hmPrimary = '0'";
+$reset('enforce', $shared);
+$r = $register([FREE, NIC, OTHER], $other);
+$t->check('2b. the host of the hardware gets the free MAC and is named by it' . $show($r), FREE === $named($r) && 'zz-other rightimage' === $ask(FREE));
+$reset('register', $shared);
+$r = $register([NIC, OTHER], $new);
+$mac = $named($r);
+$t->check('2b. a new computer on shared adapters is named by its generated MAC' . $show($r), 1 === preg_match('/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/', $mac) && !in_array($mac, [NIC, OTHER], true));
+$t->check('2b. and FOS gets the task of the new host', '' !== $newest() && $newest() . ' rightimage' === $ask($mac));
+
 // 3. No host.
 $reset('off', "UPDATE hosts SET hostName = '" . str_replace(':', '', FREE) . "' WHERE hostID = 3");
 $r = $register([FREE], $new);

@@ -14,6 +14,9 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param sysversion ${smbios/1.6.0}
+param mbproductname ${smbios/2.5.0}
+param netchip ${netX/chip}
 param memserial0 ${smbios/0.17.24.0}
 param memserial1 ${smbios/1.17.24.0}
 param memserial2 ${smbios/2.17.24.0}

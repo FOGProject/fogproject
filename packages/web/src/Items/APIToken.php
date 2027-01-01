@@ -23,10 +23,9 @@ use FOG\Base\FOGController;
  * One hashed API token belonging to one user.
  *
  * ADR 0027. A Bearer credential, separate from users.uAPIToken rather than a
- * new spelling of it: uAPIToken stays plaintext, stays visible in the UI and
- * keeps working as fog-user-token beside fog-api-token, untouched. These are
- * stored hashed, shown once, and are the only thing Authorization: Bearer
- * accepts.
+ * new spelling of it: uAPIToken keeps working as fog-user-token beside
+ * fog-api-token (stored as a hash since #3169). These are the only thing
+ * Authorization: Bearer accepts.
  *
  * DELIBERATELY ABSENT FROM Route::$validClasses. A token-management REST
  * surface would let one API credential mint another, which turns any leaked
@@ -127,6 +126,14 @@ class APIToken extends FOGController
      * @var string
      */
     const LIMIT_UNREAD = 'limit-unread';
+
+    /**
+     * generate()'s answer when the token would name a task type and the task
+     * types could not be read. The stored list would miss it for good (#4504).
+     *
+     * @var string
+     */
+    const TYPES_UNREAD = 'types-unread';
 
     /**
      * checkClientScopes()'s answer for a scope a machine client may never
@@ -234,8 +241,8 @@ class APIToken extends FOGController
      * @return string|false The plaintext token, false if it did not store,
      *                      or self::DUPLICATE_NAME if the owner already has
      *                      one by that name, or INVALID_SCOPE,
-     *                      SCOPE_NOT_HELD, SUBSET_NOT_HELD, INVALID_EXPIRY or
-     *                      LIMIT_UNREAD.
+     *                      SCOPE_NOT_HELD, SUBSET_NOT_HELD, INVALID_EXPIRY,
+     *                      LIMIT_UNREAD or TYPES_UNREAD.
      */
     public static function generate(
         $userID,
@@ -293,6 +300,9 @@ class APIToken extends FOGController
         if (null === $scopes && $forAnother) {
             $held = Authorization::getPermissions((int)$issuerID);
             if (!in_array('*', $held, true)) {
+                if (self::_typesUnread($held)) {
+                    return self::TYPES_UNREAD;
+                }
                 // A permission that is not a valid scope is left out.
                 $scopes = array_filter(
                     self::normalizeScopes($held),
@@ -527,6 +537,22 @@ class APIToken extends FOGController
     }
 
     /**
+     * Does the list name a task type while the task types cannot be read?
+     *
+     * Then scopeParses() refuses 'tasktype.<id>' as a type that does not
+     * exist. 'tasktype.*' needs no list, so it is not affected.
+     *
+     * @param array $scopes The scopes or permissions.
+     *
+     * @return bool
+     */
+    private static function _typesUnread(array $scopes)
+    {
+        return [] !== preg_grep('/^tasktype\.(?!\*$)/', self::normalizeScopes($scopes))
+            && null === Authorization::readTaskTypes();
+    }
+
+    /**
      * Do the owner's permissions nest inside the issuer's?
      *
      * A full token hands over everything the owner holds, so the owner has
@@ -577,6 +603,9 @@ class APIToken extends FOGController
                 return self::INVALID_SCOPE;
             }
             $scopes = self::normalizeScopes($scopes);
+            if (self::_typesUnread($scopes)) {
+                return self::TYPES_UNREAD;
+            }
             foreach ($scopes as $scope) {
                 if ('' === $scope || !self::scopeParses($scope)) {
                     return self::INVALID_SCOPE;
@@ -919,6 +948,19 @@ class APIToken extends FOGController
     }
 
     /**
+     * Whether the scope list holds this permission by its own name. A token
+     * with no list, or with a wildcard, does not name it.
+     *
+     * @param string $permission The permission.
+     *
+     * @return bool
+     */
+    public function namesScope(string $permission): bool
+    {
+        return in_array($permission, $this->scopes() ?? [], true);
+    }
+
+    /**
      * Decodes a stored atScopes value. scopes() reads through this, and so
      * does the token grid, which holds raw rows and not models.
      *
@@ -965,8 +1007,13 @@ class APIToken extends FOGController
      * token that is both disabled and expired says 'invalid' and the expiry
      * reason is only given for a token that would otherwise work.
      *
+     * 'disabled' is a token whose owner is disabled (#3158 U5a). It exists
+     * for the audit row only: a caller answers it exactly as it answers
+     * 'invalid', so the answer does not say the account exists.
+     *
      * @param string      $token  The presented token, exactly as sent.
-     * @param string|null $reason Set to 'invalid' or 'expired' on a refusal.
+     * @param string|null $reason Set to 'invalid', 'disabled' or 'expired' on
+     *                            a refusal.
      *
      * @return APIToken|null The row, or null when the token is unusable.
      */
@@ -998,9 +1045,11 @@ class APIToken extends FOGController
      * row, a disabled token and a token whose owner is gone all answer
      * 'invalid'. Expiry is checked LAST, so a token that is both disabled and
      * expired says 'invalid' and the expiry reason is only given for a token
-     * that would otherwise work.
+     * that would otherwise work. A token whose owner is disabled answers
+     * 'disabled', after the token's own checks and before expiry, and every
+     * caller answers that as it answers 'invalid' (#3158 U5a).
      *
-     * @return string|null 'invalid', 'expired', or null.
+     * @return string|null 'invalid', 'disabled', 'expired', or null.
      */
     public function refusal()
     {
@@ -1019,6 +1068,12 @@ class APIToken extends FOGController
             // as nobody, so a missed cascade fails closed instead of leaving
             // a working ownerless credential.
             return 'invalid';
+        }
+        // A disabled owner's tokens stop with the account, and work again
+        // when it is enabled. Read from the row loaded above, on this
+        // request, so a disable takes effect on the token's next use.
+        if ($user->isDisabled()) {
+            return 'disabled';
         }
         // ADR 0054 D6, the fail-closed net behind the disable, delete and
         // rotate transactions. A token an OAuth client issued stops working

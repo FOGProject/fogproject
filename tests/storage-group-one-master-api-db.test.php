@@ -116,4 +116,28 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
     );
 }
 
+// /api/v2 has its own names and its own handler. The rule is the same.
+$v2 = static function ($method, $uri, array $body) use ($db) {
+    $r = wsafeRequest(__FILE__, $db, $method, "/fog/api/v2/storage-nodes$uri", json_encode($body), ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER], false);
+    return [$r['status'], (array)json_decode((string)$r['body'], true), $r['status'] . ' ' . substr((string)$r['body'], 0, 300)];
+};
+$create = ['name' => 'new', 'ip' => '192.0.2.99', 'storageGroupId' => 1, 'path' => '/images', 'ftpPath' => '/images', 'user' => 'u', 'pass' => 'p', 'isEnabled' => true];
+$seed([1 => [1, 1, 1], 2 => [1, 0, 1], 3 => [1, 1, 0], 4 => [2, 1, 1]]);
+$before = $masters(2);
+foreach ([
+    'a create' => ['POST', '', $create + ['isMaster' => true]],
+    'a PATCH of the flag' => ['PATCH', '/2', ['isMaster' => true]],
+    'a PATCH that enables a master' => ['PATCH', '/3', ['isEnabled' => true]],
+    'a PATCH that moves a master' => ['PATCH', '/4', ['storageGroupId' => 1]]
+] as $what => $request) {
+    $got = $v2(...$request);
+    $t->check(
+        "v2 $what is 409 request.conflict and names the other master: {$got[2]}",
+        409 === $got[0] && 'request.conflict' === ($got[1]['code'] ?? '') && 0 === strpos((string)($got[1]['detail'] ?? ''), $refusal)
+            && ['node1'] === $masters() && $before === $masters(2)
+    );
+}
+$got = $v2('POST', '', $create + ['isMaster' => false]);
+$t->check("v2 a normal node is made: {$got[2]}", 201 === $got[0] && ['node1'] === $masters());
+
 $t->finish();

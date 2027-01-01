@@ -36,6 +36,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require __DIR__ . '/lib/node-report-rig.php';
+require_once __DIR__ . '/lib/read-scope.php';
 
 use FOG\Base\FOGBase;
 use FOG\Exception\ServerFault;
@@ -590,14 +591,14 @@ $open = static function ($id) {
 $got = $open(1);
 $t->check('a broken node: its page opens, got ' . json_encode($got), 1 === $got);
 // Set when the request itself is GET /storagenode/{id}.
-FogTestHarness::setStatic('Route', '_ownerScopeClass', 'storagenode');
+fogScopeSet('ownerClass', 'storagenode');
 $got = noLoadTry(static function () {
     Route::indiv('storagenode', 1);
 
     return Route::$data['name'] ?? null;
 });
 $t->check('a broken node: an API request reads it, got ' . json_encode($got), 'node1' === $got);
-FogTestHarness::setStatic('Route', '_ownerScopeClass', null);
+fogScopeSet('ownerClass', null);
 $got = noLoadTry(static function () {
     return Route::getItem('storagenode', 1);
 });

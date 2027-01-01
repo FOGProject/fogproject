@@ -547,6 +547,31 @@ $t->check(
     false !== strpos($out, $other) && $before === siteRows($pdo)
 );
 
+// A pending host and archived sessions of one name (#3407): it gets the
+// session of its own site, and a refusal only when no session takes it. The
+// archived one has no archive rows here, so the menu names the archive.
+foreach ([
+    'the site archived, another site archived' => [$both, [920 => 0, 921 => 0], 'rchived'],
+    'the site Current, another site archived' => [$both, [920 => 0], 'port=51042 '],
+    'another site archived only' => [[920 => ['lab', 901]], [920 => 0], ''],
+] as $what => list($sessions, $archived, $says)) {
+    $refused = '' === $says;
+    siteWorld($pdo, $sessions, [902]);
+    $pdo->exec("UPDATE `hosts` SET `hostPending` = '1' WHERE `hostID` = 911");
+    foreach ($archived as $id => $generation) {
+        $pdo->exec("UPDATE `multicastSessions` SET `msArchiveGeneration` = $generation WHERE `msID` = $id");
+    }
+    $before = siteRows($pdo);
+    $out = $child(['--menu', $db, 'sesscheck', 'lab']);
+    $t->check(
+        "menu, a pending host types a name, $what [" . substr($out, -400) . ']',
+        $refused === (false !== strpos($out, $other))
+        && ($refused || false !== strpos($out, $says))
+        && false === strpos($out, 'More than one multicast session')
+        && (!$refused || $before === siteRows($pdo))
+    );
+}
+
 // Another site's session in another storage group does not hold the name.
 $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (962, 'h')");
 foreach ([
@@ -1071,6 +1096,31 @@ foreach (['image:950' => $noNames, 'image:951' => $refused('Not Verified', 'win1
     $t->check(
         "policy, API edit of the storage group, $hide is hidden: {$r['status']} " . substr($r['body'], 0, 400),
         $want === $textOf($r, false) && $before === $rowOf(920)
+    );
+}
+
+// v2 writes a session by the same path. Another image, and a new session.
+$copies([]);
+foreach ([950 => 'win11', 951 => 'win10'] as $image => $name) {
+    siteWorld($pdo, [920 => ['lab', null]]);
+    $before = $rowOf(920);
+    $r = 950 === $image
+        ? $rest('POST', '/fog/api/v2/multicast-sessions', ['name' => 'made', 'image' => '950', 'storageGroupId' => 960], '*', ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER])
+        : $rest('PATCH', '/fog/api/v2/multicast-sessions/920', ['image' => '951'], '*', ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER]);
+    $t->check(
+        "policy, v2, image $image: {$r['status']} " . substr($r['body'], 0, 400),
+        422 === $r['status'] && $refused('Not Verified', $name) === (json_decode($r['body'], true)['detail'] ?? '')
+            && 'none' === $newSite() && $before === $rowOf(920)
+    );
+}
+// The policy does not cover a session of an archived generation.
+foreach (['/fog/multicastsession/920/edit' => [], '/fog/multicastsession/join' => ['ids' => [920]]] as $uri => $body) {
+    siteWorld($pdo, [920 => ['lab', null]]);
+    $pdo->exec('UPDATE `multicastSessions` SET `msArchiveGeneration` = 0, `msNodeID` = 961 WHERE `msID` = 920');
+    $r = $rest('PUT', $uri, $body + ['storagegroupID' => 963]);
+    $t->check(
+        "policy, $uri, a session of an archived generation: {$r['status']} " . substr($r['body'], 0, 300),
+        $r['status'] < 300 && 963 === (int)$rowOf(920)['msNFSGroupID']
     );
 }
 $policy('off');

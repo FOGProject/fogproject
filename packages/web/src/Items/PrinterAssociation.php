@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Service\RemoteHostPrinterApply;
 
 /**
  * The printer association class.
@@ -54,6 +55,34 @@ class PrinterAssociation extends FOGController
         'hostID',
         'printerID'
     ];
+    /**
+     * Stores the assignment. One that a person makes, or moves to another host
+     * or printer, belongs to this server from then on: it is exported to other
+     * servers again (#3089). A new default flag or applied state alone keeps
+     * the mark of the remote server.
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        $made = (int)$this->get('id') < 1
+            || (int)$this->get('hostID') !== (int)($this->original['hostID'] ?? 0)
+            || (int)$this->get('printerID') !== (int)($this->original['printerID'] ?? 0);
+        if (!$made || !RemoteHostPrinterApply::supported()) {
+            return parent::save();
+        }
+        return self::$DB->transaction(function () {
+            $saved = parent::save();
+            if ($saved) {
+                $clear = self::$DB->link()->prepare(
+                    'UPDATE `printerAssoc` SET `paRemoteApplied` = 0
+                    WHERE `paHostID` = ? AND `paPrinterID` = ? AND `paRemoteApplied` <> 0'
+                );
+                $clear->execute([(int)$this->get('hostID'), (int)$this->get('printerID')]);
+            }
+            return $saved;
+        });
+    }
     /**
      * Return the host object.
      *

@@ -32,6 +32,7 @@ function openPage(headers) {
         removeClass: value => scrollLocks.delete(value),
         animate() {},
         each() {},
+        attr() {},
         empty() { return effects; },
         html: data => contents.push(data)
     };
@@ -58,6 +59,7 @@ function openPage(headers) {
         history: { pushState: (state, title, url) => history.push(url) },
         redirectedPage() { return null; },
         pageAddress() { return ''; },
+        showInMenu() {},
         clearAllIntervals() {},
         reinitialize() {},
         renderPage() {

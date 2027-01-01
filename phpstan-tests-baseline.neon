@@ -1,6 +1,18 @@
 parameters:
 	ignoreErrors:
 		-
+			message: '#^Call to an undefined static method FOG\\Items\\StorageNode\:\:sftpFileList\(\)\.$#'
+			identifier: staticMethod.notFound
+			count: 4
+			path: tests/storagenode-external.test.php
+
+		-
+			message: '#^Call to an undefined static method FOG\\Items\\StorageNode\:\:openSftp\(\)\.$#'
+			identifier: staticMethod.notFound
+			count: 1
+			path: tests/storagenode-external.test.php
+
+		-
 			message: '#^Empty array passed to foreach\.$#'
 			identifier: foreach.emptyArray
 			count: 1

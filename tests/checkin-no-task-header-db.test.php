@@ -1,21 +1,27 @@
 <?php
 /**
- * Pre_Stage1.php and mc_checkin.php name a missing task in a header (#4443).
+ * Pre_Stage1.php, mc_checkin.php, Post_Stage2.php and Post_Stage3.php name a
+ * missing task in a header (#3388, #4083).
  *
- * THE RISK. A disk wipe asks here directly before it erases. When somebody
- * canceled the task, the wipe must stop, and the body text is translated. So
- * the reply carries X-FOG-Task: none when, and only when, the task is gone.
- * An older FOS reads the body and the status, so both stay as they were.
+ * THE RISK. The FOG WinPE script waits at check-in on every answer that is
+ * not ##@GO. A task canceled before that would keep a locally staged WinPE
+ * there for good, and the body text is translated. The script waits at the
+ * checkout in the same way, on every answer that is not ##. So the reply carries
+ * X-FOG-Task: none when, and only when, the host has no active task. FOS
+ * reads the body and the status, so both stay as they were. FOS stops its
+ * check-in on that header, in Pre_Stage1.php and in mc_checkin.php.
  *
- * WHAT THIS DRIVES. The real service/Pre_Stage1.php against real tables, in a
- * php-cgi child so that the headers are real:
+ * WHAT THIS DRIVES. The real service/Pre_Stage1.php and mc_checkin.php, and at
+ * the end the real Post_Stage2.php and Post_Stage3.php, against real tables, in
+ * a php-cgi child so that the headers are real:
  *   - no task, and a canceled task, answer the header, status 200 and the
  *     same text as before;
  *   - a waiting task answers no header, and an unknown MAC does;
- *   - another task than the one that the caller started answers the header;
  *   - a lookup with a failed database read answers no header;
- *   - a boot token with no active task answers the header, also when a host
- *     with that MAC has a task. One with a waiting task does not.
+ *   - a boot token (#3576) with no active task answers the header, also when
+ *     a host with that MAC has a task. One with a waiting task does not;
+ *   - at the checkout, a canceled task answers the header, and a task that is
+ *     complete answers ## without it.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS) and php-cgi; skips
  * without them. The database is fog_named_<pid>, made by
@@ -82,7 +88,7 @@ if ('cli' !== PHP_SAPI) {
     });
     ob_start();
     $page = (string)($_GET['page'] ?? '');
-    if (!in_array($page, ['Pre_Stage1.php', 'mc_checkin.php'], true)) {
+    if (!in_array($page, ['Pre_Stage1.php', 'mc_checkin.php', 'Post_Stage2.php', 'Post_Stage3.php'], true)) {
         exit;
     }
     require dirname(__DIR__) . "/packages/web/service/$page";
@@ -176,7 +182,7 @@ $t->check(
     'none' === ($reply['headers']['x-fog-task'] ?? null) && '' !== $reply['body']
 );
 
-// The queued task is 9. FOS posts the task it started with.
+// The queued task is 9. A locally staged WinPE posts the task it started with.
 // This database has no storage node, so a task that gets past the test stops
 // at the node lookup: the texts tell the two apart.
 $task((int)TaskState::getQueuedState());
@@ -261,6 +267,44 @@ foreach ([[], ['fogtoken' => str_repeat('f', 64)]] as $more) {
     $t->check(
         "$table cannot be read" . ($more ? ', with a boot token' : '') . ': no header: ' . $reply['body'],
         !isset($reply['headers']['x-fog-task']) && 200 === $reply['status'] && '' !== $reply['body']
+    );
+}
+
+// The checkout. The script repeats it until ##, which a canceled task never
+// answers (#4083).
+foreach ([
+    'Post_Stage2.php' => ['up', TaskType::CAPTURE, 'No master nodes available'],
+    'Post_Stage3.php' => ['down', TaskType::DEPLOY, 'No nodes available'],
+] as $page => [$type, $typeID, $noNode]) {
+    $checkout = static function (array $more = []) use ($send, $page, $type): array {
+        return $send(MAC, ['type' => $type] + $more, $page);
+    };
+    $task((int)TaskState::getCancelledState(), $typeID);
+    foreach (['from FOS, which posts no ID' => [], 'from the script' => ['taskid' => '9']] as $label => $more) {
+        $reply = $checkout($more);
+        $t->check(
+            "$page, a canceled task, $label: the header, status 200 and the same text: " . $reply['body'],
+            'none' === ($reply['headers']['x-fog-task'] ?? null)
+            && 200 === $reply['status'] && $gone === $reply['body']
+        );
+    }
+    $task((int)TaskState::getQueuedState(), $typeID);
+    $reply = $checkout(['taskid' => '8']);
+    $t->check(
+        "$page, another task took its place: the header, and that task is refused: " . $reply['body'],
+        'none' === ($reply['headers']['x-fog-task'] ?? null)
+        && 'The task this machine started is no longer active.' === $reply['body']
+    );
+    $reply = $checkout(['taskid' => '9']);
+    $t->check(
+        "$page, its own active task: no header, and it goes on to the node: " . $reply['body'],
+        !isset($reply['headers']['x-fog-task']) && $noNode === $reply['body']
+    );
+    $task((int)TaskState::getCompleteState(), $typeID, gmdate('Y-m-d H:i:s', time() - 600));
+    $reply = $checkout(['taskid' => '9']);
+    $t->check(
+        "$page, a complete task: ## and no header: " . $reply['body'],
+        '##' === $reply['body'] && !isset($reply['headers']['x-fog-task'])
     );
 }
 

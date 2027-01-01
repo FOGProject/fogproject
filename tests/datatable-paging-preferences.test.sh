@@ -22,14 +22,16 @@ function extract(signature, end) {
   return source.slice(start, finish + end.length);
 }
 
-function init(mode, length, {server, local, tableOptions} = {}) {
+function init(mode, length, {server, local, failed, reset, tableOptions, group} = {}) {
   const initialized = Symbol('DataTables initialized');
   const settings = {sTableId: 'dataTable'};
-  let saved, restored, initializedOptions;
+  let saved, restored, initializedOptions, copied = false, dropped = false;
+  const classes = [];
   const values = {'#scrollMode': mode, '#pageLength': length};
   const $ = target => ({
+    find: () => ({map: () => ({get: () => []})}),
     val: () => values[target],
-    addClass() { return this; },
+    addClass(name) { classes.push(name); return this; },
     off() { return this; },
     on() { return this; },
     DataTable(options) {
@@ -44,21 +46,41 @@ function init(mode, length, {server, local, tableOptions} = {}) {
   const sandbox = vm.createContext({
     $, searchBuilderButton: {}, savedFiltersButton: {}, columnSearchButton: {},
     fogMemoizeResponsiveMeasure() {}, fogGuardScroller() {}, fogHoldEarlyDraw() {},
+    // #4303: group is undefined when the list cannot group, else its column.
+    groupByButton: {name: 'fogGroup'}, fogCanGroup: () => group !== undefined,
+    fogGroupList(node, opts) {
+      if (group) { opts.rowGroup = {dataSrc: group}; }
+      return !!group;
+    },
     fogDescriptionColumns: () => [], fogKeptDescriptionColumns: () => [],
     fogStateKey: () => 'dt.image.list.dataTable',
     fogOrderKeys: () => [['name', 'desc']], fogColWidthStore: {},
     fogShowKeptDescriptionState: (_, value) => value,
     fogHideDescriptionState: (_, value) => value,
-    fogPrefFetch: (_, callback) => callback(null, server ? JSON.stringify(server) : null),
+    fogPrefFetch: (_, callback) => (failed
+      ? callback({status: 500}, '')
+      : callback(null, server ? JSON.stringify(server) : '')),
     fogPrefStore: (_, value) => { saved = JSON.parse(value); },
-    window: {localStorage: {getItem: () => local ? JSON.stringify(local) : null, setItem() {}}}
+    window: {
+      fogLayoutsReset: reset,
+      localStorage: {
+        getItem: () => local ? JSON.stringify(local) : null,
+        setItem() { copied = true; },
+        removeItem() { dropped = true; }
+      }
+    }
   });
   vm.runInContext(extract('function fogStripVolatileState(state) {', '\n}') + '\n' +
+    extract('function fogAddColumnsToState(state, added) {', '\n}') + '\n' +
+    extract('function fogHostAssetColumns(table, opts) {', '\n}') + '\n' +
     extract('$.fn.registerTable = function(onSelect, opts) {', '\n};'), sandbox);
   assert.throws(() => $.fn.registerTable(null, tableOptions), caught => caught === initialized);
   return {
     options: initializedOptions,
+    classes,
     restored,
+    dropped,
+    copied: () => copied,
     save(state) {
       initializedOptions.stateSaveCallback(settings, {...state});
       return saved;
@@ -81,7 +103,7 @@ function checkReset(table, expectedLength) {
 }
 
 checkReset(init('paged', '50', {server: saved}), 50);
-checkReset(init('paged', '50', {local: saved}), 50);
+checkReset(init('paged', '50', {local: saved, failed: true}), 50);
 checkReset(init('paged', '50', {server: state}), 50);
 checkReset(init('infinite', '25', {server: saved}), 25);
 
@@ -93,10 +115,75 @@ assert.ok(!paged.options.scroller);
 assert.equal(paged.options.lengthChange, true);
 checkReset(paged, 25);
 assert.equal(init('paged', '25', {server: saved}).restored.length, 10);
-assert.equal(init('paged', '25', {local: saved}).restored.start, 20);
+assert.equal(init('paged', '25', {local: saved, failed: true}).restored.start, 20);
+// #3975: the copy in the browser counts only when the request fails. An empty
+// answer is a reset, and the copy goes too.
+const wasReset = init('paged', '25', {local: saved});
+assert.equal(wasReset.restored, null, 'an empty answer restores nothing');
+assert.equal(wasReset.dropped, true, 'an empty answer removes the copy in the browser');
+assert.equal(init('paged', '25', {local: saved, failed: true}).dropped, false, 'a failed request keeps the copy');
+// After a reset no table stores its layout, in neither place.
+const frozen = init('paged', '25', {reset: true});
+assert.equal(frozen.save(state), undefined);
+assert.equal(frozen.copied(), false);
 assert.equal(init('paged', '-1').options.pageLength, -1);
 assert.equal(init('infinite', '-1').options.pageLength, 50);
 assert.equal(init('infinite', '25', {tableOptions: {scroller: false}}).options.scroller, false);
 assert.ok(!init('infinite', '25', {tableOptions: {rowGroup: {dataSrc: 0}}}).options.scroller);
+
+// #4290: a table that holds all its rows, with tall rows, scrolls with all of
+// them in the page.
+function start(mode, tableOptions) {
+  const {options, classes} = init(mode, '25', {tableOptions});
+  return {paging: options.paging, lengthChange: options.lengthChange, scrollY: options.scrollY,
+    scrollCollapse: options.scrollCollapse, scroller: options.scroller, clip: classes.includes('fog-table-clip'),
+    pageBar: options.dom.includes('p>'), lengthMenu: options.dom.includes("'lB")};
+}
+const pages = {paging: true, lengthChange: true, scrollY: undefined, scrollCollapse: undefined,
+  scroller: false, clip: false, pageBar: true, lengthMenu: true};
+const all = {paging: false, lengthChange: false, scrollY: '55vh', scrollCollapse: true,
+  scroller: false, clip: false, pageBar: false, lengthMenu: false};
+for (const mode of [undefined, '', 'infinite']) {
+  assert.deepEqual(start(mode, {scroller: false}), all);
+  assert.deepEqual(start(mode, {scroller: false, serverSide: false}), all);
+  assert.deepEqual(start(mode, {}), {...all, paging: true, scroller: true, clip: true});
+  assert.deepEqual(start(mode, {scroller: false, serverSide: true}), pages);
+  assert.deepEqual(start(mode, {scroller: false, rowGroup: {dataSrc: 0}}), pages);
+  assert.deepEqual(start(mode, {rowGroup: {dataSrc: 0}}), {...pages, scroller: undefined});
+  assert.deepEqual(start(mode, {scroller: false, paging: true}), pages);
+  assert.deepEqual(start(mode, {scroller: false, paging: false}), {...pages, paging: false});
+}
+assert.deepEqual(start('paged', {scroller: false}), pages);
+// #4303: a list that a person grouped has pages in each mode, of the default
+// length at first. A list with no group follows the mode of the server.
+for (const mode of ['infinite', 'paged']) {
+  const grouped = init(mode, '25', {group: 'name', server: scrolling.save(state)});
+  assert.ok(!grouped.options.scroller);
+  assert.equal(grouped.options.lengthChange, true);
+  checkReset(grouped, 25);
+  assert.equal(init(mode, '25', {group: 'name', server: saved}).restored.length, 10, 'a chosen length stays');
+}
+assert.equal(init('infinite', '25', {group: ''}).options.scroller, true);
+const hasButton = group => init('infinite', '25', {group}).options.buttons.some(b => b.name === 'fogGroup');
+assert.deepEqual([undefined, '', 'name'].map(hasButton), [false, true, true]);
+// A layout of another mode loses its length and its position, and only those.
+const tall = {scroller: false};
+checkReset(init('infinite', '25', {server: saved, tableOptions: tall}), 25);
+const allSaved = init('infinite', '25', {tableOptions: tall}).save(state);
+assert.equal(allSaved.fogPaging.mode, 'all');
+checkReset(init('paged', '25', {server: allSaved, tableOptions: tall}), 25);
+checkReset(init('infinite', '25', {server: allSaved}), 25);
+// #4299: a table can give the start height of its scroll box. It counts in the
+// two scroll modes only, and DataTables never gets the option.
+const height = (mode, tableOptions) => {
+  const {options} = init(mode, '25', {tableOptions: {...tableOptions, scrollHeight: '40vh'}});
+  assert.ok(!('scrollHeight' in options), 'scrollHeight is no DataTables option');
+  return options.scrollY;
+};
+assert.equal(height('infinite', {}), '40vh');
+assert.equal(height('infinite', {scroller: false}), '40vh');
+assert.equal(height('paged', {}), undefined);
+assert.equal(height('paged', {scroller: false}), undefined);
+assert.equal(height('infinite', {rowGroup: {dataSrc: 0}}), undefined);
 console.log('PASS: grid paging follows current settings and keeps compatible saved layouts');
 NODEEOF

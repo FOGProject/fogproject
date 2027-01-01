@@ -1,0 +1,50 @@
+# The core problem codes that have an entry in FOGProject/fog-docs,
+# docs/kb/integrations/api-problems.md. Add the entry there first, with
+# <a id="the.code"></a>, then add the code here. Sorted, one for each line.
+# Read by tests/api-problem-codes-documented.test.php.
+auth.bearer_required
+auth.csrf_invalid
+auth.forbidden
+auth.legacy_refused
+auth.network_denied
+auth.out_of_scope
+auth.tls_required
+auth.token_expired
+auth.token_invalid
+auth.token_revoked
+auth.unauthenticated
+idempotency.in_progress
+idempotency.key_invalid
+idempotency.key_reused
+imagetransfer.engine_unsupported
+imagetransfer.no_serving_node
+imagetransfer.not_verified
+rate_limit.auth_failures
+rate_limit.exceeded
+request.body_not_object
+request.conflict
+request.if_match_refused
+request.invalid
+request.method_not_allowed
+request.precondition_failed
+request.refused
+request.too_large
+request.unknown_filter
+resource.duplicate
+route.not_found
+server.busy
+server.database
+server.internal
+server.not_implemented
+server.unavailable
+snapintransfer.no_serving_node
+storage_pool.conflict
+storage_pool.invalid
+storage_pool.not_found
+storagenode.unavailable
+upstream.unavailable
+validation.failed
+validation.invalid
+validation.required
+validation.unknown_field
+webhook.key_unavailable

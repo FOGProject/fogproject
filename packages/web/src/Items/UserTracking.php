@@ -70,14 +70,14 @@ class UserTracking extends FOGController
      * The grid list query, with the host joined in.
      *
      * Same reason as TaskLog's, which carries the full explanation: the
-     * group page's Login History tab groups by host, RowGroup needs the
-     * grouped column to be the primary sort, and sorting on `utHostID` puts
-     * the hosts in id order rather than alphabetically.
+     * group page's Login History tab sorts by host first, so that the rows
+     * of one host stay together, and sorting on `utHostID` puts the hosts in
+     * id order rather than alphabetically.
      *
      * `utHostName` cannot stand in for the join, for the same reason
      * TaskLog's `logHostName` cannot: it is a copy taken at write time, so
      * a host renamed midway through its history has two values against one
-     * id and would be split into two groups. It is also empty on every row
+     * id and would be split into two runs. It is also empty on every row
      * written before ADR 0020 phase 3.
      *
      * LEFT OUTER so a row whose host has since been deleted is still listed.

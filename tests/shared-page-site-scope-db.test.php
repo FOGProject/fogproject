@@ -402,7 +402,7 @@ $creates = [
     'group' => [GroupManagement::class, ['group' => 'fresh'], 'groups', 'groupID', 'groupName', 'siteGroupMembers', 'sgmGroupID', 'sgmSiteID'],
     'usergroup' => [UserGroupManagement::class, ['usergroup' => 'fresh'], 'userGroups', 'ugID', 'ugName', 'siteUserGroupMembers', 'sugmUserGroupID', 'sugmSiteID'],
     'host' => [HostManagement::class, ['host' => 'fresh', 'mac' => '02:00:00:00:0f:01'], 'hosts', 'hostID', 'hostName', 'siteHostMembers', 'shmHostID', 'shmSiteID'],
-    'user' => [UserManagement::class, ['user' => 'fresh', 'password' => 'Fresh-Pass-2026!'], 'users', 'uId', 'uName', 'siteUserMembers', 'sumUserID', 'sumSiteID'],
+    'user' => [UserManagement::class, ['user' => 'fresh', 'password' => 'Fresh-Pass-2026!', 'password_name' => 'Fresh-Pass-2026!'],'users', 'uId', 'uName', 'siteUserMembers', 'sumUserID', 'sumSiteID'],
 ];
 foreach ($creates as $node => list($class, $fields, $table, $id, $name, $members, $object, $site)) {
     // [the sites of the new object, its id]
@@ -529,6 +529,27 @@ $change = static function ($user, array $post) use ($ask) {
 };
 $free = '02:00:00:00:00:99';
 spsSeed($pdo, true, $ip);
+// The rows of the table (#4204). Host 2 is of the south, and row 2 is its.
+$hidden = (string)$pdo->query('SELECT `hostName` FROM `hosts` WHERE `hostID` = 2')->fetchColumn();
+$t->check('host 2 has a name to hide', '' !== $hidden);
+foreach (['member' => 2, 'admin' => 1] as $who => $user) {
+    $got = $ask($user, NetworkManagement::class, 'getnetreservations', ['open' => ['network', 'getnetreservations', null, null]]);
+    $is("$who: the table lists every reservation", [200, [1, 2, 3]], [$got['status'], $got['ids']], $got['body']);
+    $list = array_column((array)(json_decode($got['body'], true)['data'] ?? []), null, 'id');
+    $link = '<a href="../management/index.php?node=host&amp;sub=edit&amp;id=%d">%s</a>';
+    if ('admin' === $who) {
+        $is('admin: ... with the host of another site', sprintf($link, 2, $hidden), $list[2]['host'] ?? null);
+        continue;
+    }
+    $is('member: ... with "Not in your sites" for the host of another site', 'Not in your sites', $list[2]['host'] ?? null);
+    $t->check(
+        'member: ... and nothing else of that host: no name, no ID and no link',
+        false === strpos($got['body'], $hidden) && false === strpos($got['body'], 'id=2')
+        && [] === array_diff(array_keys($list[2] ?? ['none' => 1]), array_keys($list[3] ?? []))
+        && [] === preg_grep('/^host(ID|Name|Hidden)$/', array_keys($list[2] ?? []))
+    );
+    $t->check('member: ... and a link to their own host', false !== strpos($list[1]['host'] ?? '', 'sub=edit&amp;id=1">'));
+}
 $before = $rows($sql);
 foreach ([
     'a delete of a hidden host' => ['action' => 'delete', 'id' => '2'],

@@ -16,14 +16,13 @@ namespace FOG\Pages;
 use FOG\Audit\ImagingStats;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
-use FOG\Db\DatabaseManager;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
-use FOG\Managers\PluginManager;
-use FOG\Net\CertExpiry;
-use FOG\Net\NetworkServices;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\Attention;
+use FOG\Util\Notices;
+use FOG\Util\SavedPrefs;
 use FOG\Util\VersionLabel;
 
 /**
@@ -118,6 +117,13 @@ class DashboardPage extends FOGPage
                 ($StorageNode->isMaster ? ' data-master="1"' : ''),
                 \Initiator::e($StorageNode->name)
             );
+            // The bandwidth graph polls status/bandwidth.php, which an
+            // external node (a NAS) does not have. Skip it for the graph; the
+            // three lists below stay parallel to each other.
+            if ($StorageNode->isExternal) {
+                unset($StorageNode);
+                continue;
+            }
             self::$_nodeNames[] = $StorageNode->name;
             self::$_nodeURLs[] = self::_bandwidthUrl(
                 $StorageNode->ip,
@@ -220,89 +226,9 @@ class DashboardPage extends FOGPage
      */
     public function index(...$args)
     {
-        $pendingHosts = Route::getCount(
-            'host',
-            ['pending' => 1]
-        );
-        if (DatabaseManager::getColumns('hostMAC', 'hmMAC')) {
-            $pendingMACs = Route::getVisibleCount(
-                'macaddressassociation',
-                ['pending' => 1]
-            );
-        }
-        $pendingInfo = '%s <a href="?node=%s&sub=%s"><b>%s</b></a> %s';
-        $hostPend = sprintf(
-            $pendingInfo,
-            _('Click'),
-            'host',
-            'pending',
-            _('here'),
-            _('to review.')
-        );
-        $macPend = sprintf(
-            $pendingInfo,
-            _('Click'),
-            'host',
-            'pendingMacs',
-            _('here'),
-            _('to review.')
-        );
-        $setMesg = '';
-        if ($pendingHosts > 0) {
-            $title = $pendingHosts
-                . ' '
-                . (
-                    $pendingHosts != 1 ?
-                    _('Pending hosts') :
-                    _('Pending host')
-                );
-            self::displayAlert($title, $hostPend, 'warning', true, true);
-        }
-        if ($pendingMACs > 0) {
-            $title = $pendingMACs . ' ' . _('Pending macs');
-            self::displayAlert($title, $macPend, 'warning', true, true);
-        }
-        // fog-agent installs waiting for an admin (Pending Agents). The
-        // table arrives with schema step 416; before it, there is nothing
-        // to count.
-        if (DatabaseManager::getColumns('agentEnrollment', 'aeState')) {
-            $pendingAgents = Route::getVisibleCount(
-                'agentenrollment',
-                ['state' => 'pending']
-            );
-            if ($pendingAgents > 0) {
-                $title = $pendingAgents
-                    . ' '
-                    . (
-                        $pendingAgents != 1 ?
-                        _('Pending agents') :
-                        _('Pending agent')
-                    );
-                $agentPend = sprintf(
-                    $pendingInfo,
-                    _('Click'),
-                    'host',
-                    'pendingAgents',
-                    _('here'),
-                    _('to review.')
-                );
-                self::displayAlert($title, $agentPend, 'warning', true, true);
-            }
-        }
-        self::_pluginUpdateNotice();
-        self::_userTrackingRetentionNotice();
-        self::_certExpiryNotice();
-        self::_twoMastersNotice();
-        $SystemUptime = self::$FOGCore->systemUptime();
-        $fields = [
-            _('Web Server') => filter_input(
-                INPUT_SERVER,
-                'SERVER_ADDR'
-            ),
-            _('Load Average') => $SystemUptime['load'],
-            _('System Uptime') => $SystemUptime['uptime']
-        ];
-        $fields = (array)$fields;
+        // A plugin adds label => value rows here. They are drawn below the
+        // lines of the "Needs attention" card.
+        $fields = [];
         self::$HookManager
             ->processEvent(
                 'DASHBOARD_SYSTEM_FIELDS',
@@ -317,25 +243,7 @@ class DashboardPage extends FOGPage
         // g- keeps the horizontal gutter at its default 1.5rem.
         echo '<div class="row gy-3">';
         echo '<!-- FOG Overview Boxes -->';
-        // Server info basic.
-        echo '<div class="col-md-4">';
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header">';
-        echo '<h4 class="card-title">';
-        echo _('System Overview');
-        echo '</h4>';
-        echo '</div>';
-        echo '<div class="card-body">';
-        echo '<div class="dl-horizontal">';
-        foreach ($fields as $field => &$input) {
-            echo '<dt>' . $field . '</dt>'
-                . '<dd>' . $input . '</dd>';
-            unset($input);
-        }
-        echo '</div>';
-        echo '</div>';
-        echo '</div>';
-        echo '</div>';
+        echo self::attentionCard((array)$fields);
 
         // Group Activity
         echo '<div class="col-md-4">';
@@ -359,11 +267,6 @@ class DashboardPage extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
-        unset(
-            $fields,
-            $SystemUptime,
-            $tftp
-        );
         // Storage Usage
         echo '<div class="col-md-4">';
         echo '<div class="card card-primary card-outline">';
@@ -388,11 +291,6 @@ class DashboardPage extends FOGPage
 
         // The Agent Versions card moved to Hosts -> Overview (#2375), where
         // its counts follow the user's site scope.
-        unset(
-            $fields,
-            $SystemUptime,
-            $tftp
-        );
         // Running and queued tasks, above the imaging history. Absent, not
         // empty, for a user who may not read the task list.
         echo self::activeTasksCard();
@@ -579,6 +477,83 @@ class DashboardPage extends FOGPage
         echo '</div>';
     }
     /**
+     * The "Needs attention" card markup (#4370).
+     *
+     * The browser asks for the lines and draws them (fog.dashboard.js,
+     * setupAttention()). This carries the two texts that are not a line.
+     *
+     * @param array $fields what plugins added to DASHBOARD_SYSTEM_FIELDS,
+     *                      label => value
+     *
+     * @return string
+     */
+    public static function attentionCard(array $fields): string
+    {
+        $rows = '';
+        foreach ($fields as $field => $input) {
+            $rows .= '<dt>' . $field . '</dt><dd>' . $input . '</dd>';
+        }
+
+        return '<div class="col-md-4">'
+            . '<div class="card card-primary card-outline">'
+            . '<div class="card-header">'
+            . '<h4 class="card-title">' . \Initiator::e(_('Needs attention')) . '</h4>'
+            . '</div>'
+            . '<div class="card-body">'
+            . '<ul id="dashboard-attention" class="list-unstyled mb-0" aria-live="polite" '
+            . 'data-empty="' . \Initiator::e(_('Nothing needs attention')) . '" '
+            . 'data-partial="' . \Initiator::e(_('Some checks gave no answer.')) . '"></ul>'
+            . ('' === $rows ? '' : '<div class="dl-horizontal mt-3">' . $rows . '</div>')
+            . '</div>'
+            . '</div>'
+            . '</div>';
+    }
+    /**
+     * The lines of the "Needs attention" card, without the storage nodes, as
+     * JSON (#4370).
+     *
+     * @return void
+     */
+    public function attention()
+    {
+        $this->_sendAttention([Attention::class, 'counts']);
+    }
+    /**
+     * The storage node line of the "Needs attention" card, as JSON (#4370).
+     *
+     * A node that does not answer takes two seconds. The session is closed
+     * first, so no other page of this person waits for it.
+     *
+     * @return void
+     */
+    public function attentionnodes()
+    {
+        session_write_close();
+        $this->_sendAttention([Attention::class, 'nodes']);
+    }
+    /**
+     * Sends an answer of Attention. A 500 makes the card keep its lines and
+     * say that a check gave no answer.
+     *
+     * @param callable $read returns the answer
+     *
+     * @return void
+     */
+    private function _sendAttention(callable $read)
+    {
+        header('Content-type: application/json');
+        try {
+            $code = HTTPResponseCodes::HTTP_SUCCESS;
+            $answer = $read();
+        } catch (\Throwable $e) {
+            self::logFault('Needs attention: ' . $e->getMessage());
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $answer = ['error' => _('Some checks gave no answer.')];
+        }
+        // One bad byte in a translation must not hide the rest.
+        $this->jsonSend($code, json_encode($answer, JSON_INVALID_UTF8_SUBSTITUTE));
+    }
+    /**
      * The "Active tasks" card markup, or '' for a user who may not list
      * tasks.
      *
@@ -620,6 +595,55 @@ class DashboardPage extends FOGPage
             . '</div>';
     }
     /**
+     * The notices above every page (#3974), as JSON.
+     *
+     * "now" is the time of this server, so that a browser with a wrong clock
+     * still hides a notice for a week.
+     *
+     * @return void
+     */
+    public function notices()
+    {
+        header('Content-type: application/json');
+        $now = time();
+        $fresh = '1' === filter_input(INPUT_GET, 'fresh');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'now' => $now,
+                    'notices' => Notices::visible($fresh, $now, $_SESSION)
+                ],
+                // One bad byte in the text of a plugin must not hide the rest.
+                JSON_INVALID_UTF8_SUBSTITUTE
+            )
+        );
+    }
+    /**
+     * What FOG remembers for the signed-in user (#3975), as JSON, for the
+     * Preferences dialog.
+     *
+     * @return void
+     */
+    public function savedprefs()
+    {
+        header('Content-type: application/json');
+        try {
+            $code = HTTPResponseCodes::HTTP_SUCCESS;
+            $saved = SavedPrefs::listed(
+                (int)self::$FOGUser->get('id'),
+                self::menuTitles(),
+                time()
+            );
+        } catch (\Throwable $e) {
+            self::logFault('Saved preferences: ' . $e->getMessage());
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $saved = ['error' => _('The saved preferences cannot be read.')];
+        }
+        // One bad byte in a key must not hide the rest.
+        $this->jsonSend($code, json_encode($saved, JSON_INVALID_UTF8_SUBSTITUTE));
+    }
+    /**
      * Gets the client count active/used/queued
      *
      * @return void
@@ -656,6 +680,24 @@ class DashboardPage extends FOGPage
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
     }
     /**
+     * The disk usage answer for an external node: free space is unknown.
+     *
+     * @return array
+     */
+    public static function externalDiskUsage(): array
+    {
+        return [
+            '_labels' => [
+                _('Free'),
+                _('Used')
+            ],
+            'free' => 0,
+            'used' => 0,
+            'error' => _('Free space is not available for external storage'),
+            'title' => _('External storage')
+        ];
+    }
+    /**
      * Gets the disk usage of the selected node.
      *
      * @return void
@@ -663,6 +705,14 @@ class DashboardPage extends FOGPage
     public function diskusage()
     {
         header('Content-type: application/json');
+        // An external node has no freespace.php to ask: say so, with a 200,
+        // so the chart shows the message instead of an offline node.
+        if ($this->obj->get('isExternal')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                json_encode(self::externalDiskUsage())
+            );
+        }
         $url = sprintf(
             '%s://%s/fog/status/freespace.php?path=%s',
             self::$httpproto,
@@ -956,247 +1006,5 @@ class DashboardPage extends FOGPage
         }
         unset($ids, $urls, $datas);
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($versions));
-    }
-    /**
-     * Says that installed plugins need a database update, to a user whom the
-     * update's post accepts.
-     *
-     * @return void
-     */
-    private static function _pluginUpdateNotice()
-    {
-        if (!Authorization::can(
-            Authorization::resolvePagePermission('plugin', 'upgrade', true)
-        )) {
-            return;
-        }
-        $pluginsNeedingUpdate = (new PluginManager())
-            ->getPluginsNeedingUpdate();
-        $pluginUpdateCount = count($pluginsNeedingUpdate);
-        if ($pluginUpdateCount < 1) {
-            return;
-        }
-        $title = $pluginUpdateCount
-            . ' '
-            . (
-                $pluginUpdateCount != 1 ?
-                _('plugins need a database update') :
-                _('plugin needs a database update')
-            );
-        $pluginPend = sprintf(
-            '%s <a href="?node=%s"><b>%s</b></a> %s',
-            _('Click'),
-            'plugin',
-            _('here'),
-            _('to apply the update.')
-        );
-        self::displayAlert($title, $pluginPend, 'warning', true, true);
-    }
-    /**
-     * Tells an upgrading admin that host login records are kept forever.
-     *
-     * ADR 0023 Decision 7. A new install gets a bounded window from the
-     * installer; an upgrade deliberately does NOT, because silently deleting
-     * records the administrator never chose to hold OR to delete is wrong --
-     * some of them are legally required to retain it, and a privacy control
-     * that destroys evidence someone must keep is not a privacy win. What the
-     * decision asks for instead is that the choice be visible and
-     * unavoidable, which is this.
-     *
-     * Three conditions, and each one removes a way of being noise:
-     *
-     * - Only to a holder of `audit.manage`. That is the permission the
-     *   retention settings are gated on (ADR 0021 Decision 9), so anyone else
-     *   cannot act on the notice and cannot even see the field it points at.
-     * - Only while the window is 0. Choosing a window silences it, including
-     *   choosing 0 deliberately later -- but a fresh 0 on an upgrade is the
-     *   state nobody chose.
-     * - Only when the table actually holds rows. A server that has never
-     *   recorded a login has no privacy question to answer yet.
-     *
-     * Dismissible and recurring, the same as the pending-host notice above:
-     * it is meant to keep asking until somebody decides.
-     *
-     * @return void
-     */
-    private static function _userTrackingRetentionNotice()
-    {
-        if (!Authorization::can('audit.manage')) {
-            return;
-        }
-        if ((int) self::getSetting('FOG_USERTRACKING_RETENTION_DAYS') > 0) {
-            return;
-        }
-        if (Route::getCount('usertracking') < 1) {
-            return;
-        }
-        self::displayAlert(
-            _('Host login records are kept forever'),
-            sprintf(
-                // The link opens FOG Settings filtered to the retention
-                // setting this notice is about.
-                '%s <a href="?node=about&sub=settings&search=FOG_USERTRACKING_RETENTION_DAYS"><b>%s</b></a> %s',
-                _('This server records which person signed in to which '
-                    . 'machine, and when, and no retention window is set. '
-                    . 'Click'),
-                _('here'),
-                _('to choose one under Logging Settings, or to confirm that '
-                    . 'keeping them is what you want.')
-            ),
-            'warning',
-            true,
-            true
-        );
-    }
-    /**
-     * Warns an admin that the served HTTPS certificate is near its end or
-     * past it (#2590).
-     *
-     * The end time is cached for CertExpiry::CACHE_TTL, so the page does not
-     * open a TLS connection to this server on every load. No banner when no
-     * HTTPS listener answers or the certificate cannot be read. It shows to
-     * whoever can see the Dashboard.
-     *
-     * @return void
-     */
-    private static function _certExpiryNotice()
-    {
-        try {
-            // The session is the second tier when the cache file cannot be
-            // written. Without a session, only the file serves.
-            $none = null;
-            $session = &$none;
-            if (PHP_SESSION_ACTIVE === session_status()) {
-                $session = &$_SESSION;
-            }
-            $validTo = CertExpiry::cached(
-                function () {
-                    return CertExpiry::servedExpiry(new NetworkServices());
-                },
-                FOG_CACHE_DIR . DS . 'cert-expiry.cache.json',
-                time(),
-                $session
-            );
-            $banner = CertExpiry::banner(
-                CertExpiry::daysLeft($validTo, time())
-            );
-        } catch (\Throwable $ex) {
-            // The check cannot tell: no banner.
-            return;
-        }
-        if (null === $banner) {
-            return;
-        }
-        self::displayAlert(
-            'danger' === $banner['level']
-                ? _('The HTTPS certificate has expired')
-                : sprintf(
-                    ngettext(
-                        'The HTTPS certificate expires in %d day',
-                        'The HTTPS certificate expires in %d days',
-                        $banner['days']
-                    ),
-                    $banner['days']
-                ),
-            \Initiator::e(
-                _('Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web')
-            ),
-            $banner['level'],
-            true,
-            true
-        );
-    }
-    /**
-     * Warns that a storage group has two or more enabled master nodes (#4634).
-     *
-     * The rule is the one of StorageGroupManagement::_twoMastersWarning(). A
-     * user sees only the groups whose page they may open.
-     *
-     * @return void
-     */
-    private static function _twoMastersNotice()
-    {
-        if (!Authorization::can(
-            Authorization::resolvePagePermission('storagegroup', 'edit', false)
-        )) {
-            return;
-        }
-        try {
-            $query = self::$DB->link()->prepare(
-                'SELECT `ngID`, `ngName` FROM `nfsGroups` '
-                . 'INNER JOIN `nfsGroupMembers` ON `ngmGroupID` = `ngID` '
-                . "WHERE `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' "
-                . 'GROUP BY `ngID`, `ngName` HAVING COUNT(*) > 1 '
-                . 'ORDER BY `ngName`, `ngID`'
-            );
-            $query->execute();
-            $groups = $query->fetchAll(\PDO::FETCH_KEY_PAIR);
-        } catch (\Throwable $e) {
-            self::logFault(
-                'Storage groups with two master nodes not read: '
-                . $e->getMessage()
-            );
-            return;
-        }
-        $groups = array_filter(
-            $groups,
-            function ($id) {
-                return Authorization::objectInScope('storagegroup', $id);
-            },
-            ARRAY_FILTER_USE_KEY
-        );
-        $count = count($groups);
-        if ($count < 1) {
-            return;
-        }
-        if (1 === $count) {
-            $title = sprintf(
-                _('Storage group %s has more than one master node'),
-                \Initiator::e(reset($groups))
-            );
-            $text = _('New captures do not replace older copies in this storage group, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. The storage group needs one master node. Its page says what to check first.');
-            $sub = 'edit&id=' . key($groups);
-            $link = _('Open the storage group');
-        } else {
-            $title = sprintf(
-                ngettext(
-                    '%d storage group has more than one master node',
-                    '%d storage groups have more than one master node',
-                    $count
-                ),
-                $count
-            );
-            $names = implode(', ', array_slice($groups, 0, 5));
-            $others = $count - 5;
-            $text = (
-                $others > 0 ?
-                sprintf(
-                    ngettext(
-                        'Storage groups: %1$s and %2$d more.',
-                        'Storage groups: %1$s and %2$d more.',
-                        $others
-                    ),
-                    $names,
-                    $others
-                ) :
-                sprintf(_('Storage groups: %s.'), $names)
-            )
-                . ' '
-                . _('New captures do not replace older copies in these storage groups, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. Each storage group needs one master node. The page of each one says what to check first.');
-            $sub = 'list';
-            $link = _('Open Storage Groups');
-        }
-        self::displayAlert(
-            $title,
-            sprintf(
-                '%s <a href="?node=storagegroup&sub=%s"><b>%s</b></a>',
-                \Initiator::e($text),
-                $sub,
-                $link
-            ),
-            'warning',
-            true,
-            true
-        );
     }
 }

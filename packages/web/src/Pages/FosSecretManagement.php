@@ -412,7 +412,7 @@ class FosSecretManagement extends FOGPage
      *
      * @return array never returns
      */
-    public function importText(string $text, bool $isJson): array
+    public function importText(string $text, bool $isJson, bool $remote = false): array
     {
         self::_notFound();
         return [];

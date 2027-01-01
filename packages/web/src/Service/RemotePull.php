@@ -12,14 +12,26 @@
  */
 namespace FOG\Service;
 
+use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
+use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
+use FOG\Db\PDODB;
+use FOG\Exception\DuplicateKey;
 use FOG\Items\Image;
 use FOG\Items\RemoteImage;
+use FOG\Items\User;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
+use FOG\Net\FirmwareCache;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImagingEngine;
 use FOG\Util\RemoteSecret;
+use FOG\Util\StoragePaths;
+use FOG\Util\StoragePools;
 use FOG\Webhook\UrlGuard;
 
 /**
@@ -32,6 +44,11 @@ use FOG\Webhook\UrlGuard;
  * for a transfer grant and hands the pull to ImagePull::pullImage() with an
  * ImagePullRemoteSource. The staged swap, the child and the time bound are
  * the node pull's own.
+ *
+ * A server with "Pull all images that this server offers" on (#3089) first
+ * gets a local image and a link for each offered image that has none. The pass
+ * does that as the user who turned the option on, with the permissions and
+ * sites that this user has now.
  *
  * Trust. The list and the grant go to the confirmed pin (rsPin) with the API
  * token as the Bearer token. The content requests go to the pin in the grant
@@ -47,6 +64,20 @@ use FOG\Webhook\UrlGuard;
  */
 class RemotePull extends FOGBase
 {
+    /**
+     * The peer's firmware cache export: the manifest, or one file.
+     *
+     * @var string
+     */
+    const FIRMWARE_PATH = '/api/v1/imagetransfer/firmware';
+    /**
+     * The query of every list and grant request: the engines this server can
+     * pull (#3577). A source offers a WIM image only to a caller that names
+     * `wim`. An older source ignores it and offers no WIM image.
+     *
+     * @var string
+     */
+    const ENGINES_QUERY = '?engines=partclone,wim';
     /**
      * The largest list body read, in bytes.
      *
@@ -102,6 +133,30 @@ class RemotePull extends FOGBase
      */
     const INT_MAX = 2147483647;
     /**
+     * _grantFault(): the source refused the image.
+     *
+     * @var string
+     */
+    const GRANT_REFUSED = 'refused';
+    /**
+     * _grantFault(): the source refused the API token.
+     *
+     * @var string
+     */
+    const GRANT_TOKEN = 'token';
+    /**
+     * _grantFault(): the request failed.
+     *
+     * @var string
+     */
+    const GRANT_FAILED = 'failed';
+    /**
+     * _grantFault(): the source sent a grant that cannot be used.
+     *
+     * @var string
+     */
+    const GRANT_UNUSABLE = 'unusable';
+    /**
      * The name lookup: fn(string $host): array of address texts. Null uses
      * the system. A test sets it.
      *
@@ -136,6 +191,24 @@ class RemotePull extends FOGBase
     public static function isStorableID($value): bool
     {
         return is_int($value) && $value >= 1 && $value <= self::INT_MAX;
+    }
+    /**
+     * A text of a source as the database can store it. The tables are utf8mb3,
+     * so a 4-byte character, such as an emoji, becomes U+FFFD.
+     *
+     * @param string   $text The text.
+     * @param int|null $max  The most characters to keep, or null for all.
+     *
+     * @return string
+     */
+    public static function storable(string $text, ?int $max = null): string
+    {
+        return mb_substr(
+            (string)preg_replace('/[\x{10000}-\x{10FFFF}]/u', "\u{FFFD}", mb_scrub($text, 'UTF-8')),
+            0,
+            $max,
+            'UTF-8'
+        );
     }
     /**
      * Whether a URL may be used to reach a source, and where it points.
@@ -249,6 +322,76 @@ class RemotePull extends FOGBase
             ];
         }
         return $options;
+    }
+
+    /**
+     * Pulls firmware on demand using the remote server pairing. Independent
+     * of the image replicator, storage groups, and image links.
+     *
+     * @param string        $url   Remote server base URL
+     * @param string        $pin   Confirmed TLS pin
+     * @param string        $token Scoped pairing Bearer token
+     * @param FirmwareCache $cache Destination cache
+     *
+     * @return int CAB count from the source
+     */
+    public static function pullFirmware(string $url, string $pin, string $token, FirmwareCache $cache): int
+    {
+        $url = rtrim(trim($url), '/');
+        $checked = self::urlAllowed($url);
+        if ($checked === null || !FosTlsPin::isPin($pin) || $token === '') {
+            throw new \RuntimeException(_('The remote firmware source does not have a valid HTTPS pairing.'), 400);
+        }
+        $endpoint = $url . self::FIRMWARE_PATH;
+        $options = self::curlOptions($pin, $checked, $token);
+        $body = '';
+        $reply = ImagePull::fetch(
+            $endpoint,
+            // The source hashes every CAB before it answers.
+            $options + [CURLOPT_TIMEOUT => ImagePull::LOW_SPEED_TIME],
+            static function (string $part, int $status) use (&$body): bool {
+                if ($status !== 200 || strlen($part) > FirmwareCache::MANIFEST_MAX - strlen($body)) {
+                    return false;
+                }
+                $body .= $part;
+                return true;
+            }
+        );
+        if ($reply['errno'] === self::CURLE_PIN) {
+            throw new \RuntimeException(_('The remote firmware source changed its TLS key.'), 502);
+        }
+        if ($reply['status'] === 404) {
+            throw new \RuntimeException(_('The source has no exportable firmware cache.'), 404);
+        }
+        if ($reply['status'] !== 200 || $reply['error'] !== '') {
+            throw new \RuntimeException(
+                sprintf(_('Unable to read the source firmware cache (HTTP %d).'), $reply['status']),
+                502
+            );
+        }
+        $manifest = json_decode($body, true, 16);
+        if (!is_array($manifest)) {
+            throw new \RuntimeException(_('The source firmware cache manifest is invalid.'), 502);
+        }
+        return $cache->publishPull(
+            $manifest,
+            static function (string $name, $out, int $size) use ($endpoint, $options): bool {
+                $remaining = $size;
+                $reply = ImagePull::fetch(
+                    $endpoint . '?file=' . rawurlencode($name),
+                    $options,
+                    static function (string $part, int $status) use ($out, &$remaining): bool {
+                        $length = strlen($part);
+                        if ($status !== 200 || $length > $remaining || fwrite($out, $part) !== $length) {
+                            return false;
+                        }
+                        $remaining -= $length;
+                        return true;
+                    }
+                );
+                return $remaining === 0 && $reply['status'] === 200 && $reply['error'] === '';
+            }
+        );
     }
     /**
      * The group's master storage node when it is on this machine.
@@ -398,13 +541,32 @@ class RemotePull extends FOGBase
      * The image fields a pull copies from the source's image row (#3050),
      * friendly key => images column.
      *
+     * The engine is not here. ImagePullRemoteSource::done() writes these
+     * columns on every pull, and a pull never changes the engine (#3577).
+     * wimRecovery (#3578), wimFastStartupOff (#3790) and cleanBootEntries
+     * (#3989) are not here either: only the pick copies them.
+     *
      * @var array
      */
     const IMAGE_METADATA = [
         'archID' => 'imageArchID',
         'sectorsize' => 'imageSectorSize',
         'size' => 'imageSize',
-        'createdTime' => 'imageDateTime'
+        'createdTime' => 'imageDateTime',
+        'wimCompress' => 'imageWimCompress',
+        'wimIndex' => 'imageWimIndex',
+        'wimAppliedBytes' => 'imageWimAppliedBytes'
+    ];
+    /**
+     * The whole numbers of a WIM image row, friendly key => the form the
+     * source may send (#3577). An index is 1 to 9999, the limit of
+     * Get-FogWimIndex in the WinPE script. Eighteen digits fit an int.
+     *
+     * @var array
+     */
+    const WIM_NUMBERS = [
+        'wimIndex' => '/\A[1-9][0-9]{0,3}\z/',
+        'wimAppliedBytes' => '/\A(0|[1-9][0-9]{0,17})\z/'
     ];
     /**
      * The longest imageSize the column holds.
@@ -421,7 +583,9 @@ class RemotePull extends FOGBase
      * number is skipped, because an older source sends the id, which means
      * another row on this server. A sector size other than 512 or 4096 is
      * NULL. A date that is not Y-m-d H:i:s, or a size that is not a string
-     * of the column's length or less, is skipped.
+     * that the column can hold, is skipped. The three WIM values are
+     * answered for a WIM image only, and a bad one is skipped: imageRefusal()
+     * refuses the row then.
      *
      * @param array $image The image row of the grant.
      *
@@ -447,14 +611,72 @@ class RemotePull extends FOGBase
             $out['sectorsize'] = (is_int($sector) || (is_string($sector) && ctype_digit($sector)))
                 && in_array((int)$sector, [512, 4096], true) ? (int)$sector : null;
         }
-        if (is_string($image['size'] ?? null) && strlen($image['size']) <= self::IMAGE_SIZE_MAX) {
+        if (is_string($image['size'] ?? null) && strlen($image['size']) <= self::IMAGE_SIZE_MAX
+            && $image['size'] === self::storable($image['size'])
+        ) {
             $out['size'] = $image['size'];
         }
         $createdTime = self::captureTime($image['createdTime'] ?? null);
         if (null !== $createdTime) {
             $out['createdTime'] = $createdTime;
         }
+        if (ImagingEngine::WIM === self::imageEngine($image)) {
+            if (in_array($image['wimCompress'] ?? null, ImagingEngine::WIM_COMPRESS_LEVELS, true)) {
+                $out['wimCompress'] = $image['wimCompress'];
+            }
+            foreach (self::WIM_NUMBERS as $key => $form) {
+                $value = $image[$key] ?? null;
+                if ((is_int($value) || is_string($value)) && 1 === preg_match($form, (string)$value)) {
+                    $out[$key] = (int)$value;
+                }
+            }
+        }
         return $out;
+    }
+    /**
+     * The imaging engine of a source image row (#3577).
+     *
+     * @param array $image The image row of the grant.
+     *
+     * @return string|null partclone for a row without one, as an older source
+     *                     sends it; null when this server does not know it
+     */
+    public static function imageEngine(array $image): ?string
+    {
+        $engine = $image['engine'] ?? '';
+        if ('' === $engine) {
+            return ImagingEngine::PARTCLONE;
+        }
+        return in_array($engine, [ImagingEngine::PARTCLONE, ImagingEngine::WIM], true) ? $engine : null;
+    }
+    /**
+     * Why a source image row cannot be pulled (#3577).
+     *
+     * A WIM image needs its three WIM values. Without them, the new file would
+     * be beside the index of the old one.
+     *
+     * @param array       $image       The image row of the grant.
+     * @param string|null $localEngine The engine of the local image; null when
+     *                                 there is no local image yet.
+     *
+     * @return string|null null when it can be pulled
+     */
+    public static function imageRefusal(array $image, ?string $localEngine): ?string
+    {
+        $engine = self::imageEngine($image);
+        if (null === $engine) {
+            return _('The source sent an imaging engine that this server does not know.');
+        }
+        if (null !== $localEngine && $localEngine !== $engine) {
+            return _('The source image uses another imaging engine than the local image. Pick the image again.');
+        }
+        if (ImagingEngine::WIM === $engine) {
+            $values = self::imageMetadata($image);
+            if (!isset($values['wimCompress'], $values['wimIndex'], $values['wimAppliedBytes'])) {
+                return _('The source sent WIM settings that this server cannot use.');
+            }
+        }
+        return null;
     }
     /**
      * Validates a capture time in the format shared by the list and grant.
@@ -500,19 +722,27 @@ class RemotePull extends FOGBase
      *
      * The path is one folder name under the master's storage root. It is
      * refused when it has a `/`, a control character, a `.` or `..` folder, a
-     * reserved name (the ones the image form and Image::save() refuse), a
-     * folder that exists on the master, another image's path, or a path that
-     * overlaps a storage sync item.
+     * reserved name (the ones the image form and Image::save() refuse), the
+     * files of an image in Recently Deleted (#3781), a folder that exists on
+     * the master, another image's path, or a path that overlaps a storage
+     * sync item.
      *
      * @param string $path    The local path.
      * @param string $root    The storage root of the target; '' skips the
      *                        check for an existing folder.
+     * @param int    $groupID The storage group that the pull writes to. 0 is
+     *                        only for a path that is a proposal: it does not
+     *                        look in Recently Deleted.
      * @param int    $ownerID An image that may hold the path already.
      *
      * @return string|null the reason; null when the path is allowed
      */
-    public static function localPathAllowed(string $path, string $root = '', int $ownerID = 0): ?string
-    {
+    public static function localPathAllowed(
+        string $path,
+        string $root,
+        int $groupID,
+        int $ownerID = 0
+    ): ?string {
         if ('' === $path || '' === trim($path)) {
             return _('The image path is empty.');
         }
@@ -531,6 +761,12 @@ class RemotePull extends FOGBase
         );
         if (in_array(strtolower($path), $reserved, true)) {
             return _('Please choose a different filename/path as this is reserved');
+        }
+        // Before the look at the disk: this text says whose files are there.
+        $refusal = $groupID < 1 ? null
+            : Image::deletedImageRefusal($path, Image::masterPlaces([$groupID]), $path, $ownerID);
+        if (null !== $refusal) {
+            return $refusal;
         }
         if ('' !== $root && file_exists(rtrim($root, '/') . '/' . $path)) {
             return _('A folder with this path exists on the storage node already.');
@@ -639,7 +875,9 @@ class RemotePull extends FOGBase
     }
     /**
      * The local image ids whose staged files stay on a storage root: the
-     * linked images that are pulling or moving there (decision 11).
+     * linked images that are pulling or moving there (decision 11). An image
+     * whose pool cannot be read now stays on every root: any of them can hold
+     * its files.
      *
      * @param string $root The storage root, as ImagePull::sweepKey() gives it.
      *
@@ -660,11 +898,20 @@ class RemotePull extends FOGBase
                 continue;
             }
             if (!array_key_exists($group, $roots)) {
-                $master = $this->master($group);
-                $roots[$group] = null === $master ? null : ImagePull::sweepKey($master);
+                $roots[$group] = $this->master($group);
             }
-            if ($roots[$group] === $root) {
-                $keep[] = (int)$row['riLocalImageID'];
+            if (null === $roots[$group]) {
+                continue;
+            }
+            $imageID = (int)$row['riLocalImageID'];
+            try {
+                $selected = $this->_puller->receiverRoot($roots[$group], $imageID);
+            } catch (\RuntimeException $error) {
+                $keep[] = $imageID;
+                continue;
+            }
+            if ((realpath($selected) ?: rtrim($selected, '/')) === $root) {
+                $keep[] = $imageID;
             }
         }
         return $keep;
@@ -756,7 +1003,8 @@ class RemotePull extends FOGBase
         return $this->_puller->clock();
     }
     /**
-     * Asks a source for a grant: POST <url>/api/v1/imagetransfer/{id}.
+     * Asks a source for a grant: POST <url>/api/v1/imagetransfer/{id}, with
+     * ENGINES_QUERY.
      *
      * @param array $srv      The server context: url, pin, token, checked.
      * @param int   $remoteID The image on the source.
@@ -767,7 +1015,7 @@ class RemotePull extends FOGBase
     {
         $body = '';
         $answer = ImagePull::fetch(
-            $srv['url'] . '/api/v1/imagetransfer/' . $remoteID,
+            $srv['url'] . '/api/v1/imagetransfer/' . $remoteID . self::ENGINES_QUERY,
             self::curlOptions(
                 (string)$srv['pin'],
                 $srv['checked'],
@@ -790,6 +1038,44 @@ class RemotePull extends FOGBase
             'error' => $error,
             'grant' => 201 === $status && '' === $error ? self::grantFromBody($body) : null
         ];
+    }
+    /**
+     * Why the answer to a grant request gives nothing to pull.
+     *
+     * @param array $result What requestGrant() answered.
+     *
+     * @return string[] one of the GRANT_ constants and its text; two empty
+     *                  strings when the grant can be used. The text of
+     *                  GRANT_FAILED is only the cause.
+     */
+    private static function _grantFault(array $result): array
+    {
+        $status = $result['status'];
+        if (in_array($status, [404, 403, 409], true)) {
+            return [self::GRANT_REFUSED, sprintf(_('The source refused a grant (HTTP %d).'), $status)];
+        }
+        if (401 === $status) {
+            return [self::GRANT_TOKEN, _('The source server refused the API token (HTTP 401).')];
+        }
+        if (201 !== $status || 0 !== $result['errno'] || '' !== $result['error']) {
+            // The body of another status is not read, so curl's error says
+            // nothing there.
+            $error = mb_substr($result['error'], 0, 300);
+            if (0 === $status && '' !== $error) {
+                return [self::GRANT_FAILED, $error];
+            }
+            return [self::GRANT_FAILED, 'HTTP ' . $status . (201 === $status && '' !== $error ? ': ' . $error : '')];
+        }
+        return null === $result['grant'] ? [self::GRANT_UNUSABLE, self::_unusableGrant()] : ['', ''];
+    }
+    /**
+     * What to say of a grant that this server cannot use.
+     *
+     * @return string
+     */
+    private static function _unusableGrant(): string
+    {
+        return _('The source sent a grant that cannot be used.');
     }
     /**
      * Runs the pass of one server.
@@ -817,17 +1103,33 @@ class RemotePull extends FOGBase
             self::set('remoteServers', 'rsID', $serverID, ['rsLastError' => 'url_not_allowed']);
             return;
         }
+        $bandwidth = (int)($row['rsReceiveBandwidth'] ?? 0);
         $srv = [
             'id' => $serverID,
             'name' => (string)$row['rsName'],
             'url' => $url,
             'pin' => (string)$row['rsPin'],
             'token' => $token,
-            'checked' => $checked
+            'checked' => $checked,
+            'rateLimit' => $bandwidth > 0 ? new ImagePullRateLimit($bandwidth) : null
         ];
         $listed = $this->_list($srv);
         if (null === $listed) {
             return;
+        }
+        if (1 === (int)($row['rsPullAll'] ?? 0)) {
+            try {
+                $this->_pullAll($row, $srv, $listed, $target);
+            } catch (\Throwable $e) {
+                // The images that are linked still update.
+                $this->_puller->line(
+                    sprintf(
+                        _('Images of the remote server %1$s were not added: %2$s'),
+                        addcslashes($srv['name'], "\0..\37\177"),
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
+                );
+            }
         }
         $links = self::rows(
             'SELECT * FROM `remoteImages` WHERE `riRemoteServerID` = :s ORDER BY `riID`',
@@ -840,7 +1142,8 @@ class RemotePull extends FOGBase
             try {
                 $this->_link($srv, $link, $listed[(int)$link['riRemoteImageID']] ?? null, $target);
             } catch (\Throwable $e) {
-                $this->_message((int)$link['riID'], sprintf(_('Stopped: %s'), $e->getMessage()));
+                // The message has no path of a storage pool, the log has it.
+                $this->_message((int)$link['riID'], sprintf(_('Stopped: %s'), StoragePaths::shortText($e) ?? ImagePull::reasonText($e)));
                 $this->_puller->line(
                     sprintf(
                         _('Image pull from %1$s: image %2$d stopped: %3$s'),
@@ -851,6 +1154,269 @@ class RemotePull extends FOGBase
                 );
             }
         }
+    }
+    /**
+     * Adds each offered image that has no link and was not handled (#3089).
+     *
+     * @param array  $row    The remoteServers row that the pass started with.
+     * @param array  $srv    The server context.
+     * @param array  $listed What _list() answered.
+     * @param object $target The local master node.
+     *
+     * @return void
+     */
+    private function _pullAll(array $row, array $srv, array $listed, $target): void
+    {
+        $previous = self::$FOGUser;
+        FOGPage::forgetAssociationMaps();
+        try {
+            // Also with nothing to add: the server card shows why the option
+            // does not work.
+            if (!$this->_whilePullAll($row, static function (): void {
+            })) {
+                return;
+            }
+            $links = array_column(
+                self::rows('SELECT `riRemoteImageID` FROM `remoteImages` WHERE `riRemoteServerID` = :s', [':s' => $srv['id']]),
+                'riRemoteImageID',
+                'riRemoteImageID'
+            );
+            $reasons = array_column(
+                self::rows(
+                    'SELECT `rioRemoteImageID`, `rioReason` FROM `remoteImageOffers` WHERE `rioRemoteServerID` = :s',
+                    [':s' => $srv['id']]
+                ),
+                'rioReason',
+                'rioRemoteImageID'
+            );
+            $offered = array_filter(
+                array_diff_key($listed, $links),
+                static function (array $item) use ($reasons): bool {
+                    return !empty($item['transferable']) && '' !== ($reasons[$item['id']] ?? null);
+                }
+            );
+            // The images that never failed go first.
+            foreach (array_diff_key($offered, $reasons) + $offered as $remoteID => $item) {
+                if ($this->_puller->timeUp() || !$this->_addOffered($row, $srv, $remoteID, $item, $target)) {
+                    return;
+                }
+            }
+        } finally {
+            self::$FOGUser = $previous;
+            Authorization::resetCache();
+            SiteScope::forgetCaches();
+            FOGPage::forgetAssociationMaps();
+        }
+    }
+    /**
+     * Adds one offered image, or stores why it was not added.
+     *
+     * @param array  $row      The remoteServers row that the pass started with.
+     * @param array  $srv      The server context.
+     * @param int    $remoteID The image on the source.
+     * @param array  $item     The source's row for it.
+     * @param object $target   The local master node.
+     *
+     * @return bool false when the pass must add no more images
+     */
+    private function _addOffered(array $row, array $srv, int $remoteID, array $item, $target): bool
+    {
+        $remoteName = is_string($item['name'] ?? null) ? $item['name'] : '';
+        // As the manual pick sends it.
+        $name = trim($remoteName);
+        try {
+            // First what needs no request to the source.
+            $root = ImagePull::rootOf($target);
+            $path = RemoteImagePick::freePath($name, $root);
+            RemoteImagePick::assertFree($row, $remoteID, $name, $path, $root);
+            $result = $this->requestGrant($srv, $remoteID);
+            [$fault, $text] = self::_grantFault($result);
+            if (self::GRANT_TOKEN === $fault) {
+                self::set('remoteServers', 'rsID', $srv['id'], ['rsLastError' => 'http_401']);
+                return false;
+            }
+            if (self::GRANT_REFUSED === $fault) {
+                $text .= ' ' . _('On the source, check that Allow remote pull is on for the image and that the user of the API token can see it. FOG tries again in the next pass.');
+            } elseif (self::GRANT_FAILED === $fault) {
+                $text = sprintf(
+                    _('The grant request failed: %s. Check that the source works and that this server can reach it. FOG tries again in the next pass.'),
+                    mb_substr($text, 0, 100)
+                );
+            }
+            $definition = $result['grant']['image'] ?? [];
+            if ('' === $fault && [] === $definition) {
+                $text = self::_unusableGrant();
+            }
+            if ('' !== $text) {
+                throw new \Exception($text);
+            }
+            $ids = RemoteImagePick::references($definition);
+            return $this->_whilePullAll(
+                $row,
+                static function () use ($row, $remoteID, $remoteName, $name, $path, $definition, $ids): void {
+                    // Somebody can pick it, or pick and unlink it, while the
+                    // source answers.
+                    if (RemoteImagePick::linked((int)$row['rsID'], $remoteID) || [] !== self::rows(
+                        'SELECT 1 FROM `remoteImageOffers` WHERE `rioRemoteServerID` = :s '
+                        . "AND `rioRemoteImageID` = :r AND `rioReason` = ''",
+                        [':s' => (int)$row['rsID'], ':r' => $remoteID]
+                    )) {
+                        return;
+                    }
+                    $imageID = RemoteImagePick::create($row, $remoteID, $remoteName, $name, $path, 1, $definition, $ids);
+                    if (!Audit::recordAside([
+                        'type' => 'remote.image.pick',
+                        'subjectType' => 'remoteserver',
+                        'subjectID' => (int)$row['rsID'],
+                        'subjectLabel' => (string)$row['rsName'],
+                        'createdBy' => (string)self::$FOGUser->get('name'),
+                        'authSource' => 'worker',
+                        'permission' => 'image.create',
+                        'outcome' => Audit::ALLOWED,
+                        'text' => sprintf('Pull all images: picked %s as image %d', $name, $imageID)
+                    ])) {
+                        throw new \Exception(_('Add image failed!'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
+                    }
+                }
+            );
+        } catch (DuplicateKey $e) {
+            // Another request linked it at the same time.
+            return true;
+        } catch (\Throwable $e) {
+            return $this->_keepReason($row, $remoteID, $name, $e);
+        }
+    }
+    /**
+     * Stores why an offered image was not added. An image that was handled
+     * keeps its empty reason.
+     *
+     * @param array      $row      The remoteServers row that the pass started with.
+     * @param int        $remoteID The image on the source.
+     * @param string     $name     Its name there.
+     * @param \Throwable $error    What stopped it.
+     *
+     * @return bool false when the pass must add no more images
+     */
+    private function _keepReason(array $row, int $remoteID, string $name, \Throwable $error): bool
+    {
+        $reason = trim($error->getMessage());
+        $isNotSaved = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $error->getCode();
+        // A database error, a failed save or a fault: the cause is for the log
+        // (#3490).
+        if ('' === $reason || $error instanceof \PDOException || !$error instanceof \Exception || $isNotSaved) {
+            self::logFault('Remote image not added: ' . $error->getMessage());
+            $cause = $error->getMessage();
+            if ($isNotSaved) {
+                // save() keeps the text of the database to itself.
+                $cause .= ' ' . _('The database error is in faults-service.log.');
+            }
+            $this->_puller->line(
+                sprintf(
+                    _('Image %1$s of the remote server %2$s was not added: %3$s'),
+                    addcslashes($name, "\0..\37\177"),
+                    addcslashes((string)$row['rsName'], "\0..\37\177"),
+                    addcslashes($cause, "\0..\37\177")
+                )
+            );
+            // The name of the log is the one in the list of the Log Viewer.
+            $reason = sprintf(
+                _('Add image failed! The log "%s" in the Log Viewer has the cause. FOG tries again in the next pass.'),
+                _('Sync Path Replicator')
+            );
+        }
+        try {
+            return $this->_whilePullAll($row, static function () use ($row, $remoteID, $reason): void {
+                self::write(
+                    'INSERT INTO `remoteImageOffers` (`rioRemoteServerID`, `rioRemoteImageID`, `rioReason`) '
+                    . "VALUES (:s, :r, :reason) ON DUPLICATE KEY UPDATE `rioReason` = IF(`rioReason` = '', '', VALUES(`rioReason`))",
+                    [':s' => (int)$row['rsID'], ':r' => $remoteID, ':reason' => self::storable($reason, 255)]
+                );
+            });
+        } catch (\Throwable $e) {
+            self::logFault('Remote image reason not stored: ' . $e->getMessage());
+            return true;
+        }
+    }
+    /**
+     * Runs $work in one transaction, if the server still pulls all images as
+     * it did when the pass started, for a user who still may (#3089).
+     *
+     * The row of the server is locked first. So a save on the page, a manual
+     * pick and this pass run one after the other.
+     *
+     * @param array    $row  The remoteServers row that the pass started with.
+     * @param callable $work The writes.
+     *
+     * @return bool whether $work ran
+     */
+    private function _whilePullAll(array $row, callable $work): bool
+    {
+        return self::$DB->retryTransaction(function () use ($row, $work): bool {
+            $now = self::rows('SELECT * FROM `remoteServers` WHERE `rsID` = :id FOR UPDATE', [':id' => (int)$row['rsID']])[0] ?? [];
+            if (1 !== (int)($now['rsPullAll'] ?? 0) || 1 !== (int)$now['rsEnabled']) {
+                return false;
+            }
+            foreach (['rsURL', 'rsPin', 'rsTokenCipher', 'rsStorageGroupID', 'rsPullAllUser'] as $column) {
+                if ((string)$now[$column] !== (string)$row[$column]) {
+                    return false;
+                }
+            }
+            $refusal = $this->_assumePullAllUser($now);
+            // Apart from rsLastError, which each contact that works clears.
+            $error = mb_substr((string)$refusal, 0, 255);
+            if ($error !== (string)$now['rsPullAllError']) {
+                self::set('remoteServers', 'rsID', (int)$now['rsID'], ['rsPullAllError' => $error]);
+            }
+            if (null !== $refusal) {
+                return false;
+            }
+            $work();
+            return true;
+        });
+    }
+    /**
+     * Acts as the user who turned "Pull all images" on, with the permissions
+     * and sites that this user has now. The checks are those of the manual
+     * pick. _pullAll() gives the old user back.
+     *
+     * @param array $server The remoteServers row.
+     *
+     * @throws \PDOException When the database ended the transaction.
+     *
+     * @return string|null why the user may not add images. It names no user.
+     */
+    private function _assumePullAllUser(array $server): ?string
+    {
+        $unreadable = _('No image is added: the permissions of the user who turned on "Pull all images" could not be read. The next pass tries again.');
+        try {
+            $user = new User((int)$server['rsPullAllUser']);
+            if (!$user->isValid() || $user->isDisabled()) {
+                return _('No image is added: the user who turned on "Pull all images" is disabled or no longer exists. Turn the option off and save. Then turn it on and save again.');
+            }
+            self::$FOGUser = $user;
+            Authorization::resetCache();
+            SiteScope::forgetCaches();
+            $groupID = (int)$server['rsStorageGroupID'];
+            $isAllowed = Authorization::can('remoteserver.edit')
+                && Authorization::can('image.create')
+                && Authorization::objectInScope('remoteserver', (int)$server['rsID']);
+            $isSeen = $isAllowed && null === StoragePools::hiddenGroup([$groupID]) && null !== $this->master($groupID);
+            if ($isSeen) {
+                return null;
+            }
+            if (Authorization::permissionsUnreadable((int)$user->get('id')) || SiteScope::sitesUnreadable((int)$user->get('id'))) {
+                return $unreadable;
+            }
+        } catch (\Throwable $e) {
+            if (PDODB::askedToRestart($e)) {
+                throw $e;
+            }
+            self::logFault('Pull all images: ' . $e->getMessage());
+            return $unreadable;
+        }
+        return $isAllowed
+            ? _('No image is added: the user who turned on "Pull all images" cannot use the storage group of this server. Give the user access to it. Or turn the option off, save, turn it on and save again.')
+            : _('No image is added: the user who turned on "Pull all images" no longer has the permissions for it. Give them back. Or turn the option off, save, turn it on and save again.');
     }
     /**
      * Lists the images a source offers and records how the call went.
@@ -864,7 +1430,7 @@ class RemotePull extends FOGBase
     {
         $body = '';
         $answer = ImagePull::fetch(
-            $srv['url'] . '/api/v1/imagetransfer',
+            $srv['url'] . '/api/v1/imagetransfer' . self::ENGINES_QUERY,
             self::curlOptions((string)$srv['pin'], $srv['checked'], (string)$srv['token'], ['Accept: application/json']),
             function ($chunk, $status) use (&$body) {
                 if (200 !== $status || strlen($body) + strlen($chunk) > self::LIST_MAX) {
@@ -1013,41 +1579,60 @@ class RemotePull extends FOGBase
             }
         }
         $result = $this->requestGrant($srv, (int)$link['riRemoteImageID']);
-        $status = $result['status'];
-        if (in_array($status, [404, 403, 409], true)) {
+        [$fault, $text] = self::_grantFault($result);
+        if (self::GRANT_REFUSED === $fault) {
             // Gone from the source's side; a half-moved image keeps its state.
             if (RemoteImage::STATE_MOVING === $state) {
-                $this->_message($linkID, sprintf(_('The source refused a grant (HTTP %d). The image stays disabled until a pull finishes.'), $status));
+                $this->_message(
+                    $linkID,
+                    sprintf(_('The source refused a grant (HTTP %d). The image stays disabled until a pull finishes.'), $result['status'])
+                );
             } else {
                 self::set(
                     'remoteImages',
                     'riID',
                     $linkID,
-                    ['riState' => RemoteImage::STATE_GONE, 'riMessage' => sprintf(_('The source refused a grant (HTTP %d).'), $status)]
+                    ['riState' => RemoteImage::STATE_GONE, 'riMessage' => $text]
                 );
             }
             return;
         }
-        if (401 === $status) {
-            self::set('remoteServers', 'rsID', $srv['id'], ['rsLastError' => 'http_401']);
-            $this->_message($linkID, _('The source server refused the API token (HTTP 401).'));
-            return;
-        }
-        if (201 !== $status || 0 !== $result['errno'] || '' !== $result['error']) {
-            // The body of another status is not read, so curl's error says
-            // nothing there: name the status.
-            $error = mb_substr($result['error'], 0, 300);
-            if (0 !== $status || '' === $error) {
-                $error = 'HTTP ' . $status . (201 === $status && '' !== $error ? ': ' . $error : '');
+        if ('' !== $fault) {
+            if (self::GRANT_TOKEN === $fault) {
+                self::set('remoteServers', 'rsID', $srv['id'], ['rsLastError' => 'http_401']);
             }
-            $this->_message($linkID, sprintf(_('Paused: the grant request failed: %s'), $error));
-            return;
-        }
-        if (null === $result['grant']) {
-            $this->_message($linkID, _('The source sent a grant that cannot be used.'));
+            $this->_message(
+                $linkID,
+                self::GRANT_FAILED === $fault ? sprintf(_('Paused: the grant request failed: %s'), $text) : $text
+            );
             return;
         }
         $grant = $result['grant'];
+        $local = self::rows('SELECT `imageEngine` FROM `images` WHERE `imageID` = :id', [':id' => $localID]);
+        $refusal = self::imageRefusal($grant['image'], isset($local[0]) ? (string)$local[0]['imageEngine'] : null);
+        if (null !== $refusal) {
+            // No file moves, so the local copy stays as it is (#3577). The
+            // link fails as ImagePullRemoteSource::failed() records it: an
+            // auto link waits for a new generation. A half-moved image keeps
+            // its state.
+            if (RemoteImage::STATE_MOVING === $state) {
+                $this->_message($linkID, $refusal);
+            } else {
+                self::set(
+                    'remoteImages',
+                    'riID',
+                    $linkID,
+                    [
+                        'riState' => RemoteImage::STATE_FAILED,
+                        'riPullGeneration' => $grant['generation'],
+                        'riPullRequested' => 0,
+                        'riLastAttempt' => self::storageNow(),
+                        'riMessage' => $refusal
+                    ]
+                );
+            }
+            return;
+        }
         // The state before the pull. A half-moved image stays moving.
         self::write(
             'UPDATE `remoteImages` SET `riState` = IF(`riState` = :moving, :moving2, :pulling), '

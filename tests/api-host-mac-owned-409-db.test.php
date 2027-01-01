@@ -41,7 +41,11 @@ $t = new FogChecks();
 $db = wsafeSetup();
 $pdo = wsafePdo($db);
 $req = static function ($method, $uri, $body, array $headers = []) use ($db) {
-    return wsafeRequest(__FILE__, $db, $method, $uri, $body, $headers);
+    // v2 takes a Bearer token over HTTPS only.
+    $v2 = 0 === strpos($uri, '/fog/api/v2/');
+    $headers += $v2 ? ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER] : [];
+
+    return wsafeRequest(__FILE__, $db, $method, $uri, $body, $headers, !$v2);
 };
 $count = static function ($table) use ($pdo) {
     return (int)$pdo->query('SELECT COUNT(*) FROM `' . $table . '`')->fetchColumn();
@@ -83,6 +87,15 @@ $is409 = static function ($r, $field) use ($fieldsOf) {
         && [$field] === $fieldsOf($body)
         && isset($body['error']) && $body['error'] === ($body['detail'] ?? null);
 };
+// The read that looks for a reserved MAC (#3146) before the host row is
+// written. It locks the range of the MAC, so no other request can store one
+// between it and the COMMIT: a race has to win before it.
+$lockRead = '/FROM hostMAC m JOIN hosts h .* FOR UPDATE/s';
+$is409v2 = static function ($r) use ($fieldsOf) {
+    $body = json_decode($r['body'], true) ?: [];
+
+    return 409 === $r['status'] && 'resource.duplicate' === ($body['code'] ?? '') && ['macs'] === $fieldsOf($body);
+};
 
 foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $label = $v1 ? 'v1' : 'unversioned';
@@ -107,18 +120,17 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $t->check("$label create: and writes no host row", $hostsBefore === $count('hosts'));
 
     // Another request stores the MAC after the check, on its own connection,
-    // just before the create writes it (#4508): the same answer.
+    // just before the create locks and writes its MACs (#4508): the same answer.
     $rows = $dump('hosts') . $dump('hostMAC');
-    foreach (['primac' => 0, 'mac' => 0, 'macs' => 0, 'macs beside primac' => 1, 'mac beside primac' => 1] as $case => $skip) {
+    foreach (['primac', 'mac', 'macs', 'macs beside primac', 'mac beside primac'] as $case) {
         $field = explode(' ', $case)[0];
         $raced = $mac();
         $sent = [$field => 'macs' === $field ? [$raced, $mac()] : $raced];
-        if ($skip > 0) {
+        if ($field !== $case) {
             $sent['primac'] = $mac();
         }
         $r = $req('POST', $prefix . '/host', json_encode(['name' => 'race'] + $sent), [
-            'SNAP_RACE_MATCH' => '/INSERT INTO `hostMAC`/',
-            'SNAP_RACE_SKIP' => (string)$skip,
+            'SNAP_RACE_MATCH' => $lockRead,
             'SNAP_RACE_SQL' => "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`) VALUES ($owner, '$raced')",
             'SNAP_RACE_OWN_CONN' => '1',
         ]);
@@ -209,5 +221,32 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     );
     $t->check("$label control: the owner still holds its MAC", [$ownerMac] === $macsOf($owner));
 }
+
+// v2 has one list, and its first MAC is the primary one. A taken MAC, stored
+// before the check or in the race after it, is refused by the name `macs`.
+$ownerMac = $mac();
+$owner = $addHost('owner-v2', [$ownerMac]);
+$rows = $dump('hosts') . $dump('hostMAC');
+foreach (['primary' => 0, 'extra' => 1] as $which => $index) {
+    $sent = [$mac(), $mac(), $mac()];
+    $sent[$index] = $ownerMac;
+    $r = $req('POST', '/fog/api/v2/hosts', json_encode(['name' => 'v2-owned', 'macs' => $sent]));
+    $t->check("v2 create: an owned $which MAC answers 409 naming macs (got {$r['status']} {$r['body']})", $is409v2($r));
+    $t->check("v2 create: an owned $which MAC writes nothing", $rows === $dump('hosts') . $dump('hostMAC'));
+    $sent = [$mac(), $mac(), $mac()];
+    $r = $req('POST', '/fog/api/v2/hosts', json_encode(['name' => 'v2-race', 'macs' => $sent]), [
+        'SNAP_RACE_MATCH' => $lockRead,
+        'SNAP_RACE_SQL' => "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`) VALUES ($owner, '{$sent[$index]}')",
+        'SNAP_RACE_OWN_CONN' => '1',
+    ]);
+    $t->check("v2 create, race for the $which MAC: answers 409 naming macs (got {$r['status']} {$r['body']})", $is409v2($r));
+    $t->check("v2 create, race for the $which MAC: the other host keeps it", in_array($sent[$index], $macsOf($owner), true));
+    $pdo->exec("DELETE FROM `hostMAC` WHERE `hmMAC` = '{$sent[$index]}'");
+    $t->check("v2 create, race for the $which MAC: no host is left behind", $rows === $dump('hosts') . $dump('hostMAC'));
+}
+$sent = [$mac(), $mac()];
+$r = $req('POST', '/fog/api/v2/hosts', json_encode(['name' => 'v2-free', 'macs' => $sent]));
+$id = (int)$pdo->query("SELECT `hostID` FROM `hosts` WHERE `hostName` = 'v2-free'")->fetchColumn();
+$t->check("v2 create, control: free MACs are stored (got {$r['status']})", 201 === $r['status'] && $sent === $macsOf($id));
 
 $t->finish();
