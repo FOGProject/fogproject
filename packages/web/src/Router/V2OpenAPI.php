@@ -2190,14 +2190,14 @@ final class V2OpenAPI extends FOGBase
                     'targets' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/ImagePool']]],
                 ['nodeId', 'name', 'source', 'targets']
             ),
-            'ImagePoolMoveKind' => ['type' => 'string', 'enum' => ['current', 'archives'], 'default' => 'current'],
+            'ImagePoolMoveKind' => ['type' => 'string', 'enum' => ['current', 'archives']],
             'ImagePoolJobKind' => ['type' => 'string', 'enum' => ['archives']],
             'ImagePoolMove' => self::_object(
                 [
                     'nodeId' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The `id` of a node in the answer of `/images/{id}/pools`.'],
-                    'poolId' => ['type' => 'integer', 'minimum' => 0, 'description' => 'The `id` of one of the targets for the move. For archives, 0 identifies the node’s own store.'],
-                    'kind' => ['$ref' => '#/components/schemas/ImagePoolMoveKind'],
-                    'sourcePoolId' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Required for archives. The source pool ID, or 0 for the node’s own store.'],
+                    'poolId' => ['type' => 'integer', 'minimum' => 0, 'description' => 'The `id` of one of the targets for the move. For archives, 0 identifies the node\'s own store.'],
+                    'kind' => ['$ref' => '#/components/schemas/ImagePoolMoveKind', 'default' => 'current'],
+                    'sourcePoolId' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Required for archives. The source pool ID, or 0 for the node\'s own store.'],
                 ],
                 ['nodeId', 'poolId']
             ),

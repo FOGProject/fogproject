@@ -3395,7 +3395,7 @@
 "ImagePoolMove": {
 "additionalProperties": false,
 "properties": {
-"kind": {"$ref":"#/components/schemas/ImagePoolMoveKind"},
+"kind": {"$ref":"#/components/schemas/ImagePoolMoveKind","default":"current"},
 "nodeId": {"format":"int64","minimum":1,"type":"integer"},
 "poolId": {"format":"int64","minimum":0,"type":"integer"},
 "sourcePoolId": {"format":"int64","minimum":0,"type":"integer"}
@@ -3404,7 +3404,6 @@
 "type": "object"
 },
 "ImagePoolMoveKind": {
-"default": "current",
 "enum": ["current","archives"],
 "type": "string"
 },
