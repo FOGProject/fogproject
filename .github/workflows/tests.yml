@@ -96,6 +96,14 @@ jobs:
   # at 300 or more, everything runs. With no files, everything runs too, unless
   # the head has the tree of the base tip (#4312).
   #
+  # THE QUEUE DOES NOT TEST THE SAME TREE TWICE. When nothing else merged
+  # since the run of the pull request, the queue entry has the tree that this
+  # run tested. Then only the documentation tests run, so every required check
+  # still reports. The run of a pull request records its tree at its start, as
+  # an artifact with the tree in its name. tested_by_pr() below has the proof
+  # that the queue needs; without it, everything runs. A second run of one tree
+  # could only find a test that fails now and then, and the nightly does that.
+  #
   # The nightly (fog-workflows fogproject-nightly.yml) and the stable release
   # gate do not pass through this job, so they still run everything on every
   # branch.
@@ -104,6 +112,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # tested_by_pr() reads the run of the pull request.
+      actions: read
     outputs:
       suite_tests: ${{ steps.filter.outputs.suite_tests }}
       phpstan: ${{ steps.filter.outputs.phpstan }}
@@ -113,6 +123,27 @@ jobs:
       vendor: ${{ steps.filter.outputs.vendor }}
       pins: ${{ steps.filter.outputs.pins }}
     steps:
+      # Before any test, so the queue never waits for it. GITHUB_SHA is the
+      # merge of the pull request into its base.
+      - name: Record the tree that this run tests
+        id: tree
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.commit.tree.sha')
+          echo "$tree" | grep -E '^[0-9a-f]{40}$' > tested-tree.txt
+          echo "sha=$tree" >> "$GITHUB_OUTPUT"
+      - name: Keep the record for the merge queue
+        if: steps.tree.outputs.sha != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-tree-${{ steps.tree.outputs.sha }}
+          path: tested-tree.txt
+          retention-days: 7
+          overwrite: true
       - name: Classify the changed files
         id: filter
         env:
@@ -234,6 +265,36 @@ jobs:
             exit 0
           fi
           printf 'Changed files (%s):\n%s\n' "$n" "$files"
+
+          # Did the pull request of this queue entry pass with this tree? The
+          # run must be a run of this workflow for the head that is merged
+          # here, with a record of the same tree. Each of its jobs must have
+          # ended, none may have failed, and the suite and phpstan must have
+          # run. Anything else is no proof.
+          tested_by_pr() {
+            local commit tree prhead runs run
+            commit=$(gh api "repos/$REPO/commits/$head") || return 1
+            tree=$(printf '%s' "$commit" | jq -r '.commit.tree.sha // empty')
+            prhead=$(printf '%s' "$commit" | jq -r 'if (.parents | length) == 2 then .parents[1].sha else empty end')
+            if [ -z "$tree" ] || [ -z "$prhead" ]; then return 1; fi
+            runs=$(gh api "repos/$REPO/actions/artifacts?name=tested-tree-$tree&per_page=100" \
+              | PRHEAD="$prhead" jq -r '.artifacts[] | select(.expired | not) | .workflow_run | select(.head_sha == $ENV.PRHEAD) | .id') || return 1
+            for run in $(printf '%s\n' "$runs" | sort -u); do
+              gh api "repos/$REPO/actions/runs/$run" \
+                | PRHEAD="$prhead" jq -e '.event == "pull_request" and .head_sha == $ENV.PRHEAD and (.path | startswith(".github/workflows/tests.yml"))' >/dev/null || continue
+              if gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" | jq -e '
+                  .jobs as $jobs
+                  | def passed($name): any($jobs[]; .name == $name and .conclusion == "success");
+                  .total_count == ($jobs | length)
+                  and all($jobs[]; .status == "completed" and (.conclusion == "success" or .conclusion == "skipped"))
+                  and passed("fogproject / tests (PHP 7.4)") and passed("phpstan")' >/dev/null; then
+                echo "Run $run of the pull request passed with this tree ($tree)."
+                return 0
+              fi
+            done
+            return 1
+          }
+          if [ "$EVENT" = merge_group ] && tested_by_pr; then unchanged=true; fi
 
           # matches RE: does any changed file match? Read to the end (no -q).
           matches() { printf '%s\n' "$files" | grep -E -- "$1" >/dev/null; }
