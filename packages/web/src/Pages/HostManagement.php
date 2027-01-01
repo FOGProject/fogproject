@@ -11802,17 +11802,7 @@ class HostManagement extends FOGPage
             if (!is_numeric($type) || $type < 1) {
                 $type = 1;
             }
-            // getItem(), not indiv(): a deleted task type used to end the
-            // response with a 404 rather than report it. Refs ADR 0011.
-            $TaskType = Route::getItem('tasktype', $type);
-            if (!$TaskType) {
-                throw new \Exception(
-                    sprintf(
-                        _('Task type %d is missing from this server.'),
-                        $type
-                    )
-                );
-            }
+            $TaskType = self::_taskTypeForHostPage($type);
             Authorization::assertTaskType(
                 $TaskType->id,
                 'host',
@@ -11947,8 +11937,30 @@ class HostManagement extends FOGPage
                 ]
             );
             $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $msg = self::formatErrorResponse((string)$msg, $code, $e);
         }
         $this->jsonSend($code, $msg);
+    }
+    /**
+     * Reads the task type for the host form and its submission. The router's
+     * ID preflight can treat a refused SELECT as an empty list. Surface that
+     * failure here while keeping the existing message for a missing type.
+     * @param mixed $type The task type from the form.
+     * @return object
+     */
+    private static function _taskTypeForHostPage($type): object
+    {
+        $throwing = PDODB::$throwOnQueryError;
+        PDODB::$throwOnQueryError = true;
+        try {
+            $taskType = Route::getItem('tasktype', $type);
+        } finally {
+            PDODB::$throwOnQueryError = $throwing;
+        }
+        if (null === $taskType) {
+            throw new \Exception(sprintf(_('Task type %d is missing from this server.'), $type));
+        }
+        return $taskType;
     }
     /**
      * The generations a host form offers.
@@ -12031,17 +12043,7 @@ class HostManagement extends FOGPage
                 $type = 1;
             }
 
-            // getItem(), not indiv(): a deleted task type used to end the
-            // response with a 404 rather than report it. Refs ADR 0011.
-            $TaskType = Route::getItem('tasktype', $type);
-            if (!$TaskType) {
-                throw new \Exception(
-                    sprintf(
-                        _('Task type %d is missing from this server.'),
-                        $type
-                    )
-                );
-            }
+            $TaskType = self::_taskTypeForHostPage($type);
             Authorization::assertTaskType(
                 $TaskType->id,
                 'host',
