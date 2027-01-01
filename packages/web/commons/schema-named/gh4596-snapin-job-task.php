@@ -1,16 +1,21 @@
 <?php
 
-use FOG\Base\FOGBase;
+use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 
 return [
     'id' => 'gh4596-snapin-job-task',
     'requires' => [],
     'run' => static function (): array {
-        $columns = FOGBase::$DB->query(
-            "SHOW COLUMNS FROM `snapinJobs` LIKE 'sjTaskID'"
-        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        return $columns ? [] : [
-            'ALTER TABLE `snapinJobs` ADD `sjTaskID` INT UNSIGNED NULL, ADD INDEX `sjTaskID` (`sjTaskID`)'
-        ];
+        return PDODB::readOrFail(static function (): array {
+            $changes = [];
+            if (0 === DatabaseManager::getColumns('snapinJobs', 'sjTaskID')) {
+                $changes[] = 'ADD `sjTaskID` INT UNSIGNED NULL';
+            }
+            if (!DatabaseManager::hasIndex('snapinJobs', 'sjTaskID')) {
+                $changes[] = 'ADD INDEX `sjTaskID` (`sjTaskID`)';
+            }
+            return $changes ? ['ALTER TABLE `snapinJobs` ' . implode(', ', $changes)] : [];
+        });
     },
 ];
