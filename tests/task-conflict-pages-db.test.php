@@ -155,7 +155,10 @@ $plain = $token(1);
 $reset();
 $task(10, 1, 3);
 RouteTasking::cancelConfirmed(10, $confirmation($host(1, ['reportTaskConflicts' => '1'])));
-$t->check("the confirmed v2 cancel does to the token what the plain one does ($plain)", 5 === $state(10) && $plain === $token(1));
+// Each cancel makes a token of its own, so the two are never the same (#4701).
+$isNew = static fn (string $value): bool => !in_array($value, ['', 'old-token'], true);
+$t->check('the plain v2 cancel gives the host a new token', $isNew($plain));
+$t->check('and so does the confirmed one', 5 === $state(10) && $isNew($token(1)));
 
 $reset();
 $task(10, 1, 1);

@@ -193,8 +193,7 @@ $capture = 'Image image-red already has a capture task (host host-two). Cancel i
 $captureHidden = 'The image already has a capture task on another host. That task must end or be canceled first.';
 
 // what => path, task type, policy, plugin, more rows, the text with names, the
-// text without, what may be hidden, the status. A 500 sends a general text,
-// so there the log tells the text.
+// text without, what may be hidden, the status.
 /** @var array<string, array<int, mixed>> $cases */
 $cases = [
     'host deploy, no verified copy' => ['host/911', 1, 'require', [], $snapin, $noCopy, $noCopyHidden, ['image:950'], 400],
@@ -221,7 +220,7 @@ $cases = [
     ],
     'group multicast to a storage group without the image' => [
         'group/921', 8, 'off', ['TRN_GROUP' => '961'], $snapin, "host-one: $lacks", "host-one: $lacksHidden",
-        ['image:950', 'storagegroup:961'], 500
+        ['image:950', 'storagegroup:961'], 400
     ],
     'host capture' => ['host/911', 2, 'off', [], $otherCapture, $capture, $captureHidden, ['image:950', 'host:912'], 400],
     // A task without a host has no name to hide.
@@ -229,7 +228,7 @@ $cases = [
         'host/911', 2, 'off', [], ['INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskImageID`) VALUES (980, \'cap\', NULL, 2, 1, 950)'],
         'Image image-red already has a capture task (host ). Cancel it first.', $captureHidden, ['image:950'], 400
     ],
-    'group capture' => ['group/921', 2, 'off', [], $otherCapture, $capture, $captureHidden, ['image:950', 'host:912'], 500],
+    'group capture' => ['group/921', 2, 'off', [], $otherCapture, $capture, $captureHidden, ['image:950', 'host:912'], 400],
 ];
 foreach (['/fog', '/fog/api/v1'] as $base) {
     foreach ($cases as $what => list($path, $type, $policy, $plugin, $rows, $full, $hidden, $hide, $status)) {
@@ -247,11 +246,6 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
             $r = $send($limited + ['TRN_HIDE' => $object]);
             $t->check("$label, $object hidden: $status, writes nothing and cancels nothing: " . $show($r), $status === $r['status'] && $r['same']);
             $t->check("$label, $object hidden: the log has the text with the names: " . substr($r['log'], 0, 400), false !== strpos($r['log'], $fullNames));
-            if (500 === $status) {
-                $t->check("$label, $object hidden: a general text: " . $show($r), [] === $named($r['body']) && false === strpos($r['body'], $hidden));
-                $t->check("$label, $object hidden: the text without names: " . substr($r['log'], 0, 600), false !== strpos($r['log'], $hidden));
-                continue;
-            }
             $t->check("$label, $object hidden: the text without names: " . $show($r), $hidden === $text($r));
             $t->check("$label, $object hidden: no name: " . $show($r), $own === $named($r['body']));
         }
@@ -262,11 +256,6 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         ] as $who => $env) {
             $r = $send($env);
             $t->check("$label, $who: $status, writes nothing and cancels nothing: " . $show($r), $status === $r['status'] && $r['same']);
-            if (500 === $status) {
-                $t->check("$label, $who: a general text: " . $show($r), [] === $named($r['body']) && false === strpos($r['body'], $full));
-                $t->check("$label, $who: the log has no text without names", false === strpos($r['log'], $hidden) && false !== strpos($r['log'], $full));
-                continue;
-            }
             $t->check("$label, $who: the text of today: " . $show($r), $full === $text($r));
             $t->check("$label, $who: nothing in the fault log: " . substr($r['log'], 0, 400), false === strpos($r['log'], $fullNames));
         }
@@ -277,12 +266,12 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         }
     }
 
-    // A group task that fails for another reason stays a 500.
+    // Every other refusal of a group task is a 400 with its reason (#4704).
     trnSeed($pdo, 'require');
     $pdo->exec("UPDATE `images` SET `imageEnabled` = '0'");
     $r = wsafeRequest(__FILE__, $db, 'POST', "$base/group/920/task", '{"taskTypeID":1,"wol":0}', $limited);
     $pdo->exec("UPDATE `images` SET `imageEnabled` = '1'");
-    $t->check("$base, group deploy of a disabled image: a 500 with a general text: " . $show($r), 500 === $r['status'] && false === strpos($r['body'], 'not enabled'));
+    $t->check("$base, group deploy of a disabled image: a 400 with the reason: " . $show($r), 400 === $r['status'] && 'Image is not enabled' === $text($r));
 
     // Off and Warn refuse nothing.
     foreach (['off', 'warn'] as $policy) {

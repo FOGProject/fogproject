@@ -631,7 +631,7 @@ class MulticastSession extends FOGController
     {
         $max = (int)self::getSetting('FOG_MULTICAST_MAX_SESSIONS');
         if ($max > 0 && self::activeCount() + max(1, (int)$sessions) > $max) {
-            throw new \Exception(
+            throw new DeployRefused(
                 sprintf(
                     // FOG_MULTICAST_MAX_SESSIONS of 1 is a normal setting on
                     // a small server, and it is the one value this sentence
@@ -727,7 +727,7 @@ class MulticastSession extends FOGController
                 return $port;
             }
         }
-        throw new \Exception(
+        throw new DeployRefused(
             _('Every configured multicast port is already in use')
         );
     }
@@ -965,6 +965,8 @@ class MulticastSession extends FOGController
     private static function _undoCreateForHosts($Session, array $hostIDs, array $taskIDs)
     {
         $sessionID = (int)$Session->get('id');
+        // The hosts of the tasks that the cancel below ends.
+        $canceledHosts = [];
         try {
             if (count($taskIDs) < 1) {
                 // A part of the rows can be in. They have the link and no
@@ -980,7 +982,7 @@ class MulticastSession extends FOGController
             }
             // The rows only. TaskManager::cancel() would also cancel the
             // snapin jobs of these hosts, and this call made none.
-            if (!(new TaskManager())->cancelTaskRows($taskIDs)) {
+            if (!(new TaskManager())->cancelTaskRows($taskIDs, $canceledHosts)) {
                 self::logFault(
                     sprintf('The tasks of multicast session %d were not canceled after a failed create', $sessionID)
                 );
@@ -1004,6 +1006,8 @@ class MulticastSession extends FOGController
                 sprintf('Multicast session %d was not removed after a failed create: %s', $sessionID, $e->getMessage())
             );
         }
+        (new TaskManager())->resetHostTokens($canceledHosts);
+        UbootTftpSync::removeMany($canceledHosts);
     }
     /**
      * Returns the task ids associated with this session.
@@ -3075,6 +3079,8 @@ class MulticastSession extends FOGController
             return false;
         }
         $saved = $this->_end(self::getCancelledState(), $find);
+        // The hosts of the tasks this call ended, after the locks (#4701).
+        (new TaskManager())->resetHostTokens($fileHosts);
         UbootTftpSync::removeMany($fileHosts);
         return $saved;
     }
@@ -3105,6 +3111,8 @@ class MulticastSession extends FOGController
         $awaiting = [];
         $ended = true;
         $fileHosts = [];
+        // Of those, the hosts of the tasks that are canceled, not completed.
+        $canceledHosts = [];
         // An association row is not proof the host ever received anything.
         // A task that never even checked in was never on the wire, so
         // completing it reports a deployment that did not happen.
@@ -3165,10 +3173,12 @@ class MulticastSession extends FOGController
             $awaiting = array_merge($awaiting, $updating);
             $ended = (new TaskManager())->cancelTaskRows(
                 $neverStarted,
-                $fileHosts
+                $canceledHosts
             ) && $ended;
+            $fileHosts = self::fastmerge($fileHosts, $canceledHosts);
         }
         if (!$ended) {
+            (new TaskManager())->resetHostTokens($canceledHosts);
             UbootTftpSync::removeMany($fileHosts);
             return false;
         }
@@ -3180,6 +3190,7 @@ class MulticastSession extends FOGController
             self::getCompleteState(),
             !isset($find['taskID']) || count($find['taskID']) ? $find : null
         );
+        (new TaskManager())->resetHostTokens($canceledHosts);
         UbootTftpSync::removeMany($fileHosts);
         return $saved;
     }
