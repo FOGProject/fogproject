@@ -427,6 +427,19 @@ foreach ($unused as $what => list($nodes, $text)) {
     $t->check("$what: 24 hours later there is a second line", 1 === $lines($pass($nodes)));
 }
 
+// The fallback is off: the node may not use the normal network for this either.
+foreach ($unused as $what => list($nodes, $text)) {
+    $nodes[7][1] = 0;
+    ReplicationPull::$messages = [];
+    $log = $pass($nodes);
+    $t->check("$what, fallback off: no request on any network", [] === ReplicationWorld::$requests && !$pulled($log));
+    $said = implode(' | ', ReplicationPull::$messages);
+    $t->check(
+        "$what, fallback off: the pull fails with the reason: $said",
+        false !== strpos($said, $text) && false !== strpos($said, 'The fallback to the normal network is off')
+    );
+}
+
 // ---------------------------------------------------------------------------
 // 5. The real curl.
 // ---------------------------------------------------------------------------

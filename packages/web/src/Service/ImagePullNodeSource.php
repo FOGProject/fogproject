@@ -88,6 +88,8 @@ class ImagePullNodeSource implements ImagePullSource
      * @var bool
      */
     private $_mayFallBack = false;
+    /** @var string why the pull may use no network, when _findReplication() gave null */
+    private $_noNetwork = '';
 
     /** @var callable|null */
     private $_receiverIsCurrent = null;
@@ -161,11 +163,10 @@ class ImagePullNodeSource implements ImagePullSource
             $this->_replication = $this->_findReplication();
         }
         if (null === $this->_replication) {
-            // The normal network may be refused for this node, and nobody
-            // knows. So nothing is sent. The next request reads them again.
+            // Nothing is sent. The next request reads the settings again.
             return [
                 'status' => 0,
-                'error' => _('the replication settings of the storage nodes could not be read from the database, so no network was used'),
+                'error' => $this->_noNetwork,
                 'errno' => 0,
                 'headers' => [],
                 'connected' => false
@@ -212,7 +213,7 @@ class ImagePullNodeSource implements ImagePullSource
      * node that pulls has one that it can use, the log says why once a day.
      *
      * @return array|null master and node; [] for the normal network; null when
-     *                    the settings could not be read
+     *                    no network may be used: $_noNetwork says why
      */
     private function _findReplication(): ?array
     {
@@ -220,6 +221,7 @@ class ImagePullNodeSource implements ImagePullSource
         $masterID = (int)$this->_master['ngmID'];
         $settings = StorageNode::replicationSettings([$nodeID, $masterID]);
         if (null === $settings) {
+            $this->_noNetwork = _('the replication settings of the storage nodes could not be read from the database, so no network was used');
             return null;
         }
         $node = $settings[$nodeID]['ip'] ?? '';
@@ -227,22 +229,43 @@ class ImagePullNodeSource implements ImagePullSource
         if ('' === $node) {
             return [];
         }
+        $mayFallBack = $settings[$nodeID]['fallback'];
         if ('' === $master) {
-            $this->_logDaily(
+            return $this->_withoutPair(
+                $mayFallBack,
                 'no master address',
-                _('Storage node %s has a replication address, but the master of its storage group has none. The pull uses the normal network.')
+                _('Storage node %s has a replication address, but the master of its storage group has none.')
             );
-            return [];
         }
         if (NodeAddress::familyOf($node) !== NodeAddress::familyOf($master)) {
-            $this->_logDaily(
+            return $this->_withoutPair(
+                $mayFallBack,
                 'two families',
-                _('The replication addresses of storage node %s and of the master of its storage group are not both IPv4 or both IPv6. The pull uses the normal network.')
+                _('The replication addresses of storage node %s and of the master of its storage group are not both IPv4 or both IPv6.')
             );
+        }
+        $this->_mayFallBack = $mayFallBack;
+        return ['master' => $master, 'node' => $node];
+    }
+    /**
+     * The network of a node that has a replication address, when the two nodes
+     * cannot use it. Only the setting of the node allows the normal one.
+     *
+     * @param bool   $mayFallBack Whether the node may use the normal network.
+     * @param string $reason      The reason, for the memo of the log.
+     * @param string $format      The translated reason, with %s for the node.
+     *
+     * @return array|null [] for the normal network; null when no network is allowed
+     */
+    private function _withoutPair(bool $mayFallBack, string $reason, string $format): ?array
+    {
+        if ($mayFallBack) {
+            $this->_logDaily($reason, $format . ' ' . _('The pull uses the normal network.'));
             return [];
         }
-        $this->_mayFallBack = $settings[$nodeID]['fallback'];
-        return ['master' => $master, 'node' => $node];
+        $this->_noNetwork = sprintf($format, $this->_nodeName())
+            . ' ' . _('The fallback to the normal network is off, so nothing was copied.');
+        return null;
     }
     /**
      * Logs why the replication network is not used, once in
