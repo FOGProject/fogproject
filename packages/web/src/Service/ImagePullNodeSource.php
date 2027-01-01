@@ -160,6 +160,17 @@ class ImagePullNodeSource implements ImagePullSource
         if (null === $this->_replication) {
             $this->_replication = $this->_findReplication();
         }
+        if (null === $this->_replication) {
+            // The normal network may be refused for this node, and nobody
+            // knows. So nothing is sent. The next request reads them again.
+            return [
+                'status' => 0,
+                'error' => _('the replication settings of the storage nodes could not be read from the database, so no network was used'),
+                'errno' => 0,
+                'headers' => [],
+                'connected' => false
+            ];
+        }
         $answer = $this->_send($op, $path, $onBody, $extra, $this->_replication);
         if ([] === $this->_replication
             || $answer['connected']
@@ -200,13 +211,17 @@ class ImagePullNodeSource implements ImagePullSource
      * The addresses of the two nodes on the replication network. When only the
      * node that pulls has one that it can use, the log says why once a day.
      *
-     * @return array master and node; [] for the normal network
+     * @return array|null master and node; [] for the normal network; null when
+     *                    the settings could not be read
      */
-    private function _findReplication(): array
+    private function _findReplication(): ?array
     {
         $nodeID = (int)$this->_node->id;
         $masterID = (int)$this->_master['ngmID'];
         $settings = StorageNode::replicationSettings([$nodeID, $masterID]);
+        if (null === $settings) {
+            return null;
+        }
         $node = $settings[$nodeID]['ip'] ?? '';
         $master = $settings[$masterID]['ip'] ?? '';
         if ('' === $node) {
