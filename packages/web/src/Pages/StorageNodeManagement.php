@@ -1879,6 +1879,14 @@ class StorageNodeManagement extends FOGPage
         if (!$storagenode) {
             throw new \Exception(_('Storage Node Name is required'));
         }
+        // The web server of the node sends image files only from the path that
+        // the installer wrote into its configuration (#4714).
+        if (!$isExternal && rtrim($path, '/') !== rtrim((string)$stored->get('path'), '/')) {
+            $warning = implode("\n\n", array_filter([
+                $warning,
+                _('The image path changed. On this storage node, set STORAGE_image_share_path in /opt/fog/.fogsettings to the new path, and then run the FOG installer again. Until then, its web server does not send image files from the new path, and other storage nodes cannot pull images from it over HTTPS.')
+            ]));
+        }
         $exists = (new StorageNodeManager())
             ->exists($storagenode, $this->obj->get('id'));
         if ($storagenode != $this->obj->get('name')
