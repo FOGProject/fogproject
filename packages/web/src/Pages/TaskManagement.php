@@ -2240,12 +2240,11 @@ class TaskManagement extends FOGPage
             $where
         );
         $hints = self::_noReportHints(array_column($output['data'], 'id'), time());
-        $screens = FosScreen::present(array_column($output['data'], 'id'));
         foreach ($output['data'] as &$row) {
             $row['noReport'] = $hints[(int)$row['id']] ?? '';
-            $row['hasScreen'] = isset($screens[(int)$row['id']]);
         }
         unset($row);
+        $output['data'] = self::_withScreens($output['data']);
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($output));
     }
     /**
@@ -2467,12 +2466,23 @@ class TaskManagement extends FOGPage
             $tasksTotalStr,
             $where
         );
-        $screens = FosScreen::present(array_column($output['data'], 'id'));
-        foreach ($output['data'] as &$row) {
+        $output['data'] = self::_withScreens($output['data']);
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($output));
+    }
+    /**
+     * Marks the rows of the tasks that have a stored screen of FOS.
+     *
+     * @param array $rows The rows of a task list.
+     *
+     * @return array
+     */
+    private static function _withScreens(array $rows): array
+    {
+        $screens = FosScreen::present(array_column($rows, 'id'));
+        foreach ($rows as &$row) {
             $row['hasScreen'] = isset($screens[(int)$row['id']]);
         }
-        unset($row);
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($output));
+        return $rows;
     }
     /**
      * The shared column set for the joined tasks queries.

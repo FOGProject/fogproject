@@ -633,7 +633,7 @@ final class V2OpenAPI extends FOGBase
             'openapi' => 'The server makes the document for each request, so it has the resources of the installed plugins too.',
             'serverInformation' => 'A fact that the server does not know is null.',
             'getFirmwareMinimums' => 'Each entry has the GUID of a device, the lowest version that is accepted, and the format of that version.',
-            'getScreen' => 'Answers the last text screen that FOS sent for the task. A read of an active task counts as a person who looks, so FOS sends faster. The screen of a task that ended is kept for 7 days. A task with no screen answers 404, as a missing task does.',
+            'getScreen' => 'Answers the last text screen that FOS sent for the task. A read of an active task counts as a person who looks, so FOS sends faster. The last screen of a task that ended is deleted 7 days after FOS sent it. A task with no screen answers 404, as a missing task does.',
             'getPools' => 'Answers each storage node of the image that the caller can see, with the storage pool that has the files now and the other storage pools of that node. `job` is the move that runs now. The server asks no storage node.',
             'list' => 'Answers one page of the objects that the caller can see, and `page.nextCursor` gives the next page.',
             'get' => 'Answers the object with its `etag`, or a 304 with no body when `If-None-Match` holds the current one.',

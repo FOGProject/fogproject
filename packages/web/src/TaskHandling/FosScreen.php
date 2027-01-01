@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace FOG\TaskHandling;
 
 use FOG\Base\FOGBase;
+use FOG\Service\NodeWrites;
 
 /**
  * Checks, stores and reads the last screen of a task.
@@ -54,7 +55,8 @@ final class FosScreen extends FOGBase
      */
     const MIN_SECONDS = 2;
     /**
-     * How long the last screen of a task that ended is kept: 7 days.
+     * The age at which the last screen of a task that ended is deleted: 7 days
+     * after FOS sent it.
      */
     const KEEP_SECONDS = 604800;
 
@@ -120,12 +122,16 @@ final class FosScreen extends FOGBase
      * Deletes the screens of the tasks that ended, when the screen is older
      * than KEEP_SECONDS. FOGTaskScheduler calls it on each pass. It reads
      * first and deletes by the key, so that it holds no lock that a computer
-     * or a task waits for.
+     * or a task waits for. A storage node runs that service too, but it may
+     * not read or write this table: the main server does it.
      *
      * @return void
      */
     public static function purge(): void
     {
+        if (NodeWrites::active()) {
+            return;
+        }
         $link = self::$DB->link();
         $ended = $link->query(
             'SELECT `tscTaskID` FROM `taskScreens` INNER JOIN `tasks` ON `taskID` = `tscTaskID`'

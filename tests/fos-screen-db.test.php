@@ -22,6 +22,7 @@ use FOG\Auth\Authorization;
 use FOG\Items\User;
 use FOG\Pages\TaskManagement;
 use FOG\Router\RouteAgent;
+use FOG\Service\NodeWrites;
 use FOG\TaskHandling\FosScreen;
 
 require_once __DIR__ . '/lib/edit-field-db.php';
@@ -147,6 +148,10 @@ $t->check('the screen of an ended task is kept for 6 days', [1, 2] === $stored()
 $age(1, 8);
 $age(2, 8);
 $pdo->exec('UPDATE `tasks` SET `taskStateID` = 3 WHERE `taskID` = 2');
+NodeWrites::useForTest(null, true);
+FosScreen::purge();
+$t->check('a storage node deletes nothing', [1, 2] === $stored());
+NodeWrites::useForTest();
 FosScreen::purge();
 $t->check('after 8 days it is deleted, and an active task keeps its screen', [2] === $stored());
 
