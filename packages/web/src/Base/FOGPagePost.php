@@ -568,8 +568,8 @@ trait FOGPagePost
                 return [$error, $router[1]];
             }
             if ($cause instanceof ServerFault || HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $status) {
-                Problem::logCause();
                 Problem::logOnce($cause, 'page');
+                Problem::logCause();
                 return [$error, 'server.internal'];
             }
         }

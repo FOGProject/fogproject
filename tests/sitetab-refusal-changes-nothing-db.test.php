@@ -560,7 +560,7 @@ foreach ($saves as $what => list($mode, $event, $name, $status, $error, $hook)) 
     $body = json_decode(trim($r['out']), true) ?: [];
     preg_match_all('/FOG API ([0-9a-f]{32}) .*$/m', $logText, $entries, PREG_SET_ORDER);
     $t->check("$what: answers the text of the page [{$r['out']}]", $error === ($body['error'] ?? null));
-    $t->check("$what: the status is $status", 1 === preg_match("/STP status $status\$/m", $logText));
+    $t->check("$what: the status is $status", 1 === preg_match("/STP status $status\r?\$/m", $logText));
     $t->check(
         "$what: the event name $hook was stored after the save",
         1 === (int)$pdo->query("SELECT COUNT(*) FROM `hookEvents` WHERE `heName` = '$hook'")->fetchColumn()
