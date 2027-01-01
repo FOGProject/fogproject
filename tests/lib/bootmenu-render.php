@@ -13,6 +13,10 @@
  */
 
 require_once __DIR__ . '/bootmenu-harness.php';
+$scenario = json_decode($argv[1] ?? '{}', true);
+if (isset($scenario['taskOrder'])) {
+    require_once __DIR__ . '/task-order-boot-fixture.php';
+}
 // Publishes the harness's flat FOG\ stubs -- FOGBase, Route, StorageNode,
 // PXEMenuOptions -- under the bucket names both this file's `use` lines and
 // IpxeBootMenu's own imports expect since Move 2. Must run before the first
@@ -61,19 +65,22 @@ use FOG\StubHookManager;
 use FOG\StubHost;
 use FOG\StubTask;
 
-// Boot rendering consumes an already resolved native task in this fixture.
-// The task-order test exercises the selector separately.
-class_alias(
-    get_class(new class {
-        public static function next($host)
-        {
-            return $host->get('task');
-        }
-    }),
-    'FOG\\TaskHandling\\TaskOrder'
-);
+// Existing render fixtures carry a task directly. Priority scenarios load
+// the same selector as production over a fixture containing the live queue.
+if (isset($scenario['taskOrder'])) {
+    require_once dirname(__DIR__, 2) . '/packages/web/src/TaskHandling/TaskOrder.php';
+} else {
+    class_alias(
+        get_class(new class {
+            public static function next($host)
+            {
+                return $host->get('task');
+            }
+        }),
+        'FOG\\TaskHandling\\TaskOrder'
+    );
+}
 
-$scenario = json_decode($argv[1] ?? '{}', true);
 $classFile = $argv[2] ?? '';
 
 if (!is_array($scenario)) {
@@ -551,6 +558,12 @@ foreach ((array)($scenario['nodeLoads'] ?? []) as $nodeID => $load) {
  * so a scenario can plant a secret field and assert it never reaches iPXE.
  */
 $hostData = (array)($scenario['host'] ?? []);
+if (isset($scenario['taskOrder'])) {
+    Route::$rows['task'] = array_map(static function (array $task): object {
+        return (object)$task;
+    }, $scenario['taskOrder']);
+    $hostData['snapinjob'] = new \FOG\Items\SnapinJob((array)($scenario['snapinJob'] ?? []));
+}
 if (!empty($hostData['id'])) {
     $row = ['id' => $hostData['id'], 'name' => $hostData['name'] ?? 'testhost'];
     foreach ((array)($scenario['hostRow'] ?? []) as $k => $v) {

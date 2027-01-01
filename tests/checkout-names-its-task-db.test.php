@@ -396,4 +396,37 @@ foreach ($two as $case => [$typeID, $before, $answer, $after, $others]) {
     }
 }
 
+$fresh([
+    83 => ['taskStateID' => QUEUED, 'taskTypeID' => 1],
+    84 => ['taskStateID' => QUEUED, 'taskTypeID' => 13],
+]);
+$snapinBefore = $row(84);
+$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmMaxClients` = 0');
+$got = $send('checkin of a deploy', ['taskid' => '83']);
+$t->check(
+    'P04: the selected deploy waits for capacity and leaves the snapin queued' . $seen($got),
+    false !== strpos($got['body'], 'No open slots') && null === $got['task']
+    && RUNS !== $state(83) && $snapinBefore === $row(84)
+);
+$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmMaxClients` = 10');
+
+$fresh([
+    83 => ['taskStateID' => QUEUED, 'taskTypeID' => 1, 'taskFirmwareFirst' => '1'],
+    84 => ['taskStateID' => QUEUED, 'taskTypeID' => 13],
+]);
+$snapinBefore = $row(84);
+$displayNow = new \DateTimeImmutable('now', FOGBase::defaultDisplayTimeZone());
+$closedWindow = $displayNow->modify('+3 hours')->format('H:i') . '-'
+    . $displayNow->modify('+4 hours')->format('H:i');
+$pdo->prepare(
+    'INSERT INTO `globalSettings` (`settingKey`, `settingValue`) VALUES (?, ?) '
+    . 'ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)'
+)->execute(['FOG_FIRMWARE_WINDOW', $closedWindow]);
+$got = $send('checkin of a deploy', ['taskid' => '83']);
+$t->check(
+    'P04: the selected deploy waits at a closed maintenance window and leaves the snapin queued' . $seen($got),
+    0 === strpos($got['body'], '##@WAIT ') && false !== strpos($got['body'], 'Firmware updates start only between')
+    && null === $got['task'] && RUNS !== $state(83) && $snapinBefore === $row(84)
+);
+
 $t->finish();

@@ -2265,8 +2265,8 @@ class Host extends FOGController
     /**
      * Returns the hosts that still have queued snapin work.
      *
-     * A snapin job can outlive its task row (forum 18325), so a host is
-     * checked by its job, not by its task.
+     * A snapin job can outlive its task row (forum 18325). A queued task
+     * without a job still needs an explicit cancellation before capture.
      *
      * @param array $hostIDs The host ids to check
      *
@@ -2285,6 +2285,11 @@ class Host extends FOGController
                 ['hostID' => $hostIDs, 'stateID' => [$queued]],
                 'hostID'
             );
+            $found = self::fastmerge($found, Route::getIds('task', [
+                'hostID' => $hostIDs,
+                'stateID' => [$queued],
+                'typeID' => TaskType::SNAPINTASKS
+            ], 'hostID'));
             $running = Route::getIds('snapinjob', [
                 'hostID' => $hostIDs,
                 'stateID' => [self::getCheckedInState(), self::getProgressState()]
@@ -3107,18 +3112,18 @@ class Host extends FOGController
                         $activeImaging = $active;
                         break;
                     }
+                    // Replacement must see the full queue even when the web
+                    // request narrows the legacy task lookup to imaging.
+                    if ($TaskType->isImagingTask && null === $staleTask
+                        && !$active->isSnapinTasking() && !$active->getTaskType()->isImagingTask()
+                    ) {
+                        $staleTask = $active;
+                    }
                 }
             }
             if ($TaskType->isImagingTask) {
                 if ($activeImaging->isValid()) {
                     throw new DeployRefused(self::activeTaskMessage($activeImaging));
-                }
-                // Preserve native replacement of other waiting task types.
-                // Earlier snapins are handled by the queued-only cancel below.
-                if ($Task->isValid() && !$Task->isSnapinTasking()
-                    && !$Task->getTaskType()->isImagingTask()
-                ) {
-                    $staleTask = $Task;
                 }
                 $Task = new Task();
             }

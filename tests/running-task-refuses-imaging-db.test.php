@@ -99,8 +99,12 @@ $world = static function () use ($pdo) {
 $tasks = static function () use ($pdo) {
     return implode(',', $pdo->query("SELECT CONCAT(`taskTypeID`, ':', `taskStateID`) FROM `tasks` ORDER BY `taskID`")->fetchAll(\PDO::FETCH_COLUMN));
 };
-$start = static function ($base, $type) use ($db) {
-    return wsafeRequest(__FILE__, $db, 'POST', "$base/host/911/task", (string)json_encode(['taskTypeID' => $type, 'wol' => 0]));
+$start = static function ($base, $type, bool $cancelSnapins = false) use ($db) {
+    $body = ['taskTypeID' => $type, 'wol' => 0];
+    if ($cancelSnapins) {
+        $body['cancelSnapins'] = true;
+    }
+    return wsafeRequest(__FILE__, $db, 'POST', "$base/host/911/task", (string)json_encode($body));
 };
 // The refusal up to "active task". The rest can name the task in the way.
 $error = static function (array $r) {
@@ -141,9 +145,22 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
             'a running wake-up' => [[14, 3]],
         ] as $what => $rows) {
             $seed($rows);
-            $r = $start($base, $type);
-            $want = $rows[0][0] . ":5,$type:1";
-            $t->check("$base: a $new replaces $what, got " . $tasks() . ": {$r['status']} {$r['body']}", $r['status'] < 300 && $want === $tasks());
+            [$existingType, $existingState] = $rows[0];
+            $snapin = in_array($existingType, [12, 13], true);
+            if ($snapin && 1 === $existingState && 2 === $type) {
+                $before = $world();
+                $blocked = $start($base, $type);
+                $t->check("$base: capture refuses queued snapins without cancellation", $blocked['status'] >= 400 && $before === $world());
+                $r = $start($base, $type, true);
+            } else {
+                $r = $start($base, $type);
+            }
+            $oldState = $snapin && $existingState > 1 ? $existingState : 5;
+            $want = "$existingType:$oldState,$type:1";
+            $t->check(
+                "$base: $new beside $what expects $want, got " . $tasks() . ": {$r['status']} {$r['body']}",
+                $r['status'] < 300 && $want === $tasks()
+            );
         }
     }
     // A `type` in the request does not hide the running task.
