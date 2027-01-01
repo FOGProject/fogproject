@@ -16421,6 +16421,10 @@ msgid "Storage group"
 msgstr "ストレージグループ"
 
 #, fuzzy, php-format
+msgid "Storage group %d"
+msgstr "ストレージグループ"
+
+#, fuzzy, php-format
 msgid "Storage group %s (its enabled nodes at boot)"
 msgstr "グループに有効なマスターノードがありません"
 
@@ -18032,6 +18036,18 @@ msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォル
 #, php-format
 msgid "The folder of image %1$s is, or contains, the folder of image %2$s in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own."
 msgstr ""
+
+#, fuzzy
+msgid "The folder of the image contains the folder of another image, so a capture would remove the files of that image. Change the image path to a folder of its own."
+msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォルダーがあるため、%1$s をキャプチャすると %2$s のファイルが削除されます。%1$s のイメージパスを専用のフォルダーに変更してください。"
+
+#, fuzzy
+msgid "The folder of the image is, holds or is part of the image store of a storage node, so a capture would remove files that this store needs. Change the image path to a folder of its own."
+msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォルダーがあるため、%1$s をキャプチャすると %2$s のファイルが削除されます。%1$s のイメージパスを専用のフォルダーに変更してください。"
+
+#, fuzzy
+msgid "The folder of the image is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture would remove the files of that image. Change the image path to a folder of its own."
+msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォルダーがあるため、%1$s をキャプチャすると %2$s のファイルが削除されます。%1$s のイメージパスを専用のフォルダーに変更してください。"
 
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""

@@ -263,6 +263,23 @@ list($made, $e) = deploy(true);
 check('an instant split still starts one session for each group (got: ' . ($e ? $e->getMessage() : '') . ')', null === $e && 2 === count(insertedRows('multicastSessions')), $fails, $checks);
 $GLOBALS['hookMap'] = [];
 
+// ---- a user who may not see one of the groups (#4673) ----------------------
+$hookManager->register('OBJECT_SCOPE_CHECK', static function ($arguments) {
+    if ('storagegroup' === $arguments['node'] && 4 === (int)$arguments['id']) {
+        $arguments['allowed'] = false;
+    }
+});
+$GLOBALS['hookMap'] = [1 => ['group' => 4], 2 => ['node' => 7]];
+foreach (['a deploy' => deploy(false)[1], 'a schedule' => scheduleCheck(8)] as $what => $e) {
+    $said = $e ? $e->getMessage() . json_encode($e instanceof MulticastSplitRequired ? $e->getBuckets() : null) : '';
+    check("$what: the hidden group has its number only, the other its name ($said)", $e instanceof MulticastSplitRequired
+        && false === strpos($said, 'Building 2')
+        && false !== strpos($said, 'Building 1: 2 hosts, Storage group 4: 2 hosts')
+        && ['Building 1', 'Storage group 4'] === array_column($e->getBuckets(), 'name'), $fails, $checks);
+}
+unset($hookManager->data['OBJECT_SCOPE_CHECK']);
+$GLOBALS['hookMap'] = [];
+
 // ---- a host that cannot be resolved refuses the whole deploy ---------------
 $GLOBALS['holds4'] = false;
 $GLOBALS['hookMap'] = [2 => ['group' => 4]];
