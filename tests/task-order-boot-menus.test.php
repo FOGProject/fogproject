@@ -67,18 +67,22 @@ foreach ($cases as $label => [$queue, $expected, $jobState]) {
             $scenario['verifiedNodes'] = [];
         }
         $classFile = dirname(__DIR__) . '/packages/web/src/Boot/' . $menu . '.php';
-        $command = sprintf(
-            '%s %s %s %s',
-            escapeshellarg(PHP_BINARY),
-            escapeshellarg($renderer),
-            escapeshellarg((string)json_encode($scenario)),
-            escapeshellarg($classFile)
+        $process = proc_open(
+            [PHP_BINARY, $renderer, (string)json_encode($scenario), $classFile],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]],
+            $pipes
         );
-        $response = (string)shell_exec($command);
-        $found = preg_match('/^#arm (\[[^\r\n]*\])$/m', $response, $match);
+        if (!is_resource($process)) {
+            throw new RuntimeException("Could not start the $menu renderer");
+        }
+        fclose($pipes[0]);
+        $response = (string)stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        $exit = proc_close($process);
+        $found = preg_match('/^#arm (\[[^\r\n]*\])\r?$/m', $response, $match);
         $arm = $found ? json_decode($match[1], true) : null;
         $ids = is_array($arm) ? array_values(array_unique(array_column($arm, 'task'))) : null;
-        $passed = $ids === $expected && (!$held || false !== stripos($response, 'not verified'));
+        $passed = 0 === $exit && $ids === $expected && (!$held || false !== stripos($response, 'not verified'));
         $test->check("$menu: $label" . ($passed ? '' : ' (arms ' . json_encode($ids) . ')'), $passed);
     }
 }
