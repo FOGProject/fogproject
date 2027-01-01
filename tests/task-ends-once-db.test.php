@@ -550,6 +550,16 @@ foreach ($cancelOne as $name => $cancel) {
     }
 }
 
+// Each host of a bulk cancel gets a token of its own.
+$pair = [$seed(), $seed()];
+$old = array_map($lock, $pair);
+$done = (new TaskManager())->cancel($pair);
+$new = array_column(array_map($tokenOf, $pair), 0);
+$t->check(
+    'a bulk cancel gives each host its own token',
+    true === $done && 4 === count(array_unique(array_merge($old, $new)))
+);
+
 // A task with no host has none to reset.
 $id = $seed();
 $token = $lock($id);

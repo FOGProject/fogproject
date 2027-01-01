@@ -242,29 +242,21 @@ class TaskManager extends FOGManagerController
      */
     public function resetHostTokens(array $hostIDs): void
     {
-        $updateFields = [];
         foreach ($hostIDs as $hostID) {
-            $updateFields[] = [
-                'token' => self::createSecToken(),
-                'tokenlock' => false,
-                'tokenlocktime' => 0
-            ];
-        }
-        // Reset token and lock on hosts from task cancel. Only when there is
-        // a host: with none (every canceled task hostless) the update would
-        // be `UPDATE hosts SET  WHERE hostID=''`, a statement with no SET.
-        if (count($hostIDs) > 0) {
             // The tasks are canceled by now, so a refused reset does not fail
-            // the cancel. The log names the hosts (#3436).
-            $fault = sprintf(
-                'The host token was not reset after a cancel, host %s',
-                implode(', ', $hostIDs)
-            );
+            // the cancel. The log names the host (#3436).
+            $fault = sprintf('The host token was not reset after a cancel, host %d', $hostID);
             try {
+                // One update for each host: update() writes every row that it
+                // gets to every host that it finds.
                 if (!(new HostManager())->update(
-                    ['id' => $hostIDs],
+                    ['id' => $hostID],
                     '',
-                    $updateFields
+                    [
+                        'token' => self::createSecToken(),
+                        'tokenlock' => false,
+                        'tokenlocktime' => 0
+                    ]
                 )) {
                     self::logFault($fault);
                 }
