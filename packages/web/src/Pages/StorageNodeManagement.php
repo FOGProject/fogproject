@@ -1695,11 +1695,12 @@ class StorageNodeManagement extends FOGPage
             ->set('user', $user)
             ->set('pass', $pass)
             ->assertAssignable();
-        // After the access check: the message names the other node (#4688).
-        $addressRefusal = StorageNode::addressRefusal(
-            $ip,
-            $this->obj->get('id')
-        );
+        // For full access only: the message names the other node (#4688).
+        // Without it, save() stores no new address: assertAssignable() refuses
+        // it, or the posted baseline says that it did not change.
+        $addressRefusal = Authorization::can('*')
+            ? StorageNode::addressRefusal($ip, $this->obj->get('id'))
+            : null;
         if (null !== $addressRefusal) {
             throw new \Exception($addressRefusal);
         }
