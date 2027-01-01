@@ -112,8 +112,13 @@ class LocalScanFOGSSH extends \FOG\Net\FOGSSH
             return false;
         }
         switch ($func) {
+            case 'sftp_realpath':
+                $real = realpath($local);
+                return false === $real ? false : substr($real, strlen(LocalSftpWrapper::$root));
             case 'sftp_lstat':
                 return @lstat($local);
+            case 'sftp_stat':
+                return @stat($local);
             case 'sftp_rmdir':
                 return @rmdir($local);
             case 'sftp_unlink':
@@ -174,6 +179,13 @@ $t->check(
     'a path that does not exist returns an empty list',
     [] === $fs->scanFilesystem('/nope')
 );
+mkdir($root . '/.fog-pools-7', 0700);
+file_put_contents($root . '/.fog-pools-7/keep', 'fixture image');
+symlink($root . '/.fog-pools-7', $root . '/pool-link');
+$t->check('scan rejects a path that resolves into an alias', [] === $fs->scanFilesystem('/pool-link'));
+$t->check('size rejects a path that resolves into an alias', 0 === $fs->size('/pool-link'));
+$t->check('delete rejects a file whose parent resolves into an alias', false === $fs->delete('/pool-link/keep'));
+$t->check('the alias data remains intact', 'fixture image' === file_get_contents($root . '/.fog-pools-7/keep'));
 
 // delete() must unlink a link itself, dangling or not, and never its target
 // (#2613). exists() follows a link, so a dangling one used to be skipped and

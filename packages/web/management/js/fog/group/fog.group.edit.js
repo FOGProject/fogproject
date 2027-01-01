@@ -91,13 +91,13 @@
 
     // ---------------------------------------------------------------
     // TASKS TAB
-    var taskItem = $('.taskitem');
+    $.registerTaskTable('#group-tasks-table');
     // The loader for the task form is $.openGroupTaskForm() in fog.common.js:
     // the Tasks tab links and the info card's Deploy and Multi-Cast buttons
     // both open it, as do the Overview pane's buttons.
-    taskItem.on('click', function(e) {
+    $('#group-tasks-table').on('click', '.taskitem', function(e) {
         e.preventDefault();
-        $.openGroupTaskForm($(this).text(), $(this).attr('href'));
+        $.openGroupTaskForm($(this).text().trim(), $(this).attr('href'));
     });
     // The info card's group Deploy and Multi-Cast carry data-open-form (see
     // FOGPageRender::renderQuickTaskActions) and are skipped by the one-click
@@ -558,11 +558,9 @@
             $.escapedColumn('username'),
             $.escapedColumn('description')
         ],
-        // Host first, because RowGroup only groups correctly when the
-        // grouped column is the primary sort -- otherwise a host's rows
-        // scatter and its group header repeats. Then createdTime
-        // descending, so newest is at the top WITHIN each host, which is
-        // what the three host-page tabs already do.
+        // Host first, so that the rows of one host stay together. Then
+        // createdTime descending, so newest is at the top WITHIN each host,
+        // which is what the three host-page tabs already do.
         //
         // Column 0 is hostLink. Sorting it ascending puts the hosts in
         // alphabetical order, not id order: the model joins `hosts` into
@@ -574,9 +572,6 @@
             [1, 'desc']
         ],
         rowId: 'id',
-        rowGroup: {
-            dataSrc: 'hostLink'
-        },
         processing: true,
         serverSide: true,
         select: false,
@@ -598,13 +593,14 @@
             {data: 'createdTime'},
             {data: 'statename'},
             {data: 'taskTypeName'},
-            {data: 'imageName'}
+            {data: 'imageName'},
+            // The report text of a warning or an error. A machine on the
+            // network wrote it, so it is escaped.
+            {data: 'text', render: $.fn.dataTable.render.text()}
         ],
-        // Host first, because RowGroup only groups correctly when the
-        // grouped column is the primary sort -- otherwise a host's rows
-        // scatter and its group header repeats. Then createdTime
-        // descending, so newest is at the top WITHIN each host, which is
-        // what the three host-page tabs already do.
+        // Host first, so that the rows of one host stay together. Then
+        // createdTime descending, so newest is at the top WITHIN each host,
+        // which is what the three host-page tabs already do.
         //
         // Column 0 is hostLink. Sorting it ascending puts the hosts in
         // alphabetical order, not id order: the model joins `hosts` into
@@ -616,9 +612,6 @@
             [2, 'desc']
         ],
         rowId: 'id',
-        rowGroup: {
-            dataSrc: 'hostLink'
-        },
         processing: true,
         serverSide: true,
         select: false,
@@ -643,11 +636,9 @@
             {data: 'return'},
             {data: 'status'}
         ],
-        // Host first, because RowGroup only groups correctly when the
-        // grouped column is the primary sort -- otherwise a host's rows
-        // scatter and its group header repeats. Then checkin
-        // descending, so newest is at the top WITHIN each host, which is
-        // what the three host-page tabs already do.
+        // Host first, so that the rows of one host stay together. Then checkin
+        // descending, so newest is at the top WITHIN each host, which is what
+        // the three host-page tabs already do.
         //
         // Column 0 is hostLink. Sorting it ascending puts the hosts in
         // alphabetical order, not id order: the model joins `hosts` into
@@ -659,9 +650,6 @@
             [2, 'desc']
         ],
         rowId: 'id',
-        rowGroup: {
-            dataSrc: 'hostLink'
-        },
         processing: true,
         serverSide: true,
         select: false,

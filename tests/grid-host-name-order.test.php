@@ -2,11 +2,10 @@
 /**
  * A grid that sorts by host NAME must have the host joined into its query.
  *
- * The group page's three history tabs -- Login, Task and Snapin -- group
- * their rows by host, and DataTables' RowGroup only groups correctly when
- * the grouped column is also the primary sort. So the sort key decides the
- * order the hosts appear in, and sorting on a raw host id lists them in the
- * order they were created rather than alphabetically.
+ * The group page's three history tabs -- Login, Task and Snapin -- sort by
+ * host first, so that the rows of one host stay together. So the sort key
+ * decides the order the hosts appear in, and sorting on a raw host id lists
+ * them in the order they were created rather than alphabetically.
  *
  * The fix has two halves that live in different files and must agree:
  *

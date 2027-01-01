@@ -15,14 +15,23 @@
 
 namespace FOG\Pages;
 
+use FOG\Base\ClientModulesPage;
 use FOG\Base\FOGPage;
-use FOG\Items\Module;
-use FOG\Managers\ModuleManager;
+use FOG\Managers\ModuleAssociationManager;
+use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
 
 /**
- * Module management page
+ * The node of the hosts of a client module (#4043).
  *
- * The Module represented to the GUI
+ * It shows the page "Agent/Client Settings", as node=service does, and only it
+ * reads and changes the hosts of a module. FOG works with a fixed list of
+ * modules, so the pages to create, rename, delete, import and export one are
+ * gone. The class is still the REST API's import and export page of modules:
+ * RouteImportExport calls importText() and exportJson() on it.
+ *
+ * It has no indexPost() and no listPost(): a POST to those subs needs only
+ * module.view.
  *
  * @category ModuleManagement
  * @package  FOGProject
@@ -32,6 +41,7 @@ use FOG\Managers\ModuleManager;
  */
 class ModuleManagement extends FOGPage
 {
+    use ClientModulesPage;
     /**
      * The node that uses this class
      *
@@ -47,403 +57,252 @@ class ModuleManagement extends FOGPage
      */
     public function __construct($name = '')
     {
-        $this->name = _('Module Management');
+        $this->name = _('Agent/Client Settings');
         parent::__construct($this->name);
-        $this->headerData = [
-            _('Name'),
-            _('Short Name')
-        ];
-        $this->attributes = [
-            [],
-            []
-        ];
     }
     /**
-     * Builds the create-form fields (shared by add() and addModal()).
+     * Adds and removes hosts of the module: the two buttons of the hosts card.
      *
-     * @return array
-     */
-    protected function _addFields()
-    {
-        $module = filter_input(INPUT_POST, 'module');
-        $description = filter_input(INPUT_POST, 'description');
-        $shortname = filter_input(INPUT_POST, 'shortname');
-        $isDefault = isset($_POST['isDefault']) ? ' checked' : '';
-
-        $labelClass = 'col-sm-3 col-form-label';
-
-        // The fields to display
-        return [
-            self::makeLabel(
-                $labelClass,
-                'module',
-                _('Module Name')
-            ) => self::makeInput(
-                'form-control modulename-input',
-                'module',
-                _('Module Name'),
-                'text',
-                'module',
-                $module,
-                true
-            ),
-            self::makeLabel(
-                $labelClass,
-                'description',
-                _('Module Description')
-            ) => self::makeTextarea(
-                'form-control moduledescription-input',
-                'description',
-                _('Module Description'),
-                'description',
-                $description
-            ),
-            self::makeLabel(
-                $labelClass,
-                'shortname',
-                _('Module Short Name')
-            ) => self::makeInput(
-                'form-control moduleshortname-input',
-                'shortname',
-                _('short'),
-                'text',
-                'shortname',
-                $shortname
-            ),
-            self::makeLabel(
-                $labelClass,
-                'isDefault',
-                _('Module Default?')
-            ) => self::makeInput(
-                'moduleisdefault-input',
-                'isDefault',
-                '',
-                'checkbox',
-                'isDefault',
-                '',
-                false,
-                false,
-                -1,
-                -1,
-                $isDefault
-            )
-        ];
-    }
-    /**
-     * Create a new module.
+     * Only a host whose own setting is "on" is a host of the module here, as
+     * in the grid. A host whose own setting is "off" is not ticked: Add turns
+     * the module on for it, and Remove leaves its "off" as it is.
      *
      * @return void
      */
-    public function add()
-    {
-        $this->renderAddForm(
-            'module',
-            _('Create New Module'),
-            'MODULE_ADD_FIELDS',
-            'Module'
-        );
-    }
-    /**
-     * Create a new module.
-     *
-     * @return void
-     */
-    public function addModal()
-    {
-        $this->renderAddModalForm(
-            'module',
-            'MODULE_ADD_FIELDS',
-            'Module'
-        );
-    }
-    /**
-     * When submitted to add post this is what's run
-     *
-     * @return void
-     */
-    public function addPost()
-    {
-        $this->handleAddPost(
-            'Module',
-            'MODULE_ADD',
-            _('Module added!'),
-            _('Module Create Success'),
-            _('Module Create Fail'),
-            function (&$serverFault) {
-                $module = trim(
-                    (string)filter_input(INPUT_POST, 'module')
-                );
-                $description = trim(
-                    (string)filter_input(INPUT_POST, 'description')
-                );
-                $shortname = trim(
-                    (string)filter_input(INPUT_POST, 'shortname')
-                );
-                $isDefault = (int)isset($_POST['isDefault']);
-                $exists = (new ModuleManager())
-                    ->exists($module);
-                if ($exists) {
-                    throw new \Exception(
-                        _('A module already exists with this name!')
-                    );
-                }
-                $Module = (new Module())
-                    ->set('name', $module)
-                    ->set('description', $description)
-                    ->set('shortName', $shortname)
-                    ->set('isDefault', $isDefault);
-                if (!self::savePlainInsert($Module, _('Add module failed!'))) {
-                    $serverFault = true;
-                    throw new \Exception(_('Add module failed!'));
-                }
-                return $Module;
-            }
-        );
-    }
-    /**
-     * Displays the module general tab.
-     *
-     * @return void
-     */
-    public function moduleGeneral()
-    {
-        $module = (
-            filter_input(INPUT_POST, 'module') ?:
-            $this->obj->get('name')
-        );
-        $description = (
-            filter_input(INPUT_POST, 'description') ?:
-            $this->obj->get('description')
-        );
-        $shortname = (
-            filter_input(INPUT_POST, 'shortname') ?:
-            $this->obj->get('shortName')
-        );
-        $isDefault = (
-            isset($_POST['isDefault']) ?
-            ' checked' :
-            (
-                $this->obj->get('isDefault') ?
-                ' checked' :
-                ''
-            )
-        );
-
-        $labelClass = 'col-sm-3 col-form-label';
-
-        // Each input declares the model key it writes (#2748).
-        $fields = [
-            self::makeLabel(
-                $labelClass,
-                'module',
-                _('Module Name')
-            ) => self::makeInput(
-                'form-control modulename-input',
-                'module',
-                _('Module Name'),
-                'text',
-                'module',
-                $module,
-                true,
-                false,
-                -1,
-                -1,
-                self::fogField('name')
-            ),
-            self::makeLabel(
-                $labelClass,
-                'description',
-                _('Module Description')
-            ) => self::makeTextarea(
-                'form-control moduledescription-input',
-                'description',
-                _('Module Description'),
-                'description',
-                $description,
-                false,
-                false,
-                self::fogField('description')
-            ),
-            self::makeLabel(
-                $labelClass,
-                'shortname',
-                _('Module Short Name')
-            ) => self::makeInput(
-                'form-control moduleshortname-input',
-                'shortname',
-                _('short'),
-                'text',
-                'shortname',
-                $shortname,
-                false,
-                false,
-                -1,
-                -1,
-                self::fogField('shortName')
-            ),
-            self::makeLabel(
-                $labelClass,
-                'isDefault',
-                _('Module Default?')
-            ) => self::makeInput(
-                'moduleisdefault-input',
-                'isDefault',
-                '',
-                'checkbox',
-                'isDefault',
-                '',
-                false,
-                false,
-                -1,
-                -1,
-                $isDefault . self::fogField('isDefault')
-            )
-        ];
-
-        $buttons = self::makeButton(
-            'general-send',
-            _('Update'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'general-delete',
-            _('Delete'),
-            'btn btn-danger'
-        );
-
-        self::$HookManager->processEvent(
-            'MODULE_GENERAL_FIELDS',
-            [
-                'fields' => &$fields,
-                'buttons' => &$buttons,
-                'Module' => &$this->obj
-            ]
-        );
-        $rendered = self::formFields($fields);
-        unset($fields);
-
-        $this->renderGeneralForm('module', $rendered, $buttons);
-    }
-    /**
-     * Module general post element
-     *
-     * @return void
-     */
-    public function moduleGeneralPost()
+    protected function moduleHostPost()
     {
         self::checkAuthAndCSRF();
-        $module = trim(
-            (string)filter_input(INPUT_POST, 'module')
-        );
-        $description = trim(
-            (string)filter_input(INPUT_POST, 'description')
-        );
-        $shortname = trim(
-            (string)filter_input(INPUT_POST, 'shortname')
-        );
-        $isDefault = (int)isset($_POST['isDefault']);
-        if ($module != $this->obj->get('name')) {
-            if ($this->obj->getManager()->exists($module)) {
-                throw new \Exception(_('Please use another module name'));
-            }
+        $add = $this->_postedHosts('confirmadd', 'additems');
+        $remove = $this->_postedHosts('confirmdel', 'remitems');
+        // Before the first write: one host out of the user's sites refuses
+        // the whole request.
+        Route::assertRowsVisible('host', array_merge($add, $remove));
+        $moduleID = (int)$this->obj->get('id');
+        $added = array_values(array_diff($add, $this->_hostsOn($add)));
+        if (count($added) > 0) {
+            // Updates the row of a host that is off.
+            (new ModuleAssociationManager())->insertBatch(
+                ['hostID', 'moduleID', 'state'],
+                array_map(
+                    static function ($hostID) use ($moduleID) {
+                        return [$hostID, $moduleID, 1];
+                    },
+                    $added
+                )
+            );
+            $this->_hostsUpdated($added, []);
         }
-        // Set the module relative items.
-        $this->obj
-            ->set('name', $module)
-            ->set('description', $description)
-            ->set('shortName', $shortname)
-            ->set('isDefault', $isDefault);
+        $removed = $this->_hostsOn($remove);
+        if (count($removed) > 0) {
+            Route::deletemass(
+                'moduleassociation',
+                [
+                    'hostID' => $removed,
+                    'moduleID' => $moduleID,
+                    'state' => 1
+                ]
+            );
+            $this->_hostsUpdated([], $removed);
+        }
     }
     /**
-     * Module hosts display.
+     * The host IDs that the request names for one of the two buttons.
      *
-     * @return void
+     * @param string $confirm the field that says which button was used
+     * @param string $field   the field with the IDs
+     *
+     * @return int[] empty when the other button was used
      */
-    public function moduleHosts()
+    private function _postedHosts($confirm, $field): array
     {
-        $this->renderAssocTab(
-            'module-host',
-            _('Module Host Associations'),
-            _('Host Name'),
-            'host'
+        if (!isset($_POST[$confirm])) {
+            return [];
+        }
+        $items = filter_input_array(
+            INPUT_POST,
+            [$field => ['flags' => FILTER_REQUIRE_ARRAY]]
+        );
+        return array_values(
+            array_unique(self::positiveIntIds($items[$field] ?? []))
         );
     }
     /**
-     * Update the module hosts.
+     * Those of the given hosts whose own setting turns this module on.
      *
-     * @return void
+     * @param int[] $hostIDs the hosts to look at
+     *
+     * @return int[]
      */
-    public function moduleHostPost()
+    private function _hostsOn(array $hostIDs): array
     {
-        $this->assocPost('addHost', 'removeHost');
+        if (count($hostIDs) < 1) {
+            return [];
+        }
+        return self::positiveIntIds(
+            Route::getIds(
+                'moduleassociation',
+                [
+                    'hostID' => $hostIDs,
+                    'moduleID' => (int)$this->obj->get('id'),
+                    'state' => 1
+                ],
+                'hostID'
+            )
+        );
     }
     /**
-     * The module edit display method
+     * Fires the event that FOGController::_associationUpdated() fires for a
+     * save of the model, which this page does not use.
+     *
+     * @param int[] $added   the hosts that now have the module on
+     * @param int[] $removed the hosts that lost their own setting
      *
      * @return void
      */
-    public function edit()
+    private function _hostsUpdated(array $added, array $removed)
     {
-        $tabData = [];
-
-        // General
-        $tabData[] = [
-            'name' => _('General'),
-            'id' => 'module-general',
-            'generator' => function () {
-                $this->moduleGeneral();
-            }
-        ];
-
-        // Associations
-        $tabData[] = [
-            'tabs' => [
-                'name' => _('Associations'),
-                'tabData' => [
-                    [
-                        'name' => _('Host Associations'),
-                        'id' => 'module-host',
-                        'generator' => function () {
-                            $this->moduleHosts();
-                        }
-                    ]
-                ]
+        self::$HookManager->processEvent(
+            'ASSOCIATION_UPDATED',
+            [
+                'association' => 'ModuleAssociation',
+                'owner' => $this->obj,
+                'item' => 'host',
+                'added' => $added,
+                'removed' => $removed
             ]
-        ];
-        $this->renderEditTabs($tabData, $this->obj);
+        );
     }
     /**
-     * Submit the edit function.
+     * Saves the hosts of the module. No other tab exists on this node.
      *
      * @return void
      */
     public function editPost()
     {
+        global $tab;
+        if ('module-host' !== $tab) {
+            $this->_notOffered();
+        }
         $this->handleEditPost(
             'Module',
             'MODULE_EDIT',
             _('Module updated!'),
             _('Module Update Success'),
             _('Module Update Fail'),
-            function (&$serverFault) {
-                global $tab;
-                switch ($tab) {
-                    case 'module-general':
-                        $this->moduleGeneralPost();
-                        break;
-                    case 'module-host':
-                        $this->moduleHostPost();
-                        break;
-                }
-                if (!$this->obj->save()) {
-                    $serverFault = true;
-                    throw new \Exception(_('Module update failed!'));
-                }
+            function () {
+                $this->moduleHostPost();
             }
         );
     }
     /**
-     * Presents the hosts list table.
+     * Answers 404 to a request to create, change, delete, import or export a
+     * module, and ends it.
+     *
+     * @return never
+     */
+    private function _notOffered()
+    {
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_NOT_FOUND,
+            [
+                'error' => _('A client module cannot be created, changed, deleted, imported or exported here.'),
+                'title' => _('Not found')
+            ]
+        );
+    }
+    /**
+     * Not offered.
+     *
+     * @return void
+     */
+    public function add()
+    {
+        $this->_notOffered();
+    }
+    /**
+     * Not offered.
+     *
+     * @return void
+     */
+    public function addModal()
+    {
+        $this->_notOffered();
+    }
+    /**
+     * Not offered.
+     *
+     * @return void
+     */
+    public function addPost()
+    {
+        $this->_notOffered();
+    }
+    /**
+     * Not offered. FOGPage has a working one.
+     *
+     * @return void
+     */
+    public function delete()
+    {
+        $this->_notOffered();
+    }
+    /**
+     * Not offered. FOGPage has a working one.
+     *
+     * @return void
+     */
+    public function deletemulti()
+    {
+        $this->_notOffered();
+    }
+    /**
+     * Not offered. FOGPage has a working one.
+     *
+     * @return void
+     */
+    public function import()
+    {
+        $this->_notOffered();
+    }
+    /**
+     * Not offered. FOGPage has a working one.
+     *
+     * @return void
+     */
+    public function importPost()
+    {
+        $this->_notOffered();
+    }
+    /**
+     * Not offered. FOGPage has a working one.
+     *
+     * @return void
+     */
+    public function export()
+    {
+        $this->_notOffered();
+    }
+    /**
+     * Not offered. FOGPage has a working one.
+     *
+     * @return void
+     */
+    public function exportAll()
+    {
+        $this->_notOffered();
+    }
+    /**
+     * Not offered: the rows of the export page, with the default of each
+     * module, which is a setting.
+     *
+     * @return void
+     */
+    public function getExportList()
+    {
+        $this->_notOffered();
+    }
+    /**
+     * The hosts grid. It ticks a host whose own setting is "on", and no other.
      *
      * @return void
      */
@@ -462,7 +321,9 @@ class ModuleManagement extends FOGPage
                     'dt' => 'association',
                     'removeFromQuery' => true
                 ]
-            ]
+            ],
+            null,
+            '`moduleStatusByHost`.`msState` = 1'
         );
     }
 }

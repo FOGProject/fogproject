@@ -52,6 +52,39 @@ require __DIR__ . '/lib/no-rand-wait.php';
 
 FogTestHarness::boot('capture-newest-copy-checkout');
 $db = FogTestHarness::fakeDb();
+
+/** The raw connection. It also knows the storage pool of the pool cases. */
+class NewestPdo extends FogFakePdo
+{
+    /** @var string the folder of pool 7 of node 3, '' for a node with no pool */
+    public static $pool = '';
+
+    public function prepare($sql)
+    {
+        if ('' === self::$pool) {
+            return parent::prepare($sql);
+        }
+        $pool = ['snpPath' => self::$pool, 'snpFtpPath' => self::$pool, 'snpFilesystemUUID' => 'pool-uuid'];
+        // StoragePaths::capturePool()
+        if (0 === strpos($sql, 'SELECT p.snpPath, p.snpFtpPath, p.snpFilesystemUUID FROM storageNodePaths')) {
+            return new FogFakeStatement([$pool]);
+        }
+        // StoragePaths::selection(): image 5 is on pool 7.
+        if (false !== strpos($sql, 'LEFT JOIN imageOnNode i ON i.ionNodeID = n.ngmID AND i.ionImageID = ?')) {
+            return new FogFakeStatement([[
+                'legacyPath' => '/images', 'legacyFtpPath' => '/images', 'isExternal' => 0,
+                'imageID' => 5, 'moving' => 0, 'poolID' => 7, 'poolPath' => self::$pool,
+                'poolFtpPath' => self::$pool, 'poolEnabled' => 1, 'poolUuid' => 'pool-uuid',
+                'defaultID' => null, 'defaultPath' => null, 'defaultFtpPath' => null,
+                'defaultEnabled' => null, 'defaultUuid' => null,
+            ]]);
+        }
+        return parent::prepare($sql);
+    }
+}
+
+$db->pdo = new NewestPdo();
+hostlessUsePdoImageLock($db);
 $db->pdo->countValue = 0;
 $db->pdo->rowCount = 0;
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_WARNING);
@@ -166,6 +199,10 @@ class NewestFs extends \FOG\Net\FOGSSH
     public $realRoot = '';
     /** @var array path => the time the node says it changed */
     public $mtimes = [];
+    /** @var bool the disk of the pool is mounted */
+    public $isPoolMounted = true;
+    /** @var int how many times checkout asked for the mount of the pool */
+    public $mountChecks = 0;
 
     /** The tree path of a path the node reports under its real root. */
     private function _local($path)
@@ -186,6 +223,7 @@ class NewestFs extends \FOG\Net\FOGSSH
         $this->lookupDenied = false;
         $this->realRoot = '';
         $this->mtimes = [];
+        $this->mountChecks = 0;
     }
 
     public function has($path)
@@ -227,7 +265,7 @@ class NewestFs extends \FOG\Net\FOGSSH
         if (array_key_exists($path, $this->symlinks)) {
             return ['mode' => 0120777];
         }
-        return '/images/.' === $path || isset($this->tree[$path])
+        return in_array($path, ['/images/.', '/pools/fast/.'], true) || isset($this->tree[$path])
             ? ['mode' => 0040775, 'mtime' => $this->mtimes[rtrim($path, '/')] ?? 0]
             : false;
     }
@@ -236,7 +274,7 @@ class NewestFs extends \FOG\Net\FOGSSH
     {
         $remote_dir = $this->_local($remote_dir);
         if (($this->lookupDenied && '/images' === $remote_dir)
-            || (0 === strpos($remote_dir, '/images/dev') && !isset($this->tree[$remote_dir]))
+            || (preg_match('#^(/images|/pools/fast)/dev#', $remote_dir) && !isset($this->tree[$remote_dir]))
         ) {
             return null;
         }
@@ -264,7 +302,7 @@ class NewestFs extends \FOG\Net\FOGSSH
 
     public function sftp_rename($from, $to)
     {
-        if (0 === strpos($from, '/images/dev/') || 0 === strpos($from, '/images/dev-https/')) {
+        if (preg_match('#^(/images|/pools/fast)/dev(-https)?/#', $from)) {
             ++$this->tries;
             if ($this->renameFails || !isset($this->tree[$from])) {
                 return false;
@@ -280,6 +318,12 @@ class NewestFs extends \FOG\Net\FOGSSH
         $this->tree[$to] = $this->tree[$from];
         unset($this->tree[$from]);
         return true;
+    }
+
+    public function matchesCapturePool(string $root, string $alias, string $uuid): bool
+    {
+        ++$this->mountChecks;
+        return $this->isPoolMounted && ['/pools/fast', '/pools/fast', 'pool-uuid'] === [$root, $alias, $uuid];
     }
 
     public function sftp_chmod($path, $mode)
@@ -437,6 +481,17 @@ function newestWorld($typeID, array $fields = [])
 $base = null;
 $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen, &$assoc, $db) {
     $params = (array)$params;
+    // Task::pinnedCaptureNode() reads the node of a pool case. Its own folder
+    // is /images, and the pool is another folder.
+    if ('' !== NewestPdo::$pool && 0 === strpos($sql, 'SELECT `nfsGroupMembers`.*')) {
+        $db->error = false;
+        return [
+            'ngmID' => 3, 'ngmMemberName' => 'node3', 'ngmIsMasterNode' => 1,
+            'ngmGroupID' => 2, 'ngmIsEnabled' => 1, 'ngmRootPath' => '/images',
+            'ngmFTPPath' => '/images', 'ngmHostname' => '10.0.0.5', 'ngmUser' => 'fog',
+            'ngmPass' => 'x', 'ngmSshPort' => 22, 'ngmIsExternal' => 0,
+        ];
+    }
     if (null === $base) {
         $base = hostlessResponder($tasks, $seen);
     }
@@ -962,6 +1017,117 @@ foreach ([
     );
 }
 
+// A capture into a storage pool: the two folders are those of the pool. The
+// folders of the same PC in the node's own folder would give the other result,
+// and they stay.
+$poolRoot = '/pools/fast';
+$inPool = static function (array $times) use ($poolRoot): array {
+    $out = [];
+    foreach ($times as $path => $time) {
+        $out[$poolRoot . substr($path, strlen('/images'))] = $time;
+    }
+    return $out;
+};
+foreach ([
+    'a second boot over NFS' => [$newer, $older, $mark, 'NFS files'],
+    'older NFS files' => [$older, $newer, $mark, 'HTTPS files'],
+    'newer NFS files without the mark' => [$newer, $older, $pcAddress, $unsure],
+] as $case => [$nfs, $nodeNfs, $from, $result]) {
+    newestWorld(TaskType::CAPTURE);
+    NewestPdo::$pool = $poolRoot;
+    $tasks[7]['taskCapturePathID'] = 7;
+    $tasks[7]['taskUploadTokenHash'] = str_repeat('a', 64);
+    $tasks[7]['taskUploadIP'] = $from;
+    $times = $inPool($nfs + $partial) + $nodeNfs + $partial;
+    $fs->reset(array_merge(["$poolRoot/win11-base", $dest], array_keys($times)));
+    $fs->tree["$poolRoot/win11-base"] = 'old image';
+    $fs->tree[$dest] = 'node image';
+    $fs->tree["$poolRoot/dev/aabbccddeeff"] = 'NFS files';
+    $fs->tree["$poolRoot/dev-https/aabbccddeeff"] = 'HTTPS files';
+    $fs->tree[$dev] = $fs->tree[$httpsDev] = 'files of the node folder';
+    $fs->mountInfo = $mountedRoot . "28 25 8:4 / /pools/fast rw - ext4 /dev/pool rw\n";
+    $fs->mtimes = $times;
+    $before = $fs->tree;
+    $out = newestCheckout();
+    NewestPdo::$pool = '';
+    $t->check(
+        "a pool, $case: nothing in the node's own folder changes",
+        'node image' === ($fs->tree[$dest] ?? null)
+            && 'files of the node folder' === ($fs->tree[$dev] ?? null)
+            && 'files of the node folder' === ($fs->tree[$httpsDev] ?? null)
+    );
+    if ($unsure === $result) {
+        $t->check(
+            "a pool, $case: checkout names the folder of the pool, and nothing moves (got: $out)",
+            false !== strpos($out, $result) && false !== strpos($out, "$poolRoot/dev/aabbccddeeff")
+                && $before === $fs->tree && 0 === $fs->tries
+        );
+        continue;
+    }
+    $t->check(
+        "a pool, $case: the $result of the pool land in the pool (got: $out)",
+        '##' === $out && $result === ($fs->tree["$poolRoot/win11-base"] ?? null)
+    );
+}
+
+// The disk of the pool is not mounted at checkout. The folders below the mount
+// point say nothing about the upload, so checkout looks at none of them. The
+// same checkout lands after the disk is mounted again.
+$poolHttps = "$poolRoot/dev-https/aabbccddeeff";
+$onDisk = $inPool($partial);
+foreach ([
+    'an empty mount point' => [],
+    'an empty HTTPS folder below the mount point' => [$poolHttps => 5000],
+    'old folders below the mount point' => $inPool($newer + $partial),
+] as $case => $below) {
+    newestWorld(TaskType::CAPTURE);
+    NewestPdo::$pool = $poolRoot;
+    $hash = str_repeat('a', 64);
+    $tasks[7]['taskCapturePathID'] = 7;
+    $tasks[7]['taskUploadTokenHash'] = $hash;
+    $tasks[7]['taskUploadIP'] = $mark;
+    $fs->reset(array_keys($below));
+    $fs->isPoolMounted = false;
+    $fs->mountInfo = $mountedRoot;
+    $fs->mtimes = $below;
+    $before = $fs->tree;
+    $out = newestCheckout();
+    $t->check(
+        "no mount, $case: checkout names the mount and the folders of the pool (got: $out)",
+        "The capture pool mount or its SFTP alias is unavailable. The upload remains in $poolRoot/dev-https or $poolRoot/dev"
+            . ' for at least 7 days after the upload.' === $out
+    );
+    $t->check(
+        "no mount, $case: the token hash, the task and the folders stay",
+        $hash === $tasks[7]['taskUploadTokenHash'] && $progress === (int)$tasks[7]['taskStateID']
+            && $before === $fs->tree && 0 === $fs->tries && [1 => 0, 2 => 0] === newestFlags()
+    );
+    $fs->reset(array_merge(["$poolRoot/win11-base"], array_keys($onDisk)));
+    $fs->isPoolMounted = true;
+    $fs->tree["$poolRoot/win11-base"] = 'old image';
+    $fs->tree[$poolHttps] = 'HTTPS files';
+    $fs->mountInfo = $mountedRoot . "28 25 8:4 / /pools/fast rw - ext4 /dev/pool rw\n";
+    $fs->mtimes = $onDisk;
+    $out = newestCheckout();
+    NewestPdo::$pool = '';
+    $t->check(
+        "no mount, $case: the capture lands after the mount is back (got: $out)",
+        '##' === $out && 'HTTPS files' === ($fs->tree["$poolRoot/win11-base"] ?? null)
+    );
+}
+// A capture into the node's own folder has no pool, so nothing asks for a mount.
+newestWorld(TaskType::CAPTURE);
+$fs->reset([$dest, $dev, "$dev/image.img"]);
+$fs->tree[$dev] = 'NFS files';
+$fs->mountInfo = $mountedRoot;
+$fs->isPoolMounted = false;
+$out = newestCheckout();
+$fs->isPoolMounted = true;
+$t->check(
+    "no pool: the capture lands, and no mount of a pool is asked for (got: $out)",
+    '##' === $out && 'NFS files' === ($fs->tree[$dest] ?? null) && 0 === $fs->mountChecks
+);
+
 // The skipped mount check is visible: the capture's audit row is PARTIAL
 // with the reason as its text.
 newestWorld(TaskType::CAPTURE);
@@ -1023,6 +1189,99 @@ $t->check(
 $t->check(
     'an escaped mount point: the old image and the upload are untouched',
     $before === $fs->tree && 0 === $fs->tries
+);
+
+// ----- a WIM capture checks out only for the WinPE runner (#3029 phase 2, U3)
+//
+// The FOG WinPE script uploads into dev-https/<mac> with the upload token, as
+// FOS does over HTTPS, and calls Post_Stage2.php with engine=wim. The move,
+// the empty-folder refusal and the new generation are the same code as for
+// FOS; only the admission reads the runner.
+
+$winpePost = ['mac' => 'aa:bb:cc:dd:ee:ff', 'engine' => 'wim', 'winpever' => '1'];
+$fosPost = ['mac' => 'aa:bb:cc:dd:ee:ff'];
+
+/**
+ * One capture checkout of a staged upload, with an engine and a POST body.
+ *
+ * @param string $engine the image engine
+ * @param array  $post   the POST body
+ * @param bool   $empty  whether the staging folder holds no committed file
+ *
+ * @return string the answer
+ */
+function newestWimCheckout($engine, array $post, $empty = false)
+{
+    global $tasks, $fs, $dest, $httpsDev;
+    newestWorld(TaskType::CAPTURE);
+    $tasks[7]['imageEngine'] = $engine;
+    $tasks[7]['taskUploadTokenHash'] = str_repeat('a', 64);
+    $fs->reset($empty ? [$dest, $httpsDev] : [$dest, $httpsDev, $httpsDev . '/image.wim']);
+    $fs->tree[$dest] = 'old image';
+    $fs->tree[$httpsDev] = 'new capture';
+    $fs->mountInfo = NewestFs::ROOT_MOUNT . NewestFs::STORAGE_MOUNT;
+    $_POST = $post;
+    $out = newestCheckout();
+    $_POST = ['mac' => 'aa:bb:cc:dd:ee:ff'];
+    return $out;
+}
+
+/**
+ * The generation the image row was saved with, or null for no image save.
+ *
+ * @return int|null
+ */
+function newestSavedGeneration()
+{
+    global $seen;
+    $generation = null;
+    foreach (newestWrites($seen, 'images') as $row) {
+        if (array_key_exists('imageGeneration', $row)) {
+            $generation = (int)$row['imageGeneration'];
+        }
+    }
+    return $generation;
+}
+
+$out = newestWimCheckout('wim', $winpePost);
+$t->check(
+    "WinPE: a WIM capture completes from dev-https, moves once and saves generation 1 (got: $out)",
+    '##' === $out && 1 === $fs->moves
+        && 'new capture' === ($fs->tree[$dest] ?? null) && !$fs->has($httpsDev)
+        && $complete === (int)$tasks[7]['taskStateID']
+        && 1 === newestSavedGeneration()
+);
+$out = newestWimCheckout('wim', $fosPost);
+$t->check(
+    "FOS: a WIM capture is refused; the upload, the image and the task stay (got: $out)",
+    false !== strpos($out, 'This task is a WIM image; it boots WinPE, not FOS.')
+        && 0 === $fs->tries && $fs->has($httpsDev) && 'old image' === ($fs->tree[$dest] ?? null)
+        && $progress === (int)$tasks[7]['taskStateID'] && null === newestSavedGeneration()
+);
+$out = newestWimCheckout('partclone', $winpePost);
+$t->check(
+    "WinPE: a Partclone capture is refused; nothing moves (got: $out)",
+    false !== strpos($out, 'Partclone') && 0 === $fs->tries
+        && $progress === (int)$tasks[7]['taskStateID'] && null === newestSavedGeneration()
+);
+$out = newestWimCheckout('wim', ['engine' => 'wim', 'winpever' => '999'] + $fosPost);
+$t->check(
+    "WinPE with an unknown protocol: refused; nothing moves (got: $out)",
+    false !== strpos($out, 'protocol') && 0 === $fs->tries
+        && $progress === (int)$tasks[7]['taskStateID']
+);
+$out = newestWimCheckout('wim', $winpePost, true);
+$t->check(
+    "WinPE: an empty staging folder is refused; the old image stays (got: $out)",
+    false !== strpos($out, 'No file was uploaded over HTTPS; the previous image is kept')
+        && 0 === $fs->moves && 'old image' === ($fs->tree[$dest] ?? null)
+        && $progress === (int)$tasks[7]['taskStateID'] && null === newestSavedGeneration()
+);
+// FOS is unchanged: a Partclone capture with no engine still lands.
+$out = newestWimCheckout('partclone', $fosPost);
+$t->check(
+    "FOS: a Partclone capture still completes from dev-https (got: $out)",
+    '##' === $out && 1 === $fs->moves && 1 === newestSavedGeneration()
 );
 
 $t->finish();

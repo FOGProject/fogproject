@@ -472,12 +472,16 @@ $pdo->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (3, 'hos
 $sent = editBaseRolePost(3, 'role-permission', [], ['host.view'], $baseline);
 $t->check('stale tab on a partial row saves: 202', 202 === $sent->status);
 $t->check('the other admin\'s added host.task survives, host.edit is gone', ['host.task', 'host.view'] === editBasePermsOf($pdo, 3));
-// A full row still collapses to the stored shape.
+// A full row is stored by name, so no later action is in it (#4215).
 $pdo->exec("DELETE FROM `rolePermissions` WHERE `rpRoleID` = 3");
 $pdo->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (3, 'host.view')");
 $baseline = (new Role(3))->editBaselineData();
 $sent = editBaseRolePost(3, 'role-permission', [], ['host.view', 'host.create', 'host.edit', 'host.delete', 'host.task'], $baseline);
-$t->check('a full row is stored as host.*', 202 === $sent->status && ['host.*'] === editBasePermsOf($pdo, 3));
+$t->check(
+    'a full row is stored as its five names, not host.*',
+    202 === $sent->status
+    && ['host.create', 'host.delete', 'host.edit', 'host.task', 'host.view'] === editBasePermsOf($pdo, 3)
+);
 
 // 4f. 'tasktype.*' is more than today's ids: every type, including types added
 //     later. Unticking "all" with every box still ticked removes it.

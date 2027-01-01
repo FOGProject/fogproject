@@ -14,10 +14,12 @@
 namespace FOG\Pages;
 
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Base\StorageEpoch;
 use FOG\Items\BootPin;
+use FOG\Items\Host;
 use FOG\Items\HostImagingRate;
 use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\MulticastSession;
@@ -39,6 +41,8 @@ use FOG\Managers\TaskTypeManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImagingEngine;
+use FOG\Util\WimEdition;
 
 /**
  * Displays tasks to the user.
@@ -82,6 +86,12 @@ class TaskManagement extends FOGPage
      * @var bool
      */
     public $selectable = false;
+    /**
+     * Whether the Recent tab opens with State = Failed and every task type.
+     *
+     * @var bool
+     */
+    private $_recentFailed = false;
     /**
      * Initializes the task page items.
      *
@@ -153,10 +163,15 @@ class TaskManagement extends FOGPage
     /**
      * Deep link: pre-select the recent tasks tab.
      *
+     * state=failed opens it on the failed tasks of every type, for the
+     * "Needs attention" card of the Dashboard (#4370). Any other state is
+     * ignored.
+     *
      * @return void
      */
     public function recent()
     {
+        $this->_recentFailed = 'failed' === filter_input(INPUT_GET, 'state');
         $this->_tabbed('recent');
     }
     /**
@@ -289,7 +304,7 @@ class TaskManagement extends FOGPage
             'TASK_TABS',
             ['tabData' => &$tabData]
         );
-        echo self::tabFields($tabData, false);
+        echo self::tabFields($tabData, false, '', _('Tasks'));
         // Create is this modal's commit action, so it is the primary and sits
         // right; the dismiss sits left. Matches the multicast session modal on
         // imagemanagement, which is the reference for this pane shape.
@@ -317,10 +332,13 @@ class TaskManagement extends FOGPage
         if (self::_mayTaskMulticast()) {
             echo $this->_bootPinModal();
         }
+        if (ImageManagement::mayCreateSession()) {
+            echo ImageManagement::sessionCreateDialog();
+        }
         if (Authorization::can('task.task')) {
-            // What the Active Tasks Force start column needs from the
-            // server: which types and states it applies to, and its
-            // translated text, so the JS carries no English and no ids.
+            // What the Force start selected button needs from the server:
+            // which types and states it applies to, and its translated
+            // text, so the JS carries no English and no ids.
             echo '<input type="hidden" id="force-start-config"'
                 . ' data-types="' . implode(
                     ',',
@@ -336,15 +354,23 @@ class TaskManagement extends FOGPage
                 . ' data-confirm="' . \Initiator::e(
                     _('Start this task now, even if its storage node has no free slot?')
                 ) . '"'
-                . ' data-forced="' . \Initiator::e(_('Forced')) . '"'
-                . ' data-label="' . \Initiator::e(_('Force start')) . '"/>';
+                . ' data-forced="' . \Initiator::e(_('Forced')) . '"/>';
         }
         echo '<input type="hidden" id="task-initial-tab" value="'
             . $initialTab
+            . '" data-unregistered-heading="'
+            . \Initiator::e(_('Unregistered hosts'))
+            . '" data-no-report-link="'
+            . \Initiator::e(_('What can cause this?'))
+            . '" data-pause="' . \Initiator::e(_('Pause'))
+            . '" data-continue="' . \Initiator::e(_('Continue'))
+            . '" data-pause-hint="' . \Initiator::e(
+                _('Pause or continue the automatic refresh of all the task lists')
+            )
             . '"/>';
     }
     /**
-     * The cancel/pause/resume footer buttons for one pane.
+     * The footer buttons for one pane.
      *
      * Ids are suffixed so all panes can coexist in one page; the JS
      * binds by class and reads the POST endpoint off the action prop.
@@ -369,35 +395,63 @@ class TaskManagement extends FOGPage
                 $props
             );
         }
-        // One self-relabeling toggle, not a pause/resume pair -- pausing the
-        // auto-refresh destroys nothing so it never belonged on the left with
-        // Cancel Selected, and only ever one of the two was pressable. It is
-        // the sole right-side button here, so it takes primary.
-        $buttons .= self::makeReloadToggle(
-            'reload-toggle-' . $suffix,
-            'btn btn-primary float-end'
-        );
-        // Shutdown after deploy for the selected unicast tasks (#2286). Two
-        // supporting buttons, so both are secondary: the reload toggle
-        // stays the one primary. In this block container the first float-end
-        // button lands rightmost, so they follow the toggle. The types are the
-        // ones TaskManager::setShutdown() changes.
+        // Force start (restored from 1.5) for the selected tasks that wait
+        // for a slot. Amber: it can overload a storage node. The JS keeps it
+        // off until a selected task can be forced. forcestartPost() checks the
+        // type of each task, so one type it takes is enough to show it.
+        if ('active' === $sub && self::_mayTaskAny(self::FORCEABLE_TYPES)) {
+            $buttons .= self::makeButton(
+                'force-start-selected-' . $suffix,
+                _('Force start selected'),
+                'btn btn-warning force-start-selected float-start',
+                ' type="button" disabled="disabled"'
+            );
+        }
+        // Shutdown after deploy for the selected unicast tasks (#2286), one
+        // button with a menu. The types are the ones
+        // TaskManager::setShutdown() changes.
         if ('active' === $sub
             && self::_mayTaskAny(TaskType::imagingIDs())
         ) {
-            $shutdownProps = ' method="post" action="'
+            $shutdownProps = 'method="post" action="'
                 . '../management/index.php?node=task&sub=taskshutdown" ';
-            $buttons .= self::makeButton(
-                'shutdown-no-selected-' . $suffix,
-                _('Reboot After Deploy'),
-                'btn btn-secondary shutdown-selected float-end',
-                $shutdownProps . 'data-shutdown="0"'
+            $buttons .= self::makeActionGroup(
+                [
+                    [
+                        'id' => 'shutdown-yes-selected-' . $suffix,
+                        'text' => _('Shutdown After Deploy'),
+                        'class' => 'shutdown-selected',
+                        'props' => $shutdownProps . 'data-shutdown="1"'
+                    ],
+                    [
+                        'id' => 'shutdown-no-selected-' . $suffix,
+                        'text' => _('Reboot After Deploy'),
+                        'class' => 'shutdown-selected',
+                        'props' => $shutdownProps . 'data-shutdown="0"'
+                    ]
+                ],
+                'left'
             );
+        }
+        // Create session, on the multicast pane only. Emitted before Request
+        // PIN: in this block container the first float-end lands rightmost.
+        if ('activemulticast' === $sub && ImageManagement::mayCreateSession()) {
             $buttons .= self::makeButton(
-                'shutdown-yes-selected-' . $suffix,
-                _('Shutdown After Deploy'),
-                'btn btn-secondary shutdown-selected float-end',
-                $shutdownProps . 'data-shutdown="1"'
+                'task-session-create',
+                _('Create session'),
+                'btn btn-primary float-end',
+                'type="button"'
+            );
+        }
+        // Request PIN (#2213) for the one selected multicast session. A PIN
+        // is a multicast join without a password, so the button, like its
+        // modal, exists only for a user who may start one.
+        if ('activemulticast' === $sub && self::_mayTaskMulticast()) {
+            $buttons .= self::makeButton(
+                'request-pin-' . $suffix,
+                _('Request PIN'),
+                'btn btn-secondary request-pin float-end',
+                ' type="button" disabled="disabled"'
             );
         }
         return $buttons;
@@ -418,26 +472,14 @@ class TaskManagement extends FOGPage
             _('Last Check In'),
             _('Task Type'),
             _('Status'),
-            _('Progress')
+            _('Progress'),
+            _('Elapsed / Left'),
+            _('Copied'),
+            _('Speed')
         ];
-        $this->attributes = [
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            []
-        ];
-        // Force start (restored from 1.5): one more column, only for a user
-        // who may task. The JS adds the matching column when it finds the
-        // force-start-config marker, which _tabbed() emits under the same
-        // test.
-        if (Authorization::can('task.task')) {
-            $this->headerData[] = _('Force Start');
-            $this->attributes[] = [];
+        $this->attributes = array_fill(0, count($this->headerData), []);
+        if (Authorization::can('host.view')) {
+            $this->appendHostAssetHeaders();
         }
         echo '<!-- Active Tasks -->';
         $this->render(
@@ -455,22 +497,22 @@ class TaskManagement extends FOGPage
     {
         $this->headerData = [
             _('Task Name'),
+            _('Image Name'),
             _('Hosts in tasking'),
             _('Start Time'),
-            _('Status')
+            _('Status'),
+            _('Progress')
         ];
         $this->attributes = [
             [],
             [],
             [],
+            [],
+            [],
             []
         ];
-        // Request PIN (#2213): a PIN is a multicast join without a password,
-        // so the column and its modal exist only for a user who may start
-        // one. The JS adds the matching column when it finds the modal, which
-        // _tabbed() emits under the same test.
-        if (self::_mayTaskMulticast()) {
-            $this->headerData[] = _('Boot PIN');
+        if (SiteScope::sitesInUse()) {
+            $this->headerData[] = _('Site');
             $this->attributes[] = [];
         }
         echo '<!-- Active Multi-cast Tasks -->';
@@ -718,12 +760,13 @@ class TaskManagement extends FOGPage
         // session is only as far along as its slowest running client.
         $percent = (int)$progress['percent'];
         echo '<h5 class="mt-3">' . \Initiator::e(_('Overall progress')) . '</h5>';
-        echo '<div class="progress progress-md">'
+        echo '<div class="fog-progress"><div class="progress progress-md">'
             . '<div id="multicast-session-bar" class="progress-bar '
             . 'progress-bar-success progress-bar-striped" '
             . 'role="progressbar" aria-valuenow="' . $percent . '" '
             . 'aria-valuemin="0" aria-valuemax="100" style="width:'
-            . $percent . '%">' . $percent . '%</div></div>';
+            . $percent . '%"></div></div>'
+            . '<span id="multicast-session-percent">' . $percent . '%</span></div>';
         echo '<p class="mt-2 mb-0"><span id="multicast-session-complete">'
             . \Initiator::e(
                 sprintf(
@@ -1485,8 +1528,7 @@ class TaskManagement extends FOGPage
                     )
                 )
             );
-            // An empty id list must never reach a filter: it could match
-            // all rows. Nothing selected has nothing to retry.
+            // Nothing selected has nothing to retry.
             if (count($hostIDs) < 1) {
                 throw new \Exception(
                     _('None of the selected hosts can be retried.'),
@@ -1625,6 +1667,9 @@ class TaskManagement extends FOGPage
             [],
             []
         ];
+        if (Authorization::can('host.view')) {
+            $this->appendHostAssetHeaders();
+        }
         echo '<!-- Scheduled Tasks -->';
         $this->render(
             12,
@@ -1677,8 +1722,7 @@ class TaskManagement extends FOGPage
             _('Task Type'),
             _('Started By'),
             _('State'),
-            _('Completed'),
-            ''
+            _('Completed')
         ];
         $this->attributes = [
             [],
@@ -1686,9 +1730,11 @@ class TaskManagement extends FOGPage
             [],
             [],
             [],
-            [],
             []
         ];
+        if (Authorization::can('host.view')) {
+            $this->appendHostAssetHeaders();
+        }
         echo '<!-- Recent Tasks -->';
         echo '<div class="row mb-3">';
         echo '<div class="col-sm-4">';
@@ -1697,11 +1743,13 @@ class TaskManagement extends FOGPage
             . '</label>';
         echo '<select id="recent-type-filter" class="form-select" '
             . 'autocomplete="off">';
-        echo '<option value="imaging" selected>' . _('Imaging') . '</option>';
+        echo '<option value="imaging"' . ($this->_recentFailed ? '' : ' selected') . '>'
+            . _('Imaging') . '</option>';
         echo '<option value="snapins">' . _('Snapins') . '</option>';
         echo '<option value="wipes">' . _('Wipes') . '</option>';
         echo '<option value="other">' . _('Other') . '</option>';
-        echo '<option value="all">' . _('All Types') . '</option>';
+        echo '<option value="all"' . ($this->_recentFailed ? ' selected' : '') . '>'
+            . _('All Types') . '</option>';
         echo '</select>';
         echo '</div>';
         echo '<div class="col-sm-8">';
@@ -1714,7 +1762,8 @@ class TaskManagement extends FOGPage
         // lying. getRecentTasks() still treats any unrecognized value as
         // all-of-them, so a page cached before this keeps working.
         echo '<input type="radio" class="btn-check" name="recent-state-filter"'
-            . ' id="recent-state-all" value="all" autocomplete="off" checked/>';
+            . ' id="recent-state-all" value="all" autocomplete="off"'
+            . ($this->_recentFailed ? '' : ' checked') . '/>';
         echo '<label class="btn btn-outline-primary" for="recent-state-all">'
             . _('All')
             . '</label>';
@@ -1729,7 +1778,8 @@ class TaskManagement extends FOGPage
             . _('Canceled')
             . '</label>';
         echo '<input type="radio" class="btn-check" name="recent-state-filter"'
-            . ' id="recent-state-failed" value="failed" autocomplete="off"/>';
+            . ' id="recent-state-failed" value="failed" autocomplete="off"'
+            . ($this->_recentFailed ? ' checked' : '') . '/>';
         echo '<label class="btn btn-outline-primary" for="recent-state-failed">'
             . _('Failed')
             . '</label>';
@@ -1742,7 +1792,7 @@ class TaskManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         // The types this user may run again. The post takes host.task and
-        // the type of the row, so the JS draws the link only for these.
+        // the type of the row, so the button is on only for these.
         echo '<input type="hidden" id="recent-run-config" data-types="'
             . (
                 Authorization::can('host.task')
@@ -1756,7 +1806,20 @@ class TaskManagement extends FOGPage
                 : ''
             )
             . '"/>';
-        $this->render(12, 'recent-tasks-table');
+        // Run this task again (R2: no button in a row). The old per-row link
+        // opened ?node=host&sub=deploy, which resolves to host.task, so the
+        // button shows for the same permission and nothing else. The JS keeps
+        // it off until exactly one row that has a host and a type is selected.
+        $buttons = '';
+        if (Authorization::can('host.task')) {
+            $buttons = self::makeButton(
+                'recent-run-again',
+                _('Run this task again'),
+                'btn btn-primary float-end',
+                ' type="button" disabled="disabled"'
+            );
+        }
+        $this->render(12, 'recent-tasks-table', $buttons);
     }
     /**
      * Renders the task log pane.
@@ -1794,6 +1857,9 @@ class TaskManagement extends FOGPage
             [],
             []
         ];
+        if (Authorization::can('host.view')) {
+            $this->appendHostAssetHeaders();
+        }
         echo '<!-- Task Logs -->';
         echo '<div class="row mb-3">';
         echo '<div class="col-sm-6">';
@@ -1890,13 +1956,18 @@ class TaskManagement extends FOGPage
      *
      * @return string a FROM clause with one %s for the derived table alias
      */
-    private static function _logQueryFrom()
+    private static function _logQueryFrom(array $assets = [])
     {
         $visible = Route::visibleWhere('tasklog');
         // The result is a sprintf() template.
         $visible = null === $visible
             ? ''
             : ' WHERE ' . str_replace('%', '%%', $visible);
+        $select = '';
+        foreach ($assets as $asset) {
+            $select .= ', `' . $asset['db'] . '`';
+        }
+        $joins = $assets === [] ? '' : Host::ASSET_JOINS;
         return "FROM (
             SELECT `taskLog`.`id` AS `id`,
                 `taskLog`.`createTime` AS `logTime`,
@@ -1919,7 +1990,7 @@ class TaskManagement extends FOGPage
                     NULLIF(`taskLog`.`logHostName`, ''),
                     `hosts`.`hostName`
                 ) AS `logHostName`,
-                `taskLog`.`logMAC` AS `logMAC`
+                `taskLog`.`logMAC` AS `logMAC`$select
             FROM `taskLog`
             LEFT OUTER JOIN `taskStates`
             ON `taskLog`.`taskStateID` = `taskStates`.`tsID`
@@ -1933,7 +2004,7 @@ class TaskManagement extends FOGPage
             ON `hosts`.`hostID` = COALESCE(
                 `taskLog`.`logHostID`,
                 `tasks`.`taskHostID`
-            )$visible
+            )$joins$visible
         ) AS `%s`";
     }
     /**
@@ -1978,20 +2049,31 @@ class TaskManagement extends FOGPage
             $where = "`logType` IN ('" . implode("','", $types) . "')";
         }
 
-        $from = self::_logQueryFrom();
+        $assets = Host::assetGridColumns($pass_vars);
+        if ($assets !== [] && !Authorization::can('host.view')) {
+            $assets = [];
+        }
+        $from = self::_logQueryFrom($assets);
         $logsSqlStr = "SELECT `%s` $from %s %s %s";
         $logsFilterStr = "SELECT COUNT(`%s`) $from %s";
         $logsTotalStr = "SELECT COUNT(`%s`) $from";
 
         $columns = [
             ['db' => 'id', 'dt' => 'id'],
-            ['db' => 'logTime', 'dt' => 'logtime'],
+            // Shown, and searched by date, in the viewer's zone and format
+            // as the Recent list is. Sorting stays on the stored value.
+            [
+                'db' => 'logTime',
+                'dt' => 'logtime',
+                'typeFrom' => ['taskLog', 'createTime']
+            ],
             ['db' => 'logHostName', 'dt' => 'hostname'],
             ['db' => 'logHostID', 'dt' => 'hostid'],
             ['db' => 'logMAC', 'dt' => 'mac'],
             [
                 'db' => 'logMAC',
                 'dt' => 'hostLabel',
+                'nogroup' => true,
                 'formatter' => function ($d, $row) {
                     return self::_unregisteredLabel(
                         $row['logHostID'] ?? null,
@@ -2013,7 +2095,7 @@ class TaskManagement extends FOGPage
                 $pass_vars,
                 'taskLogView',
                 'id',
-                $columns,
+                array_merge($columns, $assets),
                 $logsSqlStr,
                 $logsFilterStr,
                 $logsTotalStr,
@@ -2049,7 +2131,7 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `hosts`
             ON `tasks`.`taskHostID` = `hosts`.`hostID`
             LEFT OUTER JOIN `images`
-            ON `tasks`.`taskImageID` = `images`.`imageID`
+            ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . "
             LEFT OUTER JOIN `nfsGroupMembers`
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
@@ -2066,7 +2148,7 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `hosts`
             ON `tasks`.`taskHostID` = `hosts`.`hostID`
             LEFT OUTER JOIN `images`
-            ON `tasks`.`taskImageID` = `images`.`imageID`
+            ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . "
             LEFT OUTER JOIN `nfsGroupMembers`
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
@@ -2081,25 +2163,95 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `hosts`
             ON `tasks`.`taskHostID` = `hosts`.`hostID`
             LEFT OUTER JOIN `images`
-            ON `tasks`.`taskImageID` = `images`.`imageID`
+            ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . "
             LEFT OUTER JOIN `nfsGroupMembers`
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
             ON `tasks`.`taskCreateBy` = `users`.`uName`
             WHERE $total";
         $columns = $this->_taskJoinColumns();
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            FOGManagerController::complex(
-                $pass_vars,
-                'tasks',
-                'taskID',
-                $columns,
-                $tasksSqlStr,
-                $tasksFilterStr,
-                $tasksTotalStr,
-                $where
-            )
-        ));
+        $assetColumns = Authorization::can('host.view') ? Host::assetGridColumns($pass_vars) : [];
+        if ($assetColumns !== []) {
+            [$tasksSqlStr, $tasksFilterStr] = Host::assetGridQueries($tasksSqlStr, $tasksFilterStr);
+            $columns = array_merge($columns, $assetColumns);
+        }
+        $output = FOGManagerController::complex(
+            $pass_vars,
+            'tasks',
+            'taskID',
+            $columns,
+            $tasksSqlStr,
+            $tasksFilterStr,
+            $tasksTotalStr,
+            $where
+        );
+        $hints = self::_noReportHints(array_column($output['data'], 'id'), time());
+        foreach ($output['data'] as &$row) {
+            $row['noReport'] = $hints[(int)$row['id']] ?? '';
+        }
+        unset($row);
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($output));
+    }
+    /**
+     * The hint for each task whose computer got its boot files and whose FOS
+     * did not report back within five minutes (#4487).
+     *
+     * FOS asks service/hostinfo.php when it starts, and that fills the report
+     * token hash. The hash is only in the WHERE here: as a column of the table,
+     * a request could sort or filter by it. A task with no host has no hint,
+     * because its FOS does not always ask. Memtest and WinPE run no FOS. The
+     * WinPE rule is the one in BootMenuBase: a restore of an archived
+     * generation, generation 0 included, boots FOS.
+     *
+     * Known limits:
+     * - FOS reported once, and the next boot of the same task goes black: no
+     *   hint, because the hash of the first boot stays.
+     * - The next boot comes from another address: the hint shows the time of
+     *   the first boot.
+     * - FOS is older and does not ask for the report token: the hint can show
+     *   while a task waits in the queue.
+     *
+     * @param array $taskIDs The tasks to look at.
+     * @param int   $now     The current Unix time.
+     *
+     * @return string[] task ID => the translated sentence
+     */
+    private static function _noReportHints(array $taskIDs, int $now): array
+    {
+        if (!$taskIDs) {
+            return [];
+        }
+        $winpeTypes = array_diff(TaskType::imagingIDs(), TaskType::multicastIDs());
+        // <=>, not =: a task with no image has no engine, and NULL would drop it.
+        $rows = self::$DB->query(
+            'SELECT `tasks`.`taskID`, `tasks`.`taskBootTime` FROM `tasks` '
+            . 'LEFT JOIN `images` ON `images`.`imageID` = `tasks`.`taskImageID` '
+            . 'WHERE `tasks`.`taskID` IN (' . implode(',', array_map('intval', $taskIDs)) . ') '
+            . 'AND `tasks`.`taskHostID` > 0 '
+            . 'AND `tasks`.`taskStateID` = :queued '
+            . 'AND `tasks`.`taskBootTime` > 0 '
+            . 'AND `tasks`.`taskBootTime` < :before '
+            . "AND `tasks`.`taskReportTokenHash` = '' "
+            . 'AND `tasks`.`taskTypeID` <> :memtest '
+            . 'AND NOT (`tasks`.`taskTypeID` IN (' . implode(',', array_map('intval', $winpeTypes)) . ') '
+            . 'AND `tasks`.`taskArchiveGeneration` IS NULL '
+            . 'AND `images`.`imageEngine` <=> :wim)',
+            [],
+            [
+                ':queued' => (int)self::getQueuedState(),
+                ':before' => $now - 300,
+                ':memtest' => TaskType::MEMTEST,
+                ':wim' => ImagingEngine::WIM
+            ]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $hints = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $hints[(int)$row['taskID']] = sprintf(
+                _('FOG sent the boot files at %s. FOS has not reported back.'),
+                self::formatTime('@' . $row['taskBootTime'], self::displayFormat('datetime'))
+            );
+        }
+        return $hints;
     }
     /**
      * Get recently completed/canceled tasks.
@@ -2176,7 +2328,7 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `hosts`
             ON `tasks`.`taskHostID` = `hosts`.`hostID`
             LEFT OUTER JOIN `images`
-            ON `tasks`.`taskImageID` = `images`.`imageID`
+            ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . "
             LEFT OUTER JOIN `nfsGroupMembers`
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
@@ -2193,7 +2345,7 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `hosts`
             ON `tasks`.`taskHostID` = `hosts`.`hostID`
             LEFT OUTER JOIN `images`
-            ON `tasks`.`taskImageID` = `images`.`imageID`
+            ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . "
             LEFT OUTER JOIN `nfsGroupMembers`
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
@@ -2208,16 +2360,22 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `hosts`
             ON `tasks`.`taskHostID` = `hosts`.`hostID`
             LEFT OUTER JOIN `images`
-            ON `tasks`.`taskImageID` = `images`.`imageID`
+            ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . "
             LEFT OUTER JOIN `nfsGroupMembers`
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
             ON `tasks`.`taskCreateBy` = `users`.`uName`
             WHERE $total";
         $columns = $this->_taskJoinColumns();
+        $noChange = self::noDateSql('`taskStateChangedTime`');
+        $noCheckIn = self::noDateSql('`taskCheckIn`');
+        $noCreate = self::noDateSql('`taskCreateTime`');
         $columns[] = [
             'db' => 'taskStateChangedTime',
             'dt' => 'statechanged',
+            // The time the formatter below shows.
+            'order' => "IF($noChange, GREATEST(IF($noCheckIn, '', `taskCheckIn`), "
+                . "IF($noCreate, '', `taskCreateTime`)), `taskStateChangedTime`)",
             'formatter' => function ($d, $row) {
                 // Rows created before taskStateChangedTime existed have
                 // NULL/zero dates; fall back to the newest of the task's
@@ -2238,6 +2396,11 @@ class TaskManagement extends FOGPage
                 return $best;
             }
         ];
+        $assetColumns = Authorization::can('host.view') ? Host::assetGridColumns($pass_vars) : [];
+        if ($assetColumns !== []) {
+            [$tasksSqlStr, $tasksFilterStr] = Host::assetGridQueries($tasksSqlStr, $tasksFilterStr);
+            $columns = array_merge($columns, $assetColumns);
+        }
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
             FOGManagerController::complex(
                 $pass_vars,
@@ -2268,19 +2431,24 @@ class TaskManagement extends FOGPage
                 || 'readTokenHash' === $common
                 || 'reportTokenHash' === $common
                 || 'uploadTokenHash' === $common
+                // The edition of a WIM file (#3571): no person reads them.
+                || array_key_exists($common, WimEdition::TASK_FIELDS)
             ) {
                 unset($real);
                 continue;
             }
             $columns[] = [
-                'db' => $real,
+                // The joined image, which is the edition of a task of one.
+                'db' => 'imageID' === $common ? 'imageID' : $real,
                 'dt' => $common
             ];
             unset($real);
         }
-        // The joined host and node columns skip every field the REST
-        // emitter strips, the rule FOGPage::_buildExportColumns() uses.
+        // The joined host, image and node columns skip every field the REST
+        // emitter strips, the rule FOGPage::_buildExportColumns() uses. For
+        // an image that is wimSourceID: the user may not see that image.
         $hostSecrets = Route::unfilterableFields('host');
+        $imageSecrets = Route::unfilterableFields('image');
         $nodeSecrets = Route::unfilterableFields('storagenode');
         foreach ((new HostManager())
             ->getColumns() as $common => &$real
@@ -2298,6 +2466,10 @@ class TaskManagement extends FOGPage
         foreach ((new ImageManager())
             ->getColumns() as $common => &$real
         ) {
+            if (in_array($common, $imageSecrets, true)) {
+                unset($real);
+                continue;
+            }
             $columns[] = [
                 'db' => $real,
                 'dt' => 'image' . $common
@@ -2353,6 +2525,7 @@ class TaskManagement extends FOGPage
         $columns[] = [
             'db' => 'taskMAC',
             'dt' => 'hostLabel',
+            'nogroup' => true,
             'formatter' => function ($d, $row) {
                 return self::_unregisteredLabel($row['hostID'] ?? null, $d);
             }
@@ -2446,12 +2619,24 @@ class TaskManagement extends FOGPage
             . Route::visibleSql('multicastsession');
         // The total is a sprintf() template.
         $total = str_replace('%', '%%', $where);
+        // The image's name, left empty for an image the user cannot see. In
+        // the join, so no session row drops. The statements below are
+        // sprintf() templates.
+        $imageScope = Authorization::scopedObjectWhere('image', '`images`.`imageID`');
+        $imageJoin = str_replace(
+            '%',
+            '%%',
+            'LEFT OUTER JOIN `images`'
+            . ' ON `multicastSessions`.`msImage` = `images`.`imageID`'
+            . ($imageScope ? " AND ($imageScope)" : '')
+        );
 
         $tasksSqlStr = "SELECT `%s`
             FROM `%s`
             CROSS JOIN `taskTypes`
             LEFT OUTER JOIN `taskStates`
             ON `multicastSessions`.`msState` = `taskStates`.`tsID`
+            $imageJoin
             %s
             %s
             %s";
@@ -2460,6 +2645,7 @@ class TaskManagement extends FOGPage
             CROSS JOIN `taskTypes`
             LEFT OUTER JOIN `taskStates`
             ON `multicastSessions`.`msState` = `taskStates`.`tsID`
+            $imageJoin
             %s";
         $tasksTotalStr = "SELECT COUNT(`%s`)
             FROM `%s`
@@ -2467,6 +2653,13 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `taskStates`
             ON `multicastSessions`.`msState` = `taskStates`.`tsID`
             WHERE $total";
+        $columns = [
+            ['db' => 'imageID', 'dt' => 'imageid'],
+            ['db' => 'imageName', 'dt' => 'imagename']
+        ];
+        if (SiteScope::sitesInUse()) {
+            $columns[] = ImageManagement::sessionSiteColumn();
+        }
         foreach ((new MulticastSessionManager())
             ->getColumns() as $common => &$real
         ) {
@@ -2511,7 +2704,10 @@ class TaskManagement extends FOGPage
             $tasksTotalStr,
             $where
         );
-        unset($result['_searchtypes']['_storedStarttime']);
+        unset(
+            $result['_searchtypes']['_storedStarttime'],
+            $result['_groupable']['_storedStarttime']
+        );
         // The grid's "Hosts in tasking" column showed 0 / dash for a session
         // with no preset client count (sessclients 0), although its hosts are
         // tasked. Give the grid the preset count when there is one, else the
@@ -2731,7 +2927,7 @@ class TaskManagement extends FOGPage
         $taskIDs = array_values(
             array_unique(array_merge($assocTaskIDs, $linkedTaskIDs))
         );
-        // An empty id list must never reach a filter: it could match all rows.
+        // With no task id the query is not needed.
         $tasks = count($taskIDs) > 0
             ? (array)Route::getList('task', ['id' => $taskIDs])
             : [];
@@ -2801,11 +2997,17 @@ class TaskManagement extends FOGPage
             }
         }
         $failReports = self::_failureReports($failedTaskIDs);
+        // A host that updates its firmware first is in progress, but the
+        // session still waits for it (#3147). Count and show it that way.
+        $updating = array_flip(MulticastSession::updatingTaskIDs($taskIDs));
         $clients = [];
         $taskStateIDs = [];
         $progressRows = [];
         foreach ($tasks as $task) {
-            $stateID = (int)$task->stateID;
+            $isUpdating = isset($updating[(int)$task->id]);
+            $stateID = $isUpdating
+                ? (int)TaskState::getCheckedInState()
+                : (int)$task->stateID;
             $taskStateIDs[] = $stateID;
             $progressRows[] = [
                 'stateID' => $stateID,
@@ -2818,8 +3020,12 @@ class TaskManagement extends FOGPage
                 'hostid' => $hostID,
                 // A task with no host row shows the MAC it booted with.
                 'hostname' => $hostNames[$hostID] ?? (string)($task->mac ?? ''),
-                'state' => (string)($states[$stateID]->name ?? ''),
-                'stateicon' => (string)($states[$stateID]->icon ?? ''),
+                'state' => $isUpdating
+                    ? _('Updating firmware')
+                    : (string)($states[$stateID]->name ?? ''),
+                'stateicon' => $isUpdating
+                    ? 'microchip'
+                    : (string)($states[$stateID]->icon ?? ''),
                 // The state cell links to the failure report when true.
                 'failed' => $stateID === $failedState,
                 'failTime' => $failReports[(int)$task->id]['failTime'] ?? '',
@@ -3171,12 +3377,7 @@ class TaskManagement extends FOGPage
     public function getScheduledTasks()
     {
         header('Content-type: application/json');
-        parse_str(
-            file_get_contents('php://input'),
-            $pass_vars
-        );
-
-        Route::active('scheduledtask');
+        Route::listemGrid('scheduledtask', ['isActive' => 1]);
         echo Route::getData();
     }
     /**

@@ -85,6 +85,16 @@ class StubHost
         return true;
     }
     /**
+     * A registered host. tests/maintenance-boot-db.test.php runs the script
+     * for a temporary one.
+     *
+     * @return bool
+     */
+    public function isMaintenanceOnly()
+    {
+        return false;
+    }
+    /**
      * Records a save: a save of the loaded host would write its old token
      * fields back over the claim.
      *

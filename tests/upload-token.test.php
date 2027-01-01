@@ -142,8 +142,14 @@ $run = function (array $o = []) use ($pin, $livePin) {
         'livePin' => function ($url) use ($o, $livePin) {
             return $o['live'] ?? $livePin;
         },
-        'prepare' => function ($n, $mac) use (&$prepared, $o) {
-            $prepared[] = [$n->get('id'), $mac];
+        'capturePool' => static function (int $node, int $pool) use ($o): array {
+            if (7 !== $node || 23 !== $pool) {
+                throw new \RuntimeException('unexpected capture pool');
+            }
+            return $o['pool'];
+        },
+        'prepare' => function ($n, $mac, $pool) use (&$prepared, $o) {
+            $prepared[] = null === $pool ? [$n->get('id'), $mac] : [$n->get('id'), $mac, $pool];
             return $o['prepare'] ?? true;
         },
     ];
@@ -181,6 +187,18 @@ $t->check(
     'the SFTP step gets the node and the lowercase MAC without colons',
     [[7, '001122334455']] === $prep
 );
+
+$pinnedPool = ['path' => '/pool', 'ftppath' => '/pool-alias', 'uuid' => 'pool-id'];
+$pinnedTask = ['capturePathID' => 23];
+list($v, , , $prep) = $run([
+    'node' => ['path' => '/pool', 'ftppath' => '/pool-alias'],
+    'task' => $pinnedTask,
+    'pool' => $pinnedPool,
+]);
+$t->check('HTTPS preparation uses the admitted store and its expected UUID',
+    '' !== $v['fogcontentuptoken'] && [[7, '001122334455', $pinnedPool]] === $prep);
+list($v, , , $prep) = $run(['task' => $pinnedTask, 'pool' => $pinnedPool]);
+$t->check('a pinned task cannot prepare the legacy store', $empty === $v && [] === $prep);
 
 // A second mint replaces the hash.
 $task2 = new UploadTokenFakeModel(['id' => 99, 'hostID' => 4, 'storagenodeID' => 7, 'uploadTokenHash' => '']);
@@ -295,7 +313,7 @@ $t->check('primaryMac() answers "" when the host has none', '' === UploadToken::
     return [];
 }));
 
-// prepareFolder(): the staging folder is empty after it.
+// prepareFolder(): the staging folder has no committed file after it.
 /**
  * An SFTP stand-in over an array of path => mode.
  */
@@ -316,6 +334,16 @@ class UploadTokenFakeSsh
 
     public function disconnect()
     {
+    }
+
+    public function lastFailure()
+    {
+        return '';
+    }
+
+    public function failureText(string $text): string
+    {
+        return $text;
     }
 
     public function exists($p)
@@ -400,8 +428,8 @@ list($ok, $ssh) = $runPrep([
     $dir . '/old.part' => 0100664,
 ]);
 $t->check(
-    'a stale committed file and a stale .part file at mint are gone after it',
-    $ok && [] === $ssh->listDir($dir) && 2 === count($ssh->unlinked)
+    'a stale committed file is gone after the mint, and a .part file waits for the reset of the node (#4172)',
+    $ok && ['old.part'] === $ssh->listDir($dir) && [$dir . '/d1p2.img.000'] === $ssh->unlinked
 );
 list($ok, $ssh) = $runPrep([
     '/images/dev-https' => 040755,
@@ -416,6 +444,70 @@ list($ok, $ssh) = $runPrep(['/images/dev-https' => 040755, $dir => 040777, $dir 
 $t->check('a symlink in the folder gives no token, and is not followed', !$ok && [] === $ssh->unlinked);
 list($ok, $ssh) = $runPrep(['/images/dev-https' => 040755, $dir => 040777, $dir . '/sub' => 040755]);
 $t->check('a directory in the folder gives no token', !$ok && [] === $ssh->unlinked);
+
+// #4504: FOS then captures over NFS and says nothing, so the log says why.
+$whole = ['/images/dev-https' => 040755, $dir => 040777];
+foreach ([
+    'the folder could not be listed' => [$whole, ['listFails' => true]],
+    'the folder holds something that is not a file' => [$whole + [$dir . '/link' => 0120777], []],
+    'an old file could not be deleted' => [$whole + [$dir . '/b.img' => 0100664], ['failUnlink' => 'b.img']],
+] as $why => $run) {
+    $log = FogTestHarness::errorLogOf(static function () use ($runPrep, $run) {
+        $runPrep($run[0], $run[1]);
+    });
+    $t->check(
+        "a folder that is not ready is logged once, with the node and the reason ($why): " . json_encode($log),
+        ["Capture over HTTPS is off for this task: the staging folder on storage node 7 is not ready: $why"] === $log
+    );
+}
+foreach ([
+    'login' => 'the node refused the SSH login',
+    'connect' => 'no SSH connection (the node did not answer, or PHP has no ssh2 extension)',
+    'hostkey' => 'the host key is not the approved one',
+    'throws' => 'no route to the node'
+] as $how => $why) {
+    UploadTokenProbe::useSsh(new class($how) extends UploadTokenFakeSsh {
+        /** @var string */
+        private $_how;
+
+        public function __construct($how)
+        {
+            $this->_how = $how;
+        }
+
+        public function connect($a, $port)
+        {
+            if ('throws' === $this->_how) {
+                throw new \RuntimeException('no route to the node');
+            }
+            return false;
+        }
+
+        public function lastFailure()
+        {
+            return $this->_how;
+        }
+
+        // As FOGSSH: its own text for a host key only.
+        public function failureText(string $text): string
+        {
+            return 'hostkey' === $this->_how ? 'the host key is not the approved one' : $text;
+        }
+    });
+    $log = FogTestHarness::errorLogOf(static function () use ($prepNode) {
+        UploadToken::prepareFolder($prepNode, '001122334455');
+    });
+    $t->check(
+        "a connection that fails ($how) is logged with its own cause: " . json_encode($log),
+        1 === count($log) && $why === substr($log[0], -strlen($why)) && false !== strpos($log[0], 'storage node 7 is not ready: ')
+    );
+}
+$real = new \ReflectionClass(\FOG\Net\FOGSSH::class);
+$t->check('FOGSSH has the methods that this fake has', $real->hasMethod('lastFailure') && $real->hasMethod('failureText'));
+$log = FogTestHarness::errorLogOf(static function () use ($runPrep, $whole) {
+    $runPrep($whole);
+});
+$t->check('a folder that is ready writes no line', [] === $log);
 
 // hostinfo.php: the order and the ask.
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/hostinfo.php');
