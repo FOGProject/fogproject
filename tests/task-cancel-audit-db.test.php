@@ -13,6 +13,9 @@
  *   - one INSERT for many tasks, and the header row of the request stays;
  *   - an audit write that fails does not stop the cancel.
  *
+ * It also holds the REST check that the cancel of one task or one host resets
+ * the host token and lock (#4701).
+ *
  * Needs FOG_TEST_DSN. Skips without it. The database name carries the pid.
  *
  * Usage: FOG_TEST_DSN=... php tests/task-cancel-audit-db.test.php
@@ -249,6 +252,40 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
     $id = $task(3);
     $r = wsafeRequest(__FILE__, $db, 'PUT', "$base/task/$id", '{"stateID": 4}');
     $t->check('and an edit to Complete writes none', 200 === $r['status'] && $has([$id], []));
+}
+
+// ------------------------------------------- the host token (#4701)
+
+$token = str_repeat('c', 32);
+$lock = static function ($id) use ($pdo, $token) {
+    $pdo->exec("UPDATE hosts SET hostInfoKey = '$token', hostInfoLock = 1, hostInfoLockTime = 99 WHERE hostID = $id");
+};
+// [still the old token, lock, lock time].
+$held = static function ($id) use ($pdo, $token) {
+    $row = $pdo->query(
+        "SELECT hostInfoKey, hostInfoLock, hostInfoLockTime FROM hosts WHERE hostID = $id"
+    )->fetch(\PDO::FETCH_NUM);
+    return [$token === (string)$row[0], (int)$row[1], (int)$row[2]];
+};
+foreach (['/fog', '/fog/api/v1'] as $base) {
+    foreach (['task', 'host'] as $class) {
+        // The task and its host share the number.
+        $id = $task(3);
+        $lock($id);
+        $r = wsafeRequest(__FILE__, $db, 'DELETE', "$base/$class/$id/cancel");
+        $t->check(
+            "DELETE $base/$class/{id}/cancel resets the host token and lock (" . $r['status'] . ' '
+                . json_encode($held($id)) . ')',
+            $r['status'] < 300 && 5 === $state($id) && [false, 0, 0] === $held($id)
+        );
+    }
+    $id = $task(4);
+    $lock($id);
+    wsafeRequest(__FILE__, $db, 'DELETE', "$base/task/$id/cancel");
+    $t->check(
+        "DELETE $base/task/{id}/cancel of a Complete task keeps the token and lock",
+        4 === $state($id) && [true, 1, 99] === $held($id)
+    );
 }
 
 // ------------------------------------------------------- a refused audit row

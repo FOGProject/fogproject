@@ -15,7 +15,9 @@
  *   - a late check-in does not bring the task back, and FOS does not get '##@GO';
  *   - a deadlock (1213) or a changed row (1020) runs the transaction again,
  *     and what comes after the commit still runs once;
- *   - a request that failed leaves the task active, and the next one ends it.
+ *   - a request that failed leaves the task active, and the next one ends it;
+ *   - a cancel that ends the task, of one or of many, resets the host token and
+ *     lock, and a refused reset is logged (#4701).
  *
  * A trigger raises the database errors, as in api-transaction-retry-db.test.php.
  * The lock itself is in task-end-race-db.test.php.
@@ -503,34 +505,96 @@ $t->check(
     1 === count($lines) && false !== strpos($lines[0], 'was not saved for')
 );
 
-// The token reset comes after a bulk cancel: refused, it is logged, and the
-// cancel is still a success. Alone, and inside a caller's transaction.
-foreach (['', " in a caller's transaction"] as $where) {
-    $id = $seed();
-    $done = null;
+// The cancel of one task and the bulk cancel reset the host token and lock
+// (#4701).
+$cancelOne = [
+    'a cancel' => static function ($id) {
+        return is_object((new Task($id))->cancel());
+    },
+    'a bulk cancel' => static function ($id) {
+        return (new TaskManager())->cancel([$id]);
+    }
+];
+$lock = static function ($id) use ($other) {
     $token = md5("token$id");
-    $other->exec("UPDATE hosts SET hostInfoKey = '$token' WHERE hostID = $id");
-    $lose('UPDATE', 'hosts', 1644, 99);
-    $lines = $logged(static function () use ($id, $where, &$done) {
-        $cancel = static function () use ($id) {
-            return (new TaskManager())->cancel([$id]);
-        };
-        $done = '' === $where
-            ? $cancel()
-            : FogTestHarness::getStatic('FOGBase', 'DB')->transaction($cancel);
-    });
-    $lose('UPDATE', 'hosts', 1644, 0);
-    $named = array_values(preg_grep("/token was not reset after a cancel, host $id\\b/", $lines));
-    $t->check("a refused token reset$where is one line with the host" . $say($named), 1 === count($named));
-    $t->check(
-        'with no token in the log',
-        !preg_match('/[0-9a-f]{32}/i', implode('', $lines))
+    $other->exec(
+        "UPDATE hosts SET hostInfoKey = '$token', hostInfoLock = 1, hostInfoLockTime = 99 WHERE hostID = $id"
     );
-    $left = $other->query("SELECT hostInfoKey FROM hosts WHERE hostID = $id")->fetchColumn();
+    return $token;
+};
+// [token, lock, lock time].
+$tokenOf = static function ($id) use ($other) {
+    $row = $other->query(
+        "SELECT hostInfoKey, hostInfoLock, hostInfoLockTime FROM hosts WHERE hostID = $id"
+    )->fetch(\PDO::FETCH_NUM);
+    return [(string)$row[0], (int)$row[1], (int)$row[2]];
+};
+foreach ($cancelOne as $name => $cancel) {
+    $id = $seed();
+    $token = $lock($id);
+    $done = $cancel($id);
+    $got = $tokenOf($id);
     $t->check(
-        "and the cancel$where is a success" . $say([$done, $ended($id)]),
-        true === $done && $token === $left && [5, ['task.canceled'], [5]] === $ended($id)
+        "$name gives the host a new token and frees its lock" . $say(array_slice($got, 1)),
+        $done && '' !== $got[0] && $token !== $got[0] && [0, 0] === [$got[1], $got[2]]
     );
+    foreach ([4, 5, 6] as $state) {
+        $id = $seed();
+        $other->exec("UPDATE tasks SET taskStateID = $state WHERE taskID = $id");
+        $token = $lock($id);
+        $done = $cancel($id);
+        $t->check(
+            "$name of a task that ended first ($state) keeps the token and lock" . $say($tokenOf($id)),
+            $done && [$token, 1, 99] === $tokenOf($id)
+        );
+    }
+}
+
+// A task with no host has none to reset.
+$id = $seed();
+$token = $lock($id);
+$other->exec("UPDATE tasks SET taskHostID = NULL, taskTokenHash = '" . str_repeat('b', 64) . "' WHERE taskID = $id");
+$lose('UPDATE', 'hosts', 1644, 99);
+$done = null;
+$lines = $logged(static function () use ($id, &$done) {
+    $done = (new Task($id))->cancel();
+});
+$tries = $runs();
+$lose('UPDATE', 'hosts', 1644, 0);
+$lines = array_values(preg_grep('/token was not reset/', $lines));
+$t->check(
+    'a cancel of a hostless task updates no host' . $say([$tries, $lines]),
+    is_object($done) && 0 === $tries && [] === $lines && [$token, 1, 99] === $tokenOf($id)
+);
+
+// The token reset comes after the task ended: refused, it is logged, and the
+// cancel is still a success. Alone, and inside a caller's transaction.
+foreach ($cancelOne as $name => $cancel) {
+    foreach (['', " in a caller's transaction"] as $where) {
+        $id = $seed();
+        $done = null;
+        $token = $lock($id);
+        $lose('UPDATE', 'hosts', 1644, 99);
+        $lines = $logged(static function () use ($id, $where, $cancel, &$done) {
+            $run = static function () use ($id, $cancel) {
+                return $cancel($id);
+            };
+            $done = '' === $where
+                ? $run()
+                : FogTestHarness::getStatic('FOGBase', 'DB')->transaction($run);
+        });
+        $lose('UPDATE', 'hosts', 1644, 0);
+        $named = array_values(preg_grep("/token was not reset after a cancel, host $id\\b/", $lines));
+        $t->check("$name: a refused token reset$where is one line with the host" . $say($named), 1 === count($named));
+        $t->check(
+            "$name: with no token in the log",
+            !preg_match('/[0-9a-f]{32}/i', implode('', $lines))
+        );
+        $t->check(
+            "and $name$where is a success" . $say([$done, $ended($id)]),
+            true === $done && [$token, 1, 99] === $tokenOf($id) && [5, ['task.canceled'], [5]] === $ended($id)
+        );
+    }
 }
 
 // ------------------------------------------ a bulk cancel and a second process

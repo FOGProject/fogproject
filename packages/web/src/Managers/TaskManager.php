@@ -131,37 +131,7 @@ class TaskManager extends FOGManagerController
         if (count($taskids) < 1) {
             return true;
         }
-        $updateFields = [];
-        foreach ($hostIDs as $hostID) {
-            $updateFields[] = [
-                'token' => self::createSecToken(),
-                'tokenlock' => false,
-                'tokenlocktime' => 0
-            ];
-        }
-        // Reset token and lock on hosts from task cancel. Only when there is
-        // a host: with none (every canceled task hostless) the update would
-        // be `UPDATE hosts SET  WHERE hostID=''`, a statement with no SET.
-        if (count($hostIDs) > 0) {
-            // The tasks are canceled by now, so a refused reset does not fail
-            // the cancel. The log names the hosts (#3436).
-            $fault = sprintf(
-                'The host token was not reset after a cancel, host %s',
-                implode(', ', $hostIDs)
-            );
-            try {
-                if (!(new HostManager())->update(
-                    ['id' => $hostIDs],
-                    '',
-                    $updateFields
-                )) {
-                    self::logFault($fault);
-                }
-            } catch (\PDOException $e) {
-                // update() throws only inside a caller's transaction.
-                Outbox::notSaved($e, $fault);
-            }
-        }
+        $this->resetHostTokens($hostIDs);
         $allJobHosts = array_values(array_intersect($hostIDs, $allJobHosts));
         // The jobs at the places of the snapin-only tasks.
         $pairedJobs = [];
@@ -259,6 +229,50 @@ class TaskManager extends FOGManagerController
         }
         UbootTftpSync::removeMany($hostIDs);
         return $done;
+    }
+    /**
+     * Gives the hosts of canceled tasks a new token and frees their lock.
+     *
+     * cancel() and Task::cancel() call it, each only for the tasks that the
+     * call itself ended (#4701).
+     *
+     * @param int[] $hostIDs The hosts. A hostless task has none.
+     *
+     * @return void
+     */
+    public function resetHostTokens(array $hostIDs): void
+    {
+        $updateFields = [];
+        foreach ($hostIDs as $hostID) {
+            $updateFields[] = [
+                'token' => self::createSecToken(),
+                'tokenlock' => false,
+                'tokenlocktime' => 0
+            ];
+        }
+        // Reset token and lock on hosts from task cancel. Only when there is
+        // a host: with none (every canceled task hostless) the update would
+        // be `UPDATE hosts SET  WHERE hostID=''`, a statement with no SET.
+        if (count($hostIDs) > 0) {
+            // The tasks are canceled by now, so a refused reset does not fail
+            // the cancel. The log names the hosts (#3436).
+            $fault = sprintf(
+                'The host token was not reset after a cancel, host %s',
+                implode(', ', $hostIDs)
+            );
+            try {
+                if (!(new HostManager())->update(
+                    ['id' => $hostIDs],
+                    '',
+                    $updateFields
+                )) {
+                    self::logFault($fault);
+                }
+            } catch (\PDOException $e) {
+                // update() throws only inside a caller's transaction.
+                Outbox::notSaved($e, $fault);
+            }
+        }
     }
     /**
      * Cancels the task rows themselves, with what a canceled task owes.
