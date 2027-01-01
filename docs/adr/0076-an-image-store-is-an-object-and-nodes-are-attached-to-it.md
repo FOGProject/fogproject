@@ -2,7 +2,7 @@
 
 ## Status
 
-proposed, 2027-01-01 (#4248), for 1.10. It builds on ADR 0071 (the ID of a store), ADR 0060
+accepted, 2027-01-01 (#4248), for 1.10. Steps 1, 2, 3, 5 and 6 are built, step 4 is not. It builds on ADR 0071 (the ID of a store), ADR 0060
 (the newest copy is the source) and the storage pools of #3128. Images between independent
 FOG servers are #4485, not this record.
 
