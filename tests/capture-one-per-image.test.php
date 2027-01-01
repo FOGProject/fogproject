@@ -275,7 +275,7 @@ function taskHost($tasktype, ?int $captureImageID = null, bool $pending = false)
             false,
             'tester',
             '', false, false, false, false, 0, 0, false, 0, 0, 0, false, false,
-            null, $captureImageID
+            null, null, $captureImageID
         );
     } catch (\Exception $e) {
         $caught = $e;
