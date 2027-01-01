@@ -16447,7 +16447,6 @@ class Route extends FOGBase
 
                     self::_assertCreateName($classname, $vars);
                     self::_assertUserPassword($classname, $vars);
-                    self::_assertStorageNodeAddress($class, $classname, $vars);
                     // Before any key compare (#2708).
                     self::_assertGrantIdsWhole($classname, $vars);
                     $problems = self::_applyCreateFields($class, $classname, $classVars, $vars);
@@ -16473,6 +16472,9 @@ class Route extends FOGBase
                     self::_assertGroupBundleGrantInScope($class, $classname);
                     self::_applyCreateAssociations($class, $classname, $vars);
                     self::_assertCreateRequired($class, $classname, $classVars);
+                    // After the missing fields, which every caller may read. The
+                    // address is for full access only (#4688).
+                    self::_assertStorageNodeAddress($class, $classname, $vars);
                     self::_assertSessionVerified($class, $classname, []);
                     if ('filedeletequeue' === $classname) {
                         $class->assertObjectDeletable();
