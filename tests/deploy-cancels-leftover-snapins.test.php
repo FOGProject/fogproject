@@ -729,7 +729,8 @@ foreach ([
         check("$label: the outcome (got: $error)", $fails14 === ('' !== $error), $fails, $checks);
         check(
             "$label: the TFTP work follows the unlock (got: $order)",
-            1 === preg_match('/^lock unlock tftp( tftp)*$/', $order),
+            1 === preg_match('/^lock(?: lock)* unlock(?: unlock)* tftp(?: tftp)*$/', $order)
+                && substr_count($order, 'lock') === 2 * substr_count($order, 'unlock'),
             $fails,
             $checks
         );

@@ -143,6 +143,10 @@ $db->pdo = new class($fixtureFor) extends FogFakePdo {
     }
     public function prepare($sql)
     {
+        if (preg_match('/^\s*SELECT\s+(GET_LOCK|RELEASE_LOCK)\(/i', $sql)) {
+            $this->log[] = $sql;
+            return new FogFakeStatement([[1]]);
+        }
         $placement = $this->legacyPlacementStatement($sql);
         if (null !== $placement) {
             return $placement;
