@@ -1482,7 +1482,8 @@ class HostManagement extends FOGPage
         if (false === self::$showhtml) {
             return;
         }
-        $this->title = _('All Pending Agents');
+        $denied = 'denied' === ($_GET['state'] ?? '');
+        $this->title = $denied ? _('Denied Agents') : _('All Pending Agents');
 
         $this->headerData = [
             _('Host'),
@@ -1504,7 +1505,9 @@ class HostManagement extends FOGPage
         ];
 
         $buttons = '';
-        if (self::mayPost('host', 'pendingAgents')) {
+        if ($denied && self::mayPost('host', 'pendingAgents')) {
+            $buttons .= self::makeButton('allowAgain', _('Allow Again'), 'btn btn-secondary float-start', 'type="button" disabled="disabled"');
+        } elseif (self::mayPost('host', 'pendingAgents')) {
             $buttons .= self::makeButton(
                 'deny',
                 _('Deny selected'),
@@ -1583,10 +1586,20 @@ class HostManagement extends FOGPage
         $denyModal = self::makeModal(
             'denyModal',
             _('Deny Pending Agents'),
-            _('A denied agent keeps asking and keeps being refused until it is enrolled with a new key.'),
+            _('A denied agent keeps asking and is refused until an administrator returns its request to Pending.'),
             $modalDenyBtns,
             '',
             'danger'
+        );
+        $allowModal = self::makeModal(
+            'allowAgainModal',
+            '<h4 class="modal-title">' . _('Allow Again') . '</h4>',
+            '<p>' . _('Return these enrollments to Pending? Each agent will need approval before FOG issues a certificate.')
+                . '</p><ul id="allowAgainRequests"></ul>',
+            self::makeButton('confirmAllowAgain', _('Allow Again'), 'btn btn-primary float-end', 'type="button"')
+                . self::makeButton('cancelAllowAgain', _('Cancel'), 'btn btn-outline-secondary float-start', 'type="button" data-bs-dismiss="modal"'),
+            '',
+            'default'
         );
 
         echo self::makeFormTag(
@@ -1597,6 +1610,9 @@ class HostManagement extends FOGPage
             'application/x-www-form-urlencoded',
             true,
             self::dataAttributes([
+                'state' => $denied ? 'denied' : 'pending',
+                'pending-status' => _('Pending'),
+                'denied-status' => _('Denied'),
                 'host-in-fog' => _('Host in FOG:'),
                 'no-host' => _('No host is chosen yet'),
                 'mac-also-on' => _('MAC also on:'),
@@ -1621,13 +1637,23 @@ class HostManagement extends FOGPage
         echo '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
+        echo '<nav class="nav nav-tabs mb-3" aria-label="' . \Initiator::e(_('Enrollment status')) . '">';
+        foreach (['pending' => _('Pending'), 'denied' => _('Denied')] as $value => $label) {
+            $active = $denied === ('denied' === $value);
+            echo '<a class="nav-link' . ($active ? ' active' : '')
+                . '" href="?node=host&amp;sub=pendingAgents&amp;state=' . $value . '"'
+                . ($active ? ' aria-current="page"' : '') . '>' . \Initiator::e($label) . '</a>';
+        }
+        echo '</nav>';
         // The list stops at MAX_ROWS (#4534). The count follows the site rule
         // of the list, so it says nothing about the requests of other sites.
-        if (Route::getVisibleCount('agentenrollment', ['state' => 'pending']) > FOGManagerController::MAX_ROWS) {
+        if (Route::getVisibleCount('agentenrollment', ['state' => $denied ? 'denied' : 'pending']) > FOGManagerController::MAX_ROWS) {
             echo '<div class="alert alert-warning">';
             echo \Initiator::e(
                 sprintf(
-                    _('Only the oldest %s requests are shown. Deny the ones that you do not know to see the rest.'),
+                    $denied
+                        ? _('Only the oldest %s requests in this view are shown.')
+                        : _('Only the oldest %s requests are shown. Deny the ones that you do not know to see the rest.'),
                     number_format(FOGManagerController::MAX_ROWS)
                 )
             );
@@ -1639,6 +1665,9 @@ class HostManagement extends FOGPage
         echo $approvalModal;
         echo $denyModal;
         echo $selectModal;
+        if ($denied && $buttons !== '') {
+            echo $allowModal;
+        }
         echo '</div>';
         echo '</div>';
         echo '</form>';
@@ -1835,6 +1864,9 @@ class HostManagement extends FOGPage
             'enrollment_key_bound_elsewhere' => _('The key of this agent belongs to another host. Remove the agent from that host first.'),
             'host no longer exists' => _('The host of this request no longer exists. Load the page again.'),
             'enrollment is not pending' => _('This request no longer waits. Load the page again.'),
+            'enrollment is not denied' => _('This request is no longer denied. Load the page again.'),
+            'enrollment decision has changed' => _('This request changed. Load the page again.'),
+            'the agent must check in before approval' => _('The agent must check in before approval.'),
             'no such enrollment' => _('This request no longer waits. Load the page again.')
         ];
         return $texts[$e->getMessage()] ?? self::_agentFailText($e, $faults);
@@ -1857,9 +1889,11 @@ class HostManagement extends FOGPage
         $flags = ['flags' => FILTER_REQUIRE_ARRAY];
         $items = filter_input_array(
             INPUT_POST,
-            ['pending' => $flags, 'hosts' => $flags, 'select' => $flags, 'compared' => $flags]
+            ['pending' => $flags, 'hosts' => $flags, 'select' => $flags, 'compared' => $flags, 'versions' => $flags]
         );
-        $pending = array_map('intval', (array)($items['pending'] ?? []));
+        $ids = (array)($items['pending'] ?? []);
+        $pending = array_unique(array_map('intval', $ids));
+        $versions = (array)($items['versions'] ?? []);
         // The host each row showed, by enrollment id. One that is missing
         // counts as "no host", so its approval is refused, not guessed.
         $shown = (array)($items['hosts'] ?? []);
@@ -1874,22 +1908,39 @@ class HostManagement extends FOGPage
         Route::assertRowsVisible('agentenrollment', $pending);
         $by = (string)self::$FOGUser->get('name');
         $approve = isset($_POST['approvepending']);
-        $errt = $approve ? _('Approve Agent Fail') : _('Deny Agent Fail');
+        $reopen = isset($_POST['allowagain']);
+        $errt = $reopen ? _('Allow Again Failed') : ($approve ? _('Approve Agent Fail') : _('Deny Agent Fail'));
+        if ($reopen && (!$pending || count($ids) > FOGManagerController::MAX_ROWS
+            || count(array_filter($ids, [\FOG\Router\RouteJoining::class, '_isWholeId'])) !== count($ids)
+            || count(array_filter($pending, static function ($id) use ($versions) {
+                return $id > 0 && Enrollment::validDecisionVersion($versions[$id] ?? null);
+            })) !== count($pending)
+        )) {
+            $this->jsonSend(400, json_encode(['error' => _('Select denied enrollments and load their current decisions.'), 'title' => $errt]));
+        }
         $failed = [];
         $faults = 0;
         $done = 0;
         foreach ($pending as $id) {
             try {
-                if ($approve && isset($selected[$id])) {
-                    \FOG\Agent\Enrollment::approve($id, $by, null, (int)$selected[$id], (array)($compared[$id] ?? []));
+                $version = $versions[$id] ?? null;
+                if (null !== $version && !Enrollment::validDecisionVersion($version)) {
+                    throw new \RuntimeException(_('Invalid enrollment decision version.'), 400);
+                }
+                if ($reopen) {
+                    Enrollment::allowAgain($id, $by, (string)$version);
+                } elseif ($approve && isset($selected[$id])) {
+                    Enrollment::approve($id, $by, null, (int)$selected[$id], (array)($compared[$id] ?? []), $version);
                 } elseif ($approve) {
-                    \FOG\Agent\Enrollment::approve($id, $by, (int)($shown[$id] ?? 0));
+                    Enrollment::approve($id, $by, (int)($shown[$id] ?? 0), null, null, $version);
                 } else {
-                    \FOG\Agent\Enrollment::deny($id, $by);
+                    Enrollment::deny($id, $by, $version);
                 }
                 $done++;
             } catch (\RuntimeException $e) {
-                $failed[] = sprintf('%s: %s', self::_agentName($id), self::_agentRefusal($id, $e, $faults));
+                $failed[] = $reopen && 404 === $e->getCode()
+                    ? _('An enrollment was not found.')
+                    : sprintf('%s: %s', self::_agentName($id), self::_agentRefusal($id, $e, $faults));
             }
         }
         if (count($failed)) {
@@ -1915,12 +1966,12 @@ class HostManagement extends FOGPage
         } else {
             $msg = json_encode(
                 [
-                    'msg' => $approve
+                    'msg' => $reopen ? _('Selected enrollments returned to Pending.') : ($approve
                         ? _('Approved selected agents!')
-                        : _('Denied selected agents!'),
-                    'title' => $approve
+                        : _('Denied selected agents!')),
+                    'title' => $reopen ? _('Allow Again') : ($approve
                         ? _('Agent Approval Success')
-                        : _('Agent Denial Success')
+                        : _('Agent Denial Success'))
                 ]
             );
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
@@ -10880,9 +10931,13 @@ class HostManagement extends FOGPage
     {
         header('Content-type: application/json');
 
-        $namedBlocks = static function () {
+        $state = $_GET['state'] ?? AgentEnrollment::STATE_PENDING;
+        if (!in_array($state, [AgentEnrollment::STATE_PENDING, AgentEnrollment::STATE_DENIED], true)) {
+            $this->jsonSend(400, json_encode(['error' => _('Invalid enrollment state.')]));
+        }
+        $namedBlocks = static function () use ($state) {
             $names = [];
-            foreach (RouteAgent::pendingEnrollments() as $rows) {
+            foreach (RouteAgent::pendingEnrollments($state, true) as $rows) {
                 $ids = array_diff(array_unique(array_filter(array_column($rows, 'hostID'))), array_keys($names));
                 if ($ids) {
                     // '' for an ID with no name, so it is not asked for again.

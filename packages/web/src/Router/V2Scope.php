@@ -49,10 +49,11 @@ class V2Scope extends FOGBase
      * The rows of a class the caller may see, as SQL.
      *
      * @param string $class The lowercased class.
+     * @param string $enrollmentState The enrollment view selected by the caller.
      *
      * @return string|null The WHERE fragment, or null for no boundary.
      */
-    public static function where($class)
+    public static function where($class, string $enrollmentState = AgentEnrollment::STATE_PENDING)
     {
         switch ($class) {
             case 'site':
@@ -91,9 +92,11 @@ class V2Scope extends FOGBase
             case 'imageverification':
                 return Authorization::scopedObjectWhere('image', '`imageVerifications`.`ivImageID`');
             case 'agentenrollment':
-                // Pending is all v2 shows.
+                $state = AgentEnrollment::STATE_DENIED === $enrollmentState
+                    ? AgentEnrollment::STATE_DENIED
+                    : AgentEnrollment::STATE_PENDING;
                 return RouteQuery::_andWhere(
-                    "`agentEnrollment`.`aeState` = '" . AgentEnrollment::STATE_PENDING . "'",
+                    "`agentEnrollment`.`aeState` = '" . $state . "'",
                     self::_enrollmentHost()
                 );
         }
