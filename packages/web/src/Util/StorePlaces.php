@@ -14,6 +14,7 @@
 namespace FOG\Util;
 
 use FOG\Base\FOGBase;
+use FOG\Db\DatabaseManager;
 use FOG\Items\StorageNode;
 use FOG\Service\NodeWrites;
 
@@ -31,7 +32,17 @@ use FOG\Service\NodeWrites;
 final class StorePlaces extends FOGBase
 {
     /**
-     * Stores the ID that a folder of a node has now.
+     * Whether the column of the attachments was there. Only a "yes" stays: a
+     * service that started before the schema step must see the column without a
+     * restart.
+     *
+     * @var bool
+     */
+    private static $_hasAttachments = false;
+
+    /**
+     * Stores the ID that a folder of a node has now. Another ID than before
+     * clears the attachment (StoreAttachments): it was for the old store.
      *
      * @param int    $nodeID the node
      * @param string $folder the FTP path of the folder
@@ -44,9 +55,16 @@ final class StorePlaces extends FOGBase
         if (NodeWrites::active() || !StoreId::isId($id)) {
             return;
         }
+        self::$_hasAttachments = self::$_hasAttachments
+            || DatabaseManager::getColumns('imageStorePlaces', 'ispAttachedStoreID') > 0;
         self::$DB->link()->prepare(
             'INSERT INTO `imageStorePlaces` (`ispNodeID`, `ispPath`, `ispPathDigest`, `ispStoreID`, `ispCheckedTime`)'
             . ' VALUES (?, ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE `ispPath` = VALUES(`ispPath`),'
+            // Before ispStoreID: MySQL assigns from left to right, and this one
+            // compares with the old ID.
+            . (self::$_hasAttachments
+                ? ' `ispAttachedStoreID` = IF(`ispStoreID` = VALUES(`ispStoreID`), `ispAttachedStoreID`, NULL),'
+                : '')
             . ' `ispStoreID` = VALUES(`ispStoreID`), `ispCheckedTime` = NOW()'
         )->execute([$nodeID, $folder, self::_hash($folder), $id]);
     }

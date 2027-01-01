@@ -729,6 +729,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\StoragePaths' => __DIR__ . '/../..' . '/src/Util/StoragePaths.php',
         'FOG\\Util\\StoragePools' => __DIR__ . '/../..' . '/src/Util/StoragePools.php',
         'FOG\\Util\\StorageScripts' => __DIR__ . '/../..' . '/src/Util/StorageScripts.php',
+        'FOG\\Util\\StoreAttachments' => __DIR__ . '/../..' . '/src/Util/StoreAttachments.php',
         'FOG\\Util\\StoreClash' => __DIR__ . '/../..' . '/src/Util/StoreClash.php',
         'FOG\\Util\\StoreId' => __DIR__ . '/../..' . '/src/Util/StoreId.php',
         'FOG\\Util\\StoreIdPass' => __DIR__ . '/../..' . '/src/Util/StoreIdPass.php',
