@@ -129,7 +129,7 @@ final class StoreProof extends FOGBase
         if (!$asRoot) {
             // The slash: find enters a folder that is a link only with it.
             self::_run(array_merge($asAccount, [
-                'find', "$folder/", '-maxdepth', '1', '-type', 'f', '-name', StoreId::PROBE . '*',
+                'find', "$folder/", '-maxdepth', '1', '-type', 'f', '-name', StoreId::PROBE . str_repeat('[0-9a-f]', 32),
                 '-mmin', '+' . intdiv(self::OLD, 60), '-delete'
             ]), $env, true);
             return;

@@ -285,7 +285,7 @@ $t->check('a pull: no when only the service can write there', [false, ''] === $a
     && [] === StoreProofFtp::$asked && 1 === $logged(UNWRITTEN));
 $old = StoreId::probeName();
 $new = StoreId::probeName();
-$leave([$old => 7200, $new => 600, 'd1.img' => 7200]);
+$leave([$old => 7200, $new => 600, '.fogstore-x' => 7200, 'd1.img' => 7200]);
 mkdir("$work/nas/win11/sub", 0700);
 touch("$work/nas/win11/sub/$old", time() - 7200);
 rename("$work/nas/win11", "$work/nas/real");
@@ -294,9 +294,10 @@ $got = $askPull()[0];
 unlink("$work/nas/win11");
 chmod("$work/nas/real", 0700);
 rename("$work/nas/real", "$work/nas/win11");
-$t->check('a pull: an old probe file goes, also when the folder of the image is a link', $got && $names($new, 'd1.img', 'sub')
+$t->check('a pull: an old probe file goes, also when the folder of the image is a link', $got && $names($new, '.fogstore-x', 'd1.img', 'sub')
     && is_file("$work/nas/win11/sub/$old"));
 unlink("$work/nas/win11/sub/$old");
+unlink("$work/nas/win11/.fogstore-x");
 rmdir("$work/nas/win11/sub");
 unlink("$work/nas/win11/$new");
 /** An account whose command does its work and then hangs, for one command. */
