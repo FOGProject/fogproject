@@ -730,7 +730,7 @@ final class V2OpenAPI extends FOGBase
             'removeAgentSeat' => 'Remove the agent of one operating system from a host.',
             'getFirmwareMinimums' => 'List the firmware minimum versions for a hardware model.',
             'setFirmwareMinimum' => 'Set or remove the minimum version for one device GUID.',
-            'setBiosCredential' => 'Set or remove the registered host’s BIOS supervisor password.',
+            'setBiosCredential' => 'Set or remove the BIOS supervisor password of a registered host.',
             'uploadSnapinFiles' => 'Put snapin files on the master node of the storage group.',
             'serverInformation' => 'Get the version and the facts of the server that answers.',
         ];
