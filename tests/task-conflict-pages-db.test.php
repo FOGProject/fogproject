@@ -19,9 +19,11 @@
  * Exit status 0 = pass or skip, 1 = fail.
  */
 
+use FOG\Base\FOGBase;
 use FOG\Pages\GroupManagement;
 use FOG\Pages\HostManagement;
 use FOG\Pages\TaskManagement;
+use FOG\Router\RouteProblem;
 use FOG\Router\RouteTasking;
 use FOG\TaskHandling\TaskConflicts;
 
@@ -72,7 +74,7 @@ FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class {
     }
 });
 FogTestHarness::setStatic('FOGBase', 'ajax', true);
-@mkdir(FOG_LOG_DIR . '/' . \FOG\Base\FOGBase::FAULT_LOG_SUBDIR, 0700, true);
+@mkdir(FOG_LOG_DIR . '/' . FOGBase::FAULT_LOG_SUBDIR, 0700, true);
 
 foreach ([
     "hosts (hostID, hostName, hostImage, hostPending) VALUES (1, 'tcp-1', 1, '0'), (2, 'tcp-2', 1, '0'), (3, 'tcp-3', 1, '0')",
@@ -222,6 +224,61 @@ $answer = $group($later);
 $t->check("and is made without one ({$answer[0]} " . json_encode($answer[1]) . ')', $answer[0] < 300
     && 1 === (int)$pdo->query('SELECT COUNT(*) FROM scheduledTasks')->fetchColumn());
 
+// The host list. Its dialog leaves out the hosts that it shows, so the page
+// offers to leave out all busy hosts only when a task is hidden.
+$list = static fn (array $hosts, array $more = []) => $send('host', TcpHostPage::class, 'deployMultiPost', 1, $more + [
+    'hosts' => $hosts, 'reportTaskConflicts' => '1'
+]);
+$reset();
+$task(10, 1, 1);
+$answer = $list([1, 2, 3]);
+$t->check('the host list leaves the choice to its dialog when nothing is hidden', 409 === $answer[0]
+    && false === ($answer[1]['canExcludeAll'] ?? null) && [1, 2, 3] === ($answer[1]['targetHostIds'] ?? null));
+$oldHooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
+$oldRights = FogTestHarness::getStatic('Authorization', '_permCache');
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => [
+    'host.view', 'host.task', 'image.view', 'task.view', 'task.task', 'tasktype.1'
+]]);
+FogTestHarness::setStatic('FOGBase', 'HookManager', new class {
+    public function processEvent($event, $arguments = []): void
+    {
+        if ('OBJECT_SCOPE_CHECK' === $event && 'task' === $arguments['node']) {
+            $arguments['allowed'] = false;
+        }
+    }
+    public function hasListeners($event): bool
+    {
+        return 'OBJECT_SCOPE_CHECK' === $event;
+    }
+    public function listenerCount($event): int
+    {
+        return (int)$this->hasListeners($event);
+    }
+});
+$answer = $list([1, 2, 3]);
+$t->check("a hidden task gives the host list a way on, with no host or count ({$answer[0]} " . json_encode($answer[1]) . ')',
+    409 === $answer[0] && true === ($answer[1]['canExcludeAll'] ?? null) && false === ($answer[1]['canReplaceAll'] ?? null)
+    && [] === array_intersect(['conflicts', 'otherConflicts', 'targetHostIds', 'requestedTask'], array_keys($answer[1]))
+    && !preg_match('/tcp-|[0-9]/', $answer[1]['error'] ?? '0') && [] === $new());
+$answer = $list([1]);
+$t->check('but not for one host: nothing would be left', 409 === $answer[0] && false === ($answer[1]['canExcludeAll'] ?? null));
+$answer = $list([1, 2, 3], ['conflicts' => 'exclude']);
+$t->check("leave them out tasks the free hosts, and tells no number ({$answer[0]} " . json_encode($answer[1]) . ')',
+    201 === $answer[0] && [2, 3] === $new() && 1 === $state(10) && !preg_match('/[0-9]/', $answer[1]['msg'] ?? '0'));
+$answer = $list([1, 2], ['conflicts' => 'exclude']);
+$t->check("with no free host it is a refusal ({$answer[0]})", 400 === $answer[0] && [2, 3] === $new());
+// An archived generation: one task for each host, and no skip of its own.
+$reset();
+$task(10, 1, 1);
+$pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState) VALUES (1, 0, 1, 'archived')");
+$archive = ['archiveGeneration' => 'archive:0', 'archiveImageID' => '1'];
+$answer = $list([1, 2, 3], $archive);
+$t->check("an archived deploy offers it too ({$answer[0]})", 409 === $answer[0] && true === ($answer[1]['canExcludeAll'] ?? null) && [] === $new());
+$answer = $list([1, 2, 3], $archive + ['conflicts' => 'exclude']);
+$t->check("and leaves them out ({$answer[0]} " . json_encode($answer[1]) . ')', 201 === $answer[0] && [2, 3] === $new() && 1 === $state(10));
+FogTestHarness::setStatic('FOGBase', 'HookManager', $oldHooks);
+FogTestHarness::setStatic('Authorization', '_permCache', $oldRights);
+
 // Without the option.
 $reset();
 $task(10, 1, 1);
@@ -233,7 +290,7 @@ $t->check("and the host page its own text ({$answer[0]})", $answer[0] >= 400 && 
     && '' !== ($answer[1]['error'] ?? '') && [] === $new());
 
 // A refusal of another kind is not called a conflict.
-$reply = json_decode(TaskConflicts::webReply(\FOG\Router\RouteProblem::message('No', 400)), true);
+$reply = json_decode(TaskConflicts::webReply(RouteProblem::message('No', 400)), true);
 $t->check('only a conflict gets the conflict title', 'Create Task Fail' === $reply['title'] && 'No' === $reply['error']);
 
 $t->finish();

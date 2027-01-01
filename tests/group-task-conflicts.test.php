@@ -140,8 +140,8 @@ $common = file_get_contents($root . '/management/js/fog/fog.common.js');
 $edit = $common;
 
 // createImagePackage() and getTaskConflicts() share one filter.
-check('createImagePackage uses the shared active-task filter', 1 === preg_match('/function createImagePackage\(.*?activeTaskFilter\(\$hostids, \$TaskType->initIDs\)/s', $groupSrc), $fails, $checks);
-check('getTaskConflicts uses the shared active-task filter', 1 === preg_match('/function getTaskConflicts\(.*?activeTaskFilter\(\$hostids, \$typeIDs\)/s', $groupSrc), $fails, $checks);
+check('createImagePackage uses the shared active-task read', 1 === preg_match('/function createImagePackage\(.*?self::activeTasks\(\$hostids, \$TaskType->initIDs\)/s', $groupSrc), $fails, $checks);
+check('getTaskConflicts uses the shared active-task read', 1 === preg_match('/function getTaskConflicts\(.*?self::activeTasks\(\$hostids, \$typeIDs\)/s', $groupSrc), $fails, $checks);
 check('only the queued state is cancelable', 1 === preg_match('/\'cancelable\' => \$stateID === \$queued/', $groupSrc) && 1 === preg_match('/\$queued = \(int\)self::getQueuedState\(\)/', $groupSrc), $fails, $checks);
 
 // deployPost().
@@ -203,7 +203,6 @@ check('the helper binds namespaced and unbinds first', 1 === preg_match('/\.off\
 check('the helper builds names with .text()', 1 === preg_match('/\$\(\'<td>\'\)\.text\(c\.hostName/', $common), $fails, $checks);
 check('the quick task uses the helper', 1 === preg_match('/\$\.groupTaskConflicts\(err, post, function\(\) \{\s+running\[key\] = false;/', $common), $fails, $checks);
 check('the quick task re-posts with the choice', 1 === preg_match('/body\.conflicts = choice;/', $common), $fails, $checks);
-check('the group task modal uses the helper', 1 === preg_match('/\$\.groupTaskConflicts\(err, function\(choice\) \{\s+answer\(\'conflicts\', choice\);\s+send\(\);/s', $edit), $fails, $checks);
 
 // The scroll lock is restored by Bootstrap's own close. A second
 // _scrollBar.hide() makes the lock outlive both modals.

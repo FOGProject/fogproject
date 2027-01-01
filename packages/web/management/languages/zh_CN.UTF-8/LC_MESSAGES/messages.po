@@ -2381,6 +2381,9 @@ msgstr ""
 msgid "A scheduled task can only use the Auto multicast IP family"
 msgstr ""
 
+msgid "A scheduled task runs on every host of the group. To leave hosts out, start the task now."
+msgstr ""
+
 #, fuzzy
 msgid "A scheduled time is required"
 msgstr "图像名是必需的！"
@@ -4904,6 +4907,9 @@ msgstr "图像协会"
 msgid "Assuming this is the intended host to resolve the MAC conflict"
 msgstr ""
 
+msgid "At least one host must stay in the task"
+msgstr ""
+
 #, php-format
 msgid "At most %d rows, without the header row."
 msgstr ""
@@ -5602,6 +5608,10 @@ msgid "Cancel queued snapins first"
 msgstr ""
 
 #, fuzzy
+msgid "Cancel selected tasks"
+msgstr "删除所选"
+
+#, fuzzy
 msgid "Cancel session"
 msgstr "最新版本"
 
@@ -5631,6 +5641,9 @@ msgstr ""
 msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
 
+msgid "Cancel this queued task before it starts?"
+msgstr ""
+
 msgid "Cancel this task and create a new one."
 msgstr ""
 
@@ -5641,6 +5654,10 @@ msgstr "取消任务"
 #, fuzzy
 msgid "Canceled due to new tasking."
 msgstr "由于新的任务取消。"
+
+#, php-format
+msgid "Canceled tasks: %d. Review the form and submit it again."
+msgstr ""
 
 #, fuzzy
 msgid "Cannot Run"
@@ -6765,6 +6782,10 @@ msgid "Confirm new pin"
 msgstr "发生未知上传错误。返回代码："
 
 #, fuzzy
+msgid "Confirm one exact task to cancel."
+msgstr "发生未知上传错误。返回代码："
+
+#, fuzzy
 msgid "Confirm pin"
 msgstr "任务无效"
 
@@ -6944,6 +6965,9 @@ msgid "Consecutive Dead"
 msgstr ""
 
 msgid "Contains"
+msgstr ""
+
+msgid "Continue"
 msgstr ""
 
 msgid "Converged"
@@ -8936,6 +8960,9 @@ msgid "Effective: %1$s. The global setting is %2$s; the stricter of the two appl
 msgstr ""
 
 msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to: inside \"shares\", a missing users, groups or roles clears that list, so send back the ids that the GET gave to keep them. A share with a user or group outside your sites always stays, and you cannot add one. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
+msgstr ""
+
+msgid "Elapsed / Left"
 msgstr ""
 
 msgid "Email"
@@ -14391,6 +14418,14 @@ msgstr ""
 msgid "Leave it out when the web UI uses a public or corporate certificate the host already trusts."
 msgstr ""
 
+#, fuzzy
+msgid "Leave out all busy hosts"
+msgstr "启用"
+
+#, fuzzy
+msgid "Leave selected hosts out"
+msgstr "批准选定主机"
+
 msgid "Leave them out"
 msgstr ""
 
@@ -18297,6 +18332,9 @@ msgstr "发现主机没有活动任务"
 msgid "Other storage nodes are not shown"
 msgstr "无法读取临时文件"
 
+msgid "Other tasks that you cannot see are also in the way."
+msgstr ""
+
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
 
@@ -18505,7 +18543,14 @@ msgstr "这里不允许"
 msgid "Pattern"
 msgstr ""
 
+#, fuzzy
+msgid "Pause"
+msgstr "用户"
+
 msgid "Pause Reload"
+msgstr ""
+
+msgid "Pause or continue the automatic refresh of all the task lists"
 msgstr ""
 
 #, fuzzy
@@ -20188,6 +20233,9 @@ msgstr ""
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
 
+msgid "Remove this queued computer from its multicast session? The session can end if this is its last participant."
+msgstr ""
+
 #, fuzzy
 msgid "Remove {0} selected"
 msgstr "删除选定snapins"
@@ -20425,6 +20473,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Requested By"
+msgstr "由...制作"
+
+#, fuzzy
+msgid "Requested task"
 msgstr "由...制作"
 
 msgid "Requested, awaiting a pull"
@@ -20720,6 +20772,10 @@ msgstr "打印机管理"
 
 msgid "Retry incomplete hosts"
 msgstr ""
+
+#, fuzzy
+msgid "Retry task creation"
+msgstr "主机注册"
 
 msgid "Retry? FOG deletes the files that are still in the folders confirmed at the start, also files that came back."
 msgstr ""
@@ -21921,8 +21977,20 @@ msgid "Select the secret and copy it by hand."
 msgstr ""
 
 #, fuzzy
+msgid "Select the task to cancel it."
+msgstr "已成功更新"
+
+#, fuzzy
+msgid "Select the tasks to cancel, or the hosts to leave out."
+msgstr "发现主机没有活动任务"
+
+#, fuzzy
 msgid "Select two or more hosts"
 msgstr "无法创建主机"
+
+#, fuzzy
+msgid "Select valid host IDs."
+msgstr "选择一个cron类型"
 
 #, fuzzy
 msgid "Selectable on"
@@ -21946,6 +22014,12 @@ msgstr "去除"
 #, fuzzy
 msgid "Selected tasks canceled!"
 msgstr "已成功更新"
+
+msgid "Selecting group hosts requires reportTaskConflicts."
+msgstr ""
+
+msgid "Selection updated. Review the form and submit it again."
+msgstr ""
 
 msgid "Self-signed"
 msgstr ""
@@ -21981,6 +22055,9 @@ msgstr "无效的存储节点"
 #, fuzzy
 msgid "Send automaticStoragePool or storagePoolId, not both."
 msgstr "无效的存储节点"
+
+msgid "Send conflicts or reportTaskConflicts, not both."
+msgstr ""
 
 msgid "Send one of these fields: imageId, multicastSessionId."
 msgstr ""
@@ -23838,6 +23915,10 @@ msgid "Storage group"
 msgstr "存储组"
 
 #, fuzzy, php-format
+msgid "Storage group %d"
+msgstr "存储组"
+
+#, fuzzy, php-format
 msgid "Storage group %s:"
 msgstr "存储组"
 
@@ -24276,6 +24357,10 @@ msgid "Task Cancel Success"
 msgstr "用户创建"
 
 #, fuzzy
+msgid "Task Conflict"
+msgstr "任务无效"
+
+#, fuzzy
 msgid "Task History"
 msgstr "历史形象"
 
@@ -24455,6 +24540,10 @@ msgid "Task not created as there are no associated Tasks"
 msgstr ""
 
 #, fuzzy
+msgid "Task not found"
+msgstr "未发现记录，错误： %s"
+
+#, fuzzy
 msgid "Task sent to"
 msgstr "任务状态"
 
@@ -24504,6 +24593,10 @@ msgid "Tasking created for %d host"
 msgid_plural "Tasking created for %d hosts"
 msgstr[0] "任务开始"
 msgstr[1] "任务开始"
+
+#, fuzzy
+msgid "Tasking created for the hosts that were free"
+msgstr "任务开始"
 
 msgid "Tasks"
 msgstr "任务"
@@ -26441,6 +26534,9 @@ msgstr "无法读取临时文件"
 msgid "The folder of the image cannot be moved."
 msgstr "|文件或无法达成通道"
 
+msgid "The folder of the image contains the folder of another image, so a capture would remove the files of that image. Change the image path to a folder of its own."
+msgstr ""
+
 #, fuzzy
 msgid "The folder of the image has a link or a special file."
 msgstr "有此服务器上没有组。"
@@ -26453,6 +26549,12 @@ msgid "The folder of the image has no files in its storage pool."
 msgstr "|文件或无法达成通道"
 
 msgid "The folder of the image has no files, or it has a link, a special file or a name that FOG cannot move."
+msgstr ""
+
+msgid "The folder of the image is, holds or is part of the image store of a storage node, so a capture would remove files that this store needs. Change the image path to a folder of its own. Nothing was moved or deleted."
+msgstr ""
+
+msgid "The folder of the image is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture would remove the files of that image. Change the image path to a folder of its own. Nothing was moved or deleted."
 msgstr ""
 
 msgid "The folder or the file changed after Read file. Click Read file again, then select the index."
@@ -26859,9 +26961,18 @@ msgstr "无法读取临时文件"
 msgid "The image OS does not exist."
 msgstr "方法不存在"
 
+msgid "The image already has a capture task on another host. That task must end or be canceled first."
+msgstr ""
+
 #, fuzzy
 msgid "The image assignment could not be saved."
 msgstr "无法读取临时文件"
+
+msgid "The image cannot be deployed now. FOG moves its files to another storage pool, and no other storage node that this deploy can use can serve it. Try again when the move is done."
+msgstr ""
+
+msgid "The image cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node that this deploy can use can serve it."
+msgstr ""
 
 #, fuzzy
 msgid "The image cannot move now, or it moves already. `error` says why. Nothing changed."
@@ -26928,6 +27039,13 @@ msgstr "无法读取临时文件"
 msgid "The image has no path or no image type."
 msgstr "发现主机没有活动任务"
 
+msgid "The image has no verified copy in the storage group that this deploy would use (policy Require Verified)"
+msgstr ""
+
+#, fuzzy
+msgid "The image has no verified copy on any storage node (policy Require Verified)"
+msgstr "|文件或无法达成通道"
+
 msgid "The image id as a string in a list, an empty string when the session has none. A single GET of a session that has an image replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
 
@@ -26952,7 +27070,14 @@ msgstr "|文件或无法达成通道"
 msgid "The image is not enabled."
 msgstr "图片未启用"
 
+#, fuzzy
+msgid "The image is not replicated to the storage group that this task would use"
+msgstr "找不到存储节点是否有什么这个存储组中启用"
+
 msgid "The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+msgid "The image is not verified on the storage node that this deploy would use; the deploy is refused (policy Require Verified)"
 msgstr ""
 
 #, fuzzy, php-format
@@ -27115,6 +27240,10 @@ msgstr "发现主机没有活动任务"
 
 #, fuzzy
 msgid "The image that was deployed, also when it uses the WIM file of another image."
+msgstr "发现主机没有活动任务"
+
+#, fuzzy
+msgid "The image uses the WIM file of another image, so only a unicast deploy can use it."
 msgstr "发现主机没有活动任务"
 
 #, fuzzy
@@ -28566,6 +28695,9 @@ msgstr "任务类型无效"
 msgid "The request was refused"
 msgstr "没有文件被上传"
 
+msgid "The requested task conflicts with existing work."
+msgstr ""
+
 #, fuzzy
 msgid "The requesting user was disabled or deleted."
 msgstr "不复存在"
@@ -28870,6 +29002,10 @@ msgstr "没有文件被上传"
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
 msgstr "没有找到主机定义图片"
+
+#, fuzzy
+msgid "The selected hosts are unavailable. Review the selection and try again."
+msgstr "无法读取临时文件"
 
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
@@ -29938,6 +30074,9 @@ msgstr "|文件或无法达成通道"
 msgid "The task cannot run there, because the computer does not start FOS. Use the boot menu or the USB stick. For HTTPS netboot with a private CA, only the USB stick works, and only when this server has the folder %s. See \"HTTPS netboot with a certificate from a private CA\" below."
 msgstr ""
 
+msgid "The task changed. Refresh its details and confirm again."
+msgstr ""
+
 msgid "The task does not start: the FOG server could not read its database. This computer tries again at its next network boot."
 msgstr ""
 
@@ -30577,6 +30716,12 @@ msgstr ""
 #, fuzzy
 msgid "This computer has already joined the multicast session."
 msgstr "无法创建任务"
+
+msgid "This computer is being imaged. Its disk may be unusable if the task is canceled."
+msgstr ""
+
+msgid "This computer is capturing an image. Stopping now can leave the capture incomplete."
+msgstr ""
 
 msgid "This computer is reserved for firmware maintenance. Register it when the reservation ends."
 msgstr ""
@@ -31639,6 +31784,9 @@ msgstr ""
 msgid "This software package is unavailable or disabled."
 msgstr ""
 
+msgid "This stops this computer’s multicast task. Its disk may be unusable. The session can end if this is its last participant."
+msgstr ""
+
 msgid "This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ."
 msgstr ""
 
@@ -31728,6 +31876,9 @@ msgstr ""
 msgid "This task deploys one edition of a WIM file. Its type cannot change to %s."
 msgstr ""
 
+msgid "This task involves firmware. Canceling cannot undo or safely interrupt firmware writes already in progress."
+msgstr ""
+
 msgid "This task is a Partclone image; it boots FOS, not WinPE."
 msgstr ""
 
@@ -31739,6 +31890,9 @@ msgid "This task is already forced to start."
 msgstr "打印机已经存在"
 
 msgid "This task is not waiting to start."
+msgstr ""
+
+msgid "This task may already be running. Cancel it?"
 msgstr ""
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
@@ -37984,10 +38138,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "服务更新！"
-
-#, fuzzy
-#~ msgid "User not found"
-#~ msgstr "未发现记录，错误： %s"
 
 #, fuzzy
 #~ msgid "WIM (WinPE imaging unavailable)"

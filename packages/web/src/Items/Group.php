@@ -1678,6 +1678,23 @@ class Group extends FOGController
         ];
     }
     /**
+     * The active tasks that keep these hosts out of a group task: the one read
+     * behind the skip, the conflict list and TaskConflicts.
+     *
+     * @param array $hostids The host ids to check.
+     * @param array $typeIDs The task type's init ids.
+     *
+     * @return array A list of arrays: id, hostID, typeID, stateID.
+     */
+    public static function activeTasks($hostids, array $typeIDs): array
+    {
+        return (array)Route::getIds(
+            'task',
+            self::activeTaskFilter($hostids, $typeIDs),
+            ['id', 'hostID', 'typeID', 'stateID']
+        );
+    }
+    /**
      * The task ids a "replace" choice may cancel: the queued ones (#2213).
      *
      * @param array $conflicts The list from getTaskConflicts().
@@ -1716,12 +1733,8 @@ class Group extends FOGController
         }
         // One query for the tasks, then one each for the host, type and
         // state names. The names are looked up by id, not per task.
-        $tasks = Route::getIds(
-            'task',
-            self::activeTaskFilter($hostids, $typeIDs),
-            ['id', 'hostID', 'typeID', 'stateID']
-        );
-        if (count($tasks ?: []) < 1) {
+        $tasks = self::activeTasks($hostids, $typeIDs);
+        if (count($tasks) < 1) {
             return [];
         }
         $names = [];
@@ -2029,11 +2042,7 @@ class Group extends FOGController
         // group whose members all hold a task must not be refused (#3583).
         if ($imagingTypes && null === $guard) {
             $busy = [];
-            foreach (Route::getIds(
-                'task',
-                self::activeTaskFilter($hostids, $TaskType->initIDs),
-                ['id', 'hostID']
-            ) as $active) {
+            foreach (self::activeTasks($hostids, $TaskType->initIDs) as $active) {
                 if (!in_array((int)$active['id'], $replaceTaskIDs, true)) {
                     $busy[] = $active['hostID'];
                 }
@@ -2784,11 +2793,7 @@ class Group extends FOGController
             return $hostids;
         }
         $queued = (int)self::getQueuedState();
-        $active = Route::getIds(
-            'task',
-            self::activeTaskFilter($hostids, $typeIDs),
-            ['id', 'hostID', 'stateID']
-        );
+        $active = self::activeTasks($hostids, $typeIDs);
         foreach ($active as $task) {
             $cancelable = in_array((int)$task['id'], $replaceTaskIDs, true)
                 && (int)$task['stateID'] === $queued;

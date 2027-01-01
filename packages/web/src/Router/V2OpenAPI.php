@@ -1794,10 +1794,12 @@ final class V2OpenAPI extends FOGBase
                 . 'A multicast needs a capture manifest '
                 . 'for it, and always starts a new session. Omit for Current.',
             'imageID' => 'The image every host receives.',
-            'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task.',
+            'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task. '
+                . 'With `reportTaskConflicts: true` the request answers 400.',
             'splitByStorageGroup' => 'Multicast only: start one session for each storage group.',
             'reportTaskConflicts' => 'Opt in to a task.active_conflict problem with authorized task details. '
-                . 'A conflict stops creation for the entire target set.',
+                . 'A conflict stops creation for the entire target set.'
+                . ('group' === $class ? ' It cannot go with `conflicts`: the request then answers 400.' : ''),
             'targetHostIds' => 'With reportTaskConflicts enabled, use exactly these reachable group members.',
         ];
         $properties = [];

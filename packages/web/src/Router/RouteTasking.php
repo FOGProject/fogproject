@@ -82,7 +82,14 @@ final class RouteTasking extends FOGBase
         // Both refusals sit out here with the check above, so no result
         // wrapper (ADR 0011) can turn them into a 500.
         if ($class instanceof Group && isset($task->conflicts)) {
-            if ($reportConflicts || !in_array($task->conflicts, ['exclude', 'replace'], true)) {
+            // One answers what the other asks.
+            if ($reportConflicts) {
+                throw RouteProblem::message(
+                    _('Send conflicts or reportTaskConflicts, not both.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            if (!in_array($task->conflicts, ['exclude', 'replace'], true)) {
                 throw RouteProblem::caught(
                     new \Exception(
                         _('Invalid choice for hosts that already have a task'),
@@ -340,11 +347,7 @@ final class RouteTasking extends FOGBase
             };
             if (null !== $generation && $class instanceof Host && $TaskType->isMulticast) {
                 $package = $create;
-                $create = static fn (?callable $guard = null) => $class->createArchivedMulticast(
-                    static fn () => $package($guard),
-                    !empty($task->wol ?? 1),
-                    null !== $guard
-                );
+                $create = static fn (?callable $guard = null) => $class->createArchivedMulticast($package, !empty($task->wol ?? 1), $guard);
             }
             $made = $reportConflicts
                 ? TaskConflicts::admit($targets, $TaskType, $class instanceof Group, $create)

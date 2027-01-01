@@ -24,6 +24,7 @@
  *    listener sets, and a pinned node that is disabled or not Ready is refused.
  */
 
+use FOG\Db\PDODB;
 use FOG\Boot\BootMenuBase;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Host;
@@ -35,6 +36,8 @@ use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentSender;
 use FOG\Net\ContentToken;
 use FOG\Pages\HostManagement;
+use FOG\Router\RouteProblem;
+use FOG\TaskHandling\TaskConflicts;
 use FOG\TaskHandling\TaskQueue;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -728,13 +731,13 @@ $checks->check('each selected host gets a distinct Preparing source for the sele
 $bulkTasks = $bulkTaskCount();
 $report = static function () use ($bulkType): int {
     try {
-        \FOG\TaskHandling\TaskConflicts::admit([101, 102], $bulkType, false, static function ($guard) use ($bulkType): void {
+        TaskConflicts::admit([101, 102], $bulkType, false, static function ($guard) use ($bulkType): void {
             Host::createArchivedBulkDeployments([101, 102], 10, 0, $bulkType, [
                 'name' => 'bulk', 'username' => 'fixture', 'shutdown' => false, 'debug' => false, 'snapins' => false,
                 'snapinAbort' => false, 'wol' => false, 'firmwareFirst' => false,
             ], $guard);
         });
-    } catch (\FOG\Router\RouteProblem $e) {
+    } catch (RouteProblem $e) {
         return $e->getCode();
     }
     return 0;
@@ -742,9 +745,16 @@ $report = static function () use ($bulkType): int {
 $busy = $report();
 $checks->check("the conflict report refuses a bulk deploy over busy hosts (got: $busy)", 409 === $busy && $bulkTasks === $bulkTaskCount());
 $db->exec('UPDATE tasks SET taskStateID = 5 WHERE taskHostID IN (101, 102)');
+// Plugins choose a node here, so it must be settled before the rows are locked.
+$chosen = new \ArrayObject();
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register('HOST_NEW_SETTINGS', static function () use ($chosen): void {
+    $chosen[] = (bool)FogTestHarness::getStatic(PDODB::class, '_txOpen');
+});
 $free = $report();
+$checks->check('the node of each host is settled before the locks', count($chosen) > 1 && !in_array(true, $chosen->getArrayCopy(), true));
 $checks->check("and creates it for free hosts (got: $free)", 0 === $free && 2 === (int)$db->query(
     'SELECT COUNT(*) FROM tasks WHERE taskHostID IN (101, 102) AND taskStateID = 1 AND taskArchiveGeneration = 0'
+        . ' AND taskNFSMemberID = 1'
 )->fetchColumn());
 
 // #3525: the generation has no manifest. The node service of the main server

@@ -72,7 +72,11 @@ final class TaskConflicts extends FOGBase
             $work = static function () use ($hostIds, $type, $isGroup, $write, &$busy): void {
                 self::$DB->transaction(static function () use ($hostIds, $type, $isGroup, $write, &$busy): void {
                     Host::lockRows($hostIds);
-                    $busy = self::busy($hostIds, $type, $isGroup, true);
+                    // A plain read: with FOR UPDATE, two creates for hosts without
+                    // a task lock the same gap and then stop each other. It sees
+                    // all that was committed before the host rows were locked,
+                    // because it is the first read of this transaction.
+                    $busy = self::busy($hostIds, $type, $isGroup);
                     if (!$busy) {
                         $write();
                     }
@@ -91,14 +95,27 @@ final class TaskConflicts extends FOGBase
     }
 
     /** @return array The tasks that the native create refuses or skips a host over. */
-    private static function busy(array $hostIds, $type, bool $isGroup, bool $lock = false): array
+    private static function busy(array $hostIds, $type, bool $isGroup): array
     {
-        $columns = ['hostID' => 'taskHostID', 'stateID' => 'taskStateID', 'typeID' => 'taskTypeID'];
-        $where = [];
-        foreach (Group::activeTaskFilter($hostIds, $isGroup ? (array)$type->initIDs : []) as $key => $ids) {
-            $where[] = $columns[$key] . ' IN (' . implode(',', array_map('intval', $ids)) . ')';
-        }
-        return self::rows(implode(' AND ', $where), $lock, true);
+        // For one host the native create looks at one task only. Here each imaging
+        // task counts, so that the dialog never misses the one that images the disk.
+        $tasks = Group::activeTasks($hostIds, $isGroup ? (array)$type->initIDs : []);
+        $ids = self::positiveIntIds(array_column($tasks, 'id'));
+        return $ids ? self::rows('taskID IN (' . implode(',', $ids) . ')') : [];
+    }
+
+    /**
+     * The hosts that have no task in the way, for "leave out all busy hosts"
+     * where the native create has no skip of its own.
+     *
+     * @param int[]  $hostIds As for admit().
+     * @param object $type    As for admit().
+     *
+     * @return int[]
+     */
+    public static function freeHosts(array $hostIds, $type): array
+    {
+        return array_values(array_diff($hostIds, array_column(self::busy($hostIds, $type, false), 'hostId')));
     }
 
     private static function conflict(array $busy, array $hostIds, $type): RouteProblem
@@ -158,10 +175,14 @@ final class TaskConflicts extends FOGBase
      * @param RouteProblem $problem The refusal.
      * @param bool         $isGroup Whether the group form asked. It can leave
      *                              out or replace all busy hosts at once.
+     * @param bool         $isList  Whether the host list asked, for more than
+     *                              one host. Its dialog leaves out the hosts
+     *                              that it shows. It cannot name a hidden one,
+     *                              so then the server leaves out all of them.
      *
      * @return string
      */
-    public static function webReply(RouteProblem $problem, bool $isGroup = false): string
+    public static function webReply(RouteProblem $problem, bool $isGroup = false, bool $isList = false): string
     {
         $payload = (array)$problem->payload();
         if (self::CONFLICT !== ($payload['code'] ?? '')) {
@@ -169,18 +190,25 @@ final class TaskConflicts extends FOGBase
         }
         $conflicts = $payload['conflicts'] ?? [];
         // A hidden task can be a queued one, so the choice stays then.
-        $isReplaceable = !$conflicts || isset($payload['otherConflicts']);
+        $isReplaceable = $hasHidden = !$conflicts || isset($payload['otherConflicts']);
         foreach ($conflicts as $conflict) {
             $isReplaceable = $isReplaceable
                 || (int)self::getQueuedState() === $conflict['existingTask']['stateId'];
         }
         return (string)json_encode($payload + [
             'title' => _('Task Conflict'),
-            'canExcludeAll' => $isGroup,
+            'canExcludeAll' => $isGroup || ($isList && $hasHidden),
             'canReplaceAll' => $isGroup && $isReplaceable && Authorization::can('task.task'),
             'labels' => [
                 'requested' => _('Requested task'),
-                'view' => _('View active task'),
+                'host' => _('Host'),
+                'task' => _('Task'),
+                'type' => _('Type'),
+                'state' => _('State'),
+                'created' => _('Created'),
+                'noAnswer' => _('The server gave no answer.'),
+                'selectFirst' => _('Select one or more rows first'),
+                'onlyHosts' => _('At least one host must stay in the task'),
                 'pick' => _('Select the tasks to cancel, or the hosts to leave out.'),
                 'pickCancel' => _('Select the task to cancel it.'),
                 'cancel' => _('Cancel selected tasks'),
@@ -190,7 +218,7 @@ final class TaskConflicts extends FOGBase
                 'excludeAll' => _('Leave out all busy hosts'),
                 'replaceAll' => _('Cancel their queued tasks and include them'),
                 'others' => _('Other tasks that you cannot see are also in the way.'),
-                'canceled' => _('Task canceled. Review the form and submit it again.'),
+                'canceled' => _('Canceled tasks: %d. Review the form and submit it again.'),
                 'selection' => _('Selection updated. Review the form and submit it again.')
             ]
         ]);
@@ -249,7 +277,7 @@ final class TaskConflicts extends FOGBase
     }
 
     /** @return array Task revisions, without credentials or boot tokens. */
-    private static function rows(string $where, bool $lock = false, bool $byHost = false): array
+    private static function rows(string $where, bool $lock = false): array
     {
         return (array)self::$DB->query(
             'SELECT taskID AS id, taskHostID AS hostId, taskTypeID AS typeId, '
@@ -262,7 +290,6 @@ final class TaskConflicts extends FOGBase
             . 'taskIsDebug AS debug, taskDiskSelect AS diskSelect, taskShutdown AS shutdown, '
             . 'taskNFSMemberID AS nodeId, taskCapturePathID AS capturePathId, '
             . 'taskMulticastSessionID AS sessionId FROM tasks'
-            . ($byHost ? ' FORCE INDEX (new_index)' : '')
             . ' WHERE ' . $where . ' ORDER BY taskHostID, taskID'
             . ($lock ? ' FOR UPDATE' : '')
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
@@ -301,7 +328,7 @@ final class TaskConflicts extends FOGBase
             }
             $type = new TaskType((int)$row['typeId']);
             $state = new TaskState((int)$row['stateId']);
-            $actions = ['view' => true, 'cancel' => Authorization::can('task.task')];
+            $actions = ['cancel' => Authorization::can('task.task')];
             if ($actions['cancel']) {
                 $actions['cancelConfirmation'] = self::revision($row);
                 $actions['cancelWarning'] = self::warning($type, $row);

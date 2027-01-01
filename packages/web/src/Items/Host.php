@@ -1119,12 +1119,12 @@ class Host extends FOGController
      */
     private $_keptHalfMade = false;
     /**
-     * What resolveStorageTarget() answers, when it was asked before the rows
-     * were locked. Null: not asked yet.
+     * What resolveStorageTarget() answers to one question, by _targetKey(), when
+     * it was asked before the rows were locked.
      *
-     * @var array|null
+     * @var array<string, array>
      */
-    private $_storageTarget = null;
+    private $_storageTargets = [];
     /**
      * Display val storage
      *
@@ -2351,7 +2351,14 @@ class Host extends FOGController
                     ['stateID' => self::getCancelledState()]
                 );
         }
-        UbootTftpSync::removeMany($fileHosts);
+        // Over SSH: not while a caller's transaction holds the rows, and a
+        // rollback could not bring the files back.
+        $removeFiles = static function () use ($fileHosts): void {
+            UbootTftpSync::removeMany($fileHosts);
+        };
+        if (!PDODB::afterCommit($removeFiles)) {
+            $removeFiles();
+        }
     }
     /**
      * Creates the snapin tasking as needed
@@ -2527,6 +2534,38 @@ class Host extends FOGController
         ];
     }
     /**
+     * The question that a stored answer of resolveStorageTarget() belongs to.
+     *
+     * @param Image    $Image             As for resolveStorageTarget().
+     * @param object   $TaskType          As for resolveStorageTarget().
+     * @param bool     $masterNode        As for resolveStorageTarget().
+     * @param int|null $archiveGeneration As for resolveStorageTarget().
+     * @param bool     $archivedMulticast As for resolveStorageTarget().
+     *
+     * @return string
+     */
+    private static function _targetKey($Image, $TaskType, bool $masterNode, ?int $archiveGeneration, bool $archivedMulticast): string
+    {
+        return implode(':', [
+            (int)$Image->get('id'),
+            (int)$TaskType->id,
+            (int)$masterNode,
+            $archiveGeneration ?? 'current',
+            (int)$archivedMulticast
+        ]);
+    }
+    /**
+     * The addresses of a node, looked up once per request.
+     *
+     * @param StorageNode $node The node.
+     *
+     * @return string[]
+     */
+    private static function _addressesOf(StorageNode $node): array
+    {
+        return NetworkScopes::addressesByNode([['address' => self::canonicalIP($node->get('ip'))]])[0];
+    }
+    /**
      * The storage group and node an imaging task for this host is sent to.
      *
      * One rule for a single-host task and for each host of a group multicast
@@ -2586,8 +2625,11 @@ class Host extends FOGController
      */
     public function resolveStorageTarget($Image, &$TaskType, $masterNode = false, ?int $archiveGeneration = null, bool $archivedMulticast = false)
     {
-        if (null !== $this->_storageTarget) {
-            return $this->_storageTarget;
+        if ($this->_storageTargets) {
+            $key = self::_targetKey($Image, $TaskType, (bool)$masterNode, $archiveGeneration, $archivedMulticast);
+            if (isset($this->_storageTargets[$key])) {
+                return $this->_storageTargets[$key];
+            }
         }
         $isCapture = $TaskType->isCapture;
         [$StorageNode, $StorageGroup] = $this->_listenerTarget($TaskType);
@@ -3457,21 +3499,7 @@ class Host extends FOGController
                     if (null === $MulticastSession->archiveGeneration()) {
                         ImagingEngine::assertAllowed($MulticastSession->getImage(), true);
                     }
-                    // Joining a session that is already transmitting hands
-                    // this host a partial image while still counting it as
-                    // part of the session.
-                    if (!$MulticastSession->isJoinable()) {
-                        if ($sessionjoin) {
-                            throw new \Exception(
-                                _('That session has already started')
-                                . '. '
-                                . _('It can no longer be joined')
-                            );
-                        }
-                        // Not joining by name, so a fresh session is the
-                        // right answer rather than a partial image.
-                        $MulticastSession = null;
-                    }
+                    $MulticastSession = self::_openSession($MulticastSession, (bool)$sessionjoin);
                 }
                 unset($MultiSessJoin);
                 if ($archivedJoin && (!$MulticastSession || (int)$MulticastSession->get('id') !== (int)$sessionjoin->get('id'))) {
@@ -3511,7 +3539,6 @@ class Host extends FOGController
                         || (bool)$MulticastSession->get('shutdown');
                 }
             }
-            $isNew = false;
             $write = function () use (
                 $TaskType,
                 $taskName,
@@ -3522,7 +3549,6 @@ class Host extends FOGController
                 &$newSession,
                 &$newTask,
                 &$Task,
-                &$isNew,
                 &$serverFault,
                 &$assoc,
                 $sessExpected,
@@ -3545,8 +3571,23 @@ class Host extends FOGController
                 $diskSelectMode,
                 $firmwareFirst,
                 $deploySnapins,
-                $snapinAbortOnFailure
+                $snapinAbortOnFailure,
+                $sessionjoin,
+                $guard
             ): void {
+                // The guard waited for its locks: the session can have started
+                // and another one can have taken the last place since then.
+                if (null !== $guard && $TaskType->isMulticast) {
+                    if ($MulticastSession instanceof MulticastSession && $MulticastSession->isValid()) {
+                        $MulticastSession = self::_openSession(
+                            new MulticastSession($MulticastSession->get('id')),
+                            (bool)$sessionjoin
+                        );
+                    }
+                    if (!($MulticastSession instanceof MulticastSession && $MulticastSession->isValid())) {
+                        MulticastSession::assertCapacity();
+                    }
+                }
                 // A multicast task with no session to join gets a new one here,
                 // before anything below is written (#2892). The port is picked
                 // and the session saved under one lock, so no other session
@@ -3723,9 +3764,7 @@ class Host extends FOGController
                         ): void {
                             self::lockRows([(int)$this->get('id')]);
                             $archive = $archives->lockDeploymentArchive($sourceImageID, $archiveGeneration, $sourceNodeID);
-                            // Refuses an unavailable store before $cancelPrior(),
-                            // which removes TFTP files that a rollback cannot
-                            // bring back.
+                            // Refuses an unavailable store before $cancelPrior().
                             ImageArchiveManager::deploymentStore($sourceNodeID, $archive);
                             $legacy = ImageArchiveManager::captureSettings($Image);
                             $settings = ImageArchiveManager::partcloneSettings($archive['iaCaptureSettings'], $legacy);
@@ -3754,7 +3793,7 @@ class Host extends FOGController
                             if ('none' !== NodeIdentity::stateOf($sourceNodeID)['state']
                                 && !(new ImageManifestFileManager())->hasGeneration($sourceImageID, $archiveGeneration)
                                 && !array_filter(
-                                    NetworkScopes::nodeAddresses(self::canonicalIP($StorageNode->get('ip'))),
+                                    self::_addressesOf($StorageNode),
                                     [FosTlsPin::class, 'ownsAddress']
                                 )
                             ) {
@@ -3783,7 +3822,6 @@ class Host extends FOGController
                     }
                     $newTask = $Task;
                     $this->set('task', $Task);
-                    $isNew = true;
                 }
                 if ($TaskType->isSnapinTask) {
                     if ($deploySnapins === true) {
@@ -3823,6 +3861,10 @@ class Host extends FOGController
             if (null === $guard) {
                 $write();
             } else {
+                if (null !== $archiveGeneration && $StorageNode instanceof StorageNode) {
+                    // A name can need DNS, so not first under the locks.
+                    self::_addressesOf($StorageNode);
+                }
                 $guard($write);
             }
             // Best-effort: a wget-less U-Boot board can only find its
@@ -3832,7 +3874,7 @@ class Host extends FOGController
             // itself -- UbootTftpSync::materialize() swallows its own
             // errors, and Service/TaskScheduler.php's reconcile() picks
             // up anything this misses.
-            if ($isNew && !$deferArchiveBoot) {
+            if (null !== $newTask && !$deferArchiveBoot) {
                 UbootTftpSync::materialize($this);
             }
             if ($TaskType->id == 14) {
@@ -4004,19 +4046,21 @@ class Host extends FOGController
      * lock. createImagePackage() leaves the boot file and the Wake-on-LAN to
      * this method, which does them after the commit.
      *
-     * @param callable $create Calls createImagePackage() on this host.
+     * @param callable $create Calls createImagePackage() on this host, with
+     *                         the guard that it gets, or null.
      * @param bool     $wol    Whether to wake the host.
-     * @param bool     $isGuarded $create takes the locks itself, around its
-     *                         writes only (the guard of createImagePackage()).
+     * @param callable|null $guard The guard of createImagePackage(). It takes
+     *                         the locks around the writes only, so this
+     *                         method takes none.
      *
      * @return mixed What createImagePackage() returned.
      */
-    public function createArchivedMulticast(callable $create, bool $wol, bool $isGuarded = false)
+    public function createArchivedMulticast(callable $create, bool $wol, ?callable $guard = null)
     {
-        $made = $isGuarded ? $create() : MulticastSession::withPortLock(
+        $made = null !== $guard ? $create($guard) : MulticastSession::withPortLock(
             fn () => self::$DB->transaction(function () use ($create) {
                 self::lockRows([(int)$this->get('id')]);
-                return $create();
+                return $create(null);
             })
         );
         UbootTftpSync::materialize($this);
@@ -4030,6 +4074,34 @@ class Host extends FOGController
             }
         }
         return $made;
+    }
+
+    /**
+     * The session, when this host can still join it. Joining one that is already
+     * transmitting hands the host a partial image while still counting it as
+     * part of the session.
+     *
+     * @param MulticastSession $Session  The session.
+     * @param bool             $isByName Whether the caller named it. If not, a
+     *                                   new session is the right answer: null.
+     *
+     * @throws \Exception When the session of that name has started.
+     *
+     * @return MulticastSession|null
+     */
+    private static function _openSession(MulticastSession $Session, bool $isByName): ?MulticastSession
+    {
+        if ($Session->isJoinable()) {
+            return $Session;
+        }
+        if ($isByName) {
+            throw new \Exception(
+                _('That session has already started')
+                . '. '
+                . _('It can no longer be joined')
+            );
+        }
+        return null;
     }
 
     /**
@@ -4206,6 +4278,8 @@ class Host extends FOGController
             return new \RuntimeException(sprintf('%s: %s', $host->get('name'), $e->getMessage()), $code, $e);
         };
         $targets = [];
+        // One node holds a generation (the key iaImageGeneration), so each pick
+        // is right without the rows of this batch, which count for its load.
         foreach ($guard ? $hostIDs : [] as $hostID) {
             $host = new self($hostID);
             // The listener gets the type by reference.
@@ -4215,6 +4289,7 @@ class Host extends FOGController
             } catch (\Throwable $e) {
                 throw $refused($host, $e);
             }
+            self::_addressesOf($targets[$hostID]['node']);
         }
         $queued = [];
         $create = static function () use ($hostIDs, $imageID, $generation, $taskType, $options, $targets, $refused, &$queued): void {
@@ -4224,7 +4299,10 @@ class Host extends FOGController
                 if (!$host->isValid() || $host->get('pending') || $imageID !== (int)$host->get('imageID')) {
                     throw new \Exception(_('All selected hosts must be registered and still share the selected image'));
                 }
-                $host->_storageTarget = $targets[$hostID] ?? null;
+                if (isset($targets[$hostID])) {
+                    $key = self::_targetKey(new Image($imageID), $taskType, false, $generation, false);
+                    $host->_storageTargets = [$key => $targets[$hostID]];
+                }
                 // A refusal rolls back the whole batch; name the host that caused it.
                 try {
                     $host->createImagePackage(

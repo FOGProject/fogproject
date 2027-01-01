@@ -613,9 +613,8 @@ $t->check(
 $callSites = [
     'packages/web/src/Items/Host.php' => [
         'createImagePackage() materializes the new task' =>
-            // After the writes: no connection to the server while they hold locks.
-            '#\$this->set\(.task., \$Task\);\s*\$isNew = true;'
-            . '.*?\$guard\(\$write\);.{0,800}?if \(\$isNew && !\$deferArchiveBoot\) \{\s*UbootTftpSync::materialize\(\$this\);#s',
+            '#\$this->set\(.task., \$Task\);'
+            . '.*?if \(null !== \$newTask && !\$deferArchiveBoot\) \{\s*UbootTftpSync::materialize\(\$this\);#s',
     ],
     'packages/web/src/Items/Group.php' => [
         'createImagePackage() materializes every tasked host in one batch' =>

@@ -2414,6 +2414,9 @@ msgstr ""
 msgid "A scheduled task can only use the Auto multicast IP family"
 msgstr "Zaplanowane zadanie może używać tylko automatycznego wyboru rodziny adresów IP multicast"
 
+msgid "A scheduled task runs on every host of the group. To leave hosts out, start the task now."
+msgstr ""
+
 msgid "A scheduled time is required"
 msgstr "Wymagany termin wykonania"
 
@@ -4809,6 +4812,9 @@ msgstr "Powiązania"
 msgid "Assuming this is the intended host to resolve the MAC conflict"
 msgstr "Zakładając, że to właściwy komputer do rozwiązania konfliktu MAC"
 
+msgid "At least one host must stay in the task"
+msgstr ""
+
 #, php-format
 msgid "At most %d rows, without the header row."
 msgstr ""
@@ -5469,6 +5475,10 @@ msgid "Cancel queued snapins first"
 msgstr "Najpierw anuluj pakiety oczekujące w kolejce"
 
 #, fuzzy
+msgid "Cancel selected tasks"
+msgstr "Anuluj zaznaczone zadania"
+
+#, fuzzy
 msgid "Cancel session"
 msgstr "Wersja obudowy"
 
@@ -5499,6 +5509,10 @@ msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
 
 #, fuzzy
+msgid "Cancel this queued task before it starts?"
+msgstr "Anuluj ich zadania w kolejce i uwzględnij te komputery"
+
+#, fuzzy
 msgid "Cancel this task and create a new one."
 msgstr "Anuluj ich zadania w kolejce i uwzględnij te komputery"
 
@@ -5507,6 +5521,10 @@ msgstr "Anulowano"
 
 msgid "Canceled due to new tasking."
 msgstr "Anulowano z powodu nowego zadania."
+
+#, php-format
+msgid "Canceled tasks: %d. Review the form and submit it again."
+msgstr ""
 
 msgid "Cannot Run"
 msgstr "Nie można uruchomić"
@@ -6592,6 +6610,10 @@ msgid "Confirm new pin"
 msgstr "Nieznane działanie zasilania"
 
 #, fuzzy
+msgid "Confirm one exact task to cancel."
+msgstr "Komputer nie ma aktywnego zadania do anulowania"
+
+#, fuzzy
 msgid "Confirm pin"
 msgstr "Potwierdź"
 
@@ -6749,6 +6771,9 @@ msgid "Consecutive Dead"
 msgstr ""
 
 msgid "Contains"
+msgstr ""
+
+msgid "Continue"
 msgstr ""
 
 msgid "Converged"
@@ -8609,6 +8634,9 @@ msgstr ""
 #, fuzzy
 msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to: inside \"shares\", a missing users, groups or roles clears that list, so send back the ids that the GET gave to keep them. A share with a user or group outside your sites always stays, and you cannot add one. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
 msgstr "Można przesłać dowolną część danych lub obie. BRAK POLA NIE OZNACZA PUSTEJ LISTY: żądanie bez klucza „shares” nie zmienia udostępniania, natomiast pusty zestaw list oznacza „nikomu nie udostępniaj” i czyści udostępnienia. Cała lista jest zastępowana, a nie uzupełniana. Samo udostępnienie nie wymaga uprawnienia — jedynie dodaje nazwany wpis do listy osoby, którą już można wskazać — natomiast edycja filtra GLOBALNEGO wymaga savedfilter.edit."
+
+msgid "Elapsed / Left"
+msgstr ""
 
 msgid "Email"
 msgstr "E-mail"
@@ -13695,6 +13723,14 @@ msgstr "Pozostaw puste, chyba że ten węzeł jest samodzielnym serwerem FOG"
 msgid "Leave it out when the web UI uses a public or corporate certificate the host already trusts."
 msgstr "Pomiń, jeśli interfejs WWW używa publicznego lub firmowego certyfikatu, któremu komputer już ufa."
 
+#, fuzzy
+msgid "Leave out all busy hosts"
+msgstr "Włącz na wszystkich komputerach"
+
+#, fuzzy
+msgid "Leave selected hosts out"
+msgstr "Zatwierdzono zaznaczone komputery!"
+
 msgid "Leave them out"
 msgstr "Pomiń te komputery"
 
@@ -17415,6 +17451,9 @@ msgstr "Element nie jest aktywnym wpisem tego komputera."
 msgid "Other storage nodes are not shown"
 msgstr "Nie udało się zapisać zatwierdzenia."
 
+msgid "Other tasks that you cannot see are also in the way."
+msgstr ""
+
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
 
@@ -17616,8 +17655,15 @@ msgstr "Niedozwolona ścieżka"
 msgid "Pattern"
 msgstr ""
 
+#, fuzzy
+msgid "Pause"
+msgstr "używane"
+
 msgid "Pause Reload"
 msgstr "Wstrzymaj przeładowanie"
+
+msgid "Pause or continue the automatic refresh of all the task lists"
+msgstr ""
 
 #, fuzzy
 msgid "Paused"
@@ -19170,6 +19216,9 @@ msgstr ""
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
 
+msgid "Remove this queued computer from its multicast session? The session can end if this is its last participant."
+msgstr ""
+
 #, fuzzy
 msgid "Remove {0} selected"
 msgstr "Usuń wybrane"
@@ -19400,6 +19449,10 @@ msgstr "Zażądano"
 
 msgid "Requested By"
 msgstr "Wystąpił o PIN"
+
+#, fuzzy
+msgid "Requested task"
+msgstr "Zażądano"
 
 msgid "Requested, awaiting a pull"
 msgstr ""
@@ -19692,6 +19745,10 @@ msgstr "Wdrażanie drukarki"
 
 msgid "Retry incomplete hosts"
 msgstr ""
+
+#, fuzzy
+msgid "Retry task creation"
+msgstr "Rejestracja komputera"
 
 msgid "Retry? FOG deletes the files that are still in the folders confirmed at the start, also files that came back."
 msgstr ""
@@ -20839,8 +20896,20 @@ msgid "Select the secret and copy it by hand."
 msgstr ""
 
 #, fuzzy
+msgid "Select the task to cancel it."
+msgstr "Anulowano zaznaczone zadania!"
+
+#, fuzzy
+msgid "Select the tasks to cancel, or the hosts to leave out."
+msgstr "Brak aktywnych zadań do anulowania w tej grupie"
+
+#, fuzzy
 msgid "Select two or more hosts"
 msgstr "Nie udało się usunąć komputerów"
+
+#, fuzzy
+msgid "Select valid host IDs."
+msgstr "Możliwe do wybrania na"
 
 msgid "Selectable on"
 msgstr "Możliwe do wybrania na"
@@ -20862,6 +20931,12 @@ msgstr "Usunięto certyfikat główny"
 
 msgid "Selected tasks canceled!"
 msgstr "Anulowano zaznaczone zadania!"
+
+msgid "Selecting group hosts requires reportTaskConflicts."
+msgstr ""
+
+msgid "Selection updated. Review the form and submit it again."
+msgstr ""
 
 msgid "Self-signed"
 msgstr "Podpisany samodzielnie"
@@ -20897,6 +20972,9 @@ msgstr "Nie znaleziono prawidłowych węzłów magazynowania"
 #, fuzzy
 msgid "Send automaticStoragePool or storagePoolId, not both."
 msgstr "Nie znaleziono prawidłowych węzłów magazynowania"
+
+msgid "Send conflicts or reportTaskConflicts, not both."
+msgstr ""
 
 msgid "Send one of these fields: imageId, multicastSessionId."
 msgstr ""
@@ -22608,6 +22686,10 @@ msgid "Storage group"
 msgstr "Grupa magazynowania"
 
 #, fuzzy, php-format
+msgid "Storage group %d"
+msgstr "Grupa magazynowania"
+
+#, fuzzy, php-format
 msgid "Storage group %s:"
 msgstr "Grupa magazynowania"
 
@@ -23016,6 +23098,10 @@ msgstr "Anulowanie zadania nie powiodło się"
 msgid "Task Cancel Success"
 msgstr "Anulowano zadanie"
 
+#, fuzzy
+msgid "Task Conflict"
+msgstr "Potwierdź"
+
 msgid "Task History"
 msgstr "Historia zadań"
 
@@ -23169,6 +23255,10 @@ msgstr "Zadanie nie jest aktywne i nie można go anulować"
 msgid "Task not created as there are no associated Tasks"
 msgstr "Nie utworzono zadania, ponieważ nie ma powiązanych zadań"
 
+#, fuzzy
+msgid "Task not found"
+msgstr "Nie znaleziono użytkownika"
+
 msgid "Task sent to"
 msgstr "Zadanie wysłane do"
 
@@ -23211,6 +23301,10 @@ msgid_plural "Tasking created for %d hosts"
 msgstr[0] "Utworzono zadanie dla %d komputera"
 msgstr[1] "Utworzono zadanie dla %d komputerów"
 msgstr[2] "Utworzono zadanie dla %d komputerów"
+
+#, fuzzy
+msgid "Tasking created for the hosts that were free"
+msgstr "Utworzono zadanie dla %d komputera"
 
 msgid "Tasks"
 msgstr "Zadania"
@@ -25136,6 +25230,9 @@ msgstr "Nie udało się zapisać zatwierdzenia."
 msgid "The folder of the image cannot be moved."
 msgstr "nie można odczytać pliku"
 
+msgid "The folder of the image contains the folder of another image, so a capture would remove the files of that image. Change the image path to a folder of its own."
+msgstr ""
+
 #, fuzzy
 msgid "The folder of the image has a link or a special file."
 msgstr "Na tym serwerze nie ma żadnych %s"
@@ -25148,6 +25245,12 @@ msgid "The folder of the image has no files in its storage pool."
 msgstr "Plik lub ścieżka są niedostępne"
 
 msgid "The folder of the image has no files, or it has a link, a special file or a name that FOG cannot move."
+msgstr ""
+
+msgid "The folder of the image is, holds or is part of the image store of a storage node, so a capture would remove files that this store needs. Change the image path to a folder of its own. Nothing was moved or deleted."
+msgstr ""
+
+msgid "The folder of the image is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture would remove the files of that image. Change the image path to a folder of its own. Nothing was moved or deleted."
 msgstr ""
 
 #, fuzzy
@@ -25553,9 +25656,18 @@ msgstr "Usunięto zaimportowany główny certyfikat CA."
 msgid "The image OS does not exist."
 msgstr "Obraz nie istnieje."
 
+msgid "The image already has a capture task on another host. That task must end or be canceled first."
+msgstr ""
+
 #, fuzzy
 msgid "The image assignment could not be saved."
 msgstr "Nie udało się zapisać zatwierdzenia."
+
+msgid "The image cannot be deployed now. FOG moves its files to another storage pool, and no other storage node that this deploy can use can serve it. Try again when the move is done."
+msgstr ""
+
+msgid "The image cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node that this deploy can use can serve it."
+msgstr ""
 
 #, fuzzy
 msgid "The image cannot move now, or it moves already. `error` says why. Nothing changed."
@@ -25622,6 +25734,13 @@ msgstr "Usługa podpisująca jest niedostępna; niczego nie zmieniono."
 msgid "The image has no path or no image type."
 msgstr "Element nie jest aktywnym wpisem tego komputera."
 
+msgid "The image has no verified copy in the storage group that this deploy would use (policy Require Verified)"
+msgstr ""
+
+#, fuzzy
+msgid "The image has no verified copy on any storage node (policy Require Verified)"
+msgstr "Plik lub ścieżka są niedostępne"
+
 #, fuzzy
 msgid "The image id as a string in a list, an empty string when the session has none. A single GET of a session that has an image replaces it with the embedded image object; the id is then in imageID."
 msgstr "ID obrazu jako ciąg znaków na liście, a gdy sesja nie ma obrazu — pusty ciąg znaków. Żądanie GET pojedynczego rekordu zastępuje tę wartość osadzonym obiektem obrazu; ID znajduje się wtedy w imageID."
@@ -25646,7 +25765,14 @@ msgstr "Plik lub ścieżka są niedostępne"
 msgid "The image is not enabled."
 msgstr "Obraz nie jest włączony."
 
+#, fuzzy
+msgid "The image is not replicated to the storage group that this task would use"
+msgstr "Obraz nie został zreplikowany do tej grupy magazynowania"
+
 msgid "The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+msgid "The image is not verified on the storage node that this deploy would use; the deploy is refused (policy Require Verified)"
 msgstr ""
 
 #, fuzzy, php-format
@@ -25809,6 +25935,10 @@ msgstr "Element nie jest aktywnym wpisem tego komputera."
 
 #, fuzzy
 msgid "The image that was deployed, also when it uses the WIM file of another image."
+msgstr "Element nie jest aktywnym wpisem tego komputera."
+
+#, fuzzy
+msgid "The image uses the WIM file of another image, so only a unicast deploy can use it."
 msgstr "Element nie jest aktywnym wpisem tego komputera."
 
 #, fuzzy
@@ -27263,6 +27393,9 @@ msgstr "Nieprawidłowa treść żądania."
 msgid "The request was refused"
 msgstr "Certyfikat został odrzucony"
 
+msgid "The requested task conflicts with existing work."
+msgstr ""
+
 #, fuzzy
 msgid "The requesting user was disabled or deleted."
 msgstr "Wybrana lokalizacja już nie istnieje"
@@ -27571,6 +27704,10 @@ msgstr "Archiwum zawiera dowiązanie."
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy
+msgid "The selected hosts are unavailable. Review the selection and try again."
+msgstr "Następny numer zmienił się od chwili wczytania strony. Jego aktualna wartość to %s. Odśwież stronę i spróbuj ponownie."
 
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
@@ -28645,6 +28782,10 @@ msgstr "Plik lub ścieżka są niedostępne"
 msgid "The task cannot run there, because the computer does not start FOS. Use the boot menu or the USB stick. For HTTPS netboot with a private CA, only the USB stick works, and only when this server has the folder %s. See \"HTTPS netboot with a certificate from a private CA\" below."
 msgstr ""
 
+#, fuzzy
+msgid "The task changed. Refresh its details and confirm again."
+msgstr "Następny numer zmienił się od chwili wczytania strony. Jego aktualna wartość to %s. Odśwież stronę i spróbuj ponownie."
+
 msgid "The task does not start: the FOG server could not read its database. This computer tries again at its next network boot."
 msgstr ""
 
@@ -29278,6 +29419,12 @@ msgstr ""
 #, fuzzy
 msgid "This computer has already joined the multicast session."
 msgstr "Nie udało się utworzyć zadania multicast"
+
+msgid "This computer is being imaged. Its disk may be unusable if the task is canceled."
+msgstr ""
+
+msgid "This computer is capturing an image. Stopping now can leave the capture incomplete."
+msgstr ""
 
 msgid "This computer is reserved for firmware maintenance. Register it when the reservation ends."
 msgstr ""
@@ -30352,6 +30499,9 @@ msgstr ""
 msgid "This software package is unavailable or disabled."
 msgstr "Usługa podpisująca jest niedostępna; niczego nie zmieniono."
 
+msgid "This stops this computer’s multicast task. Its disk may be unusable. The session can end if this is its last participant."
+msgstr ""
+
 msgid "This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ."
 msgstr ""
 
@@ -30440,6 +30590,9 @@ msgstr ""
 msgid "This task deploys one edition of a WIM file. Its type cannot change to %s."
 msgstr ""
 
+msgid "This task involves firmware. Canceling cannot undo or safely interrupt firmware writes already in progress."
+msgstr ""
+
 msgid "This task is a Partclone image; it boots FOS, not WinPE."
 msgstr ""
 
@@ -30453,6 +30606,9 @@ msgstr "Ta sesja została już uruchomiona"
 #, fuzzy
 msgid "This task is not waiting to start."
 msgstr "Ten moduł nie ma ustawień do skonfigurowania."
+
+msgid "This task may already be running. Cancel it?"
+msgstr ""
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "Nakazuje klientowi wymuszać restart po zmianie nazwy komputera i dołączeniu do AD."
@@ -36011,9 +36167,6 @@ msgstr "%s jest oznaczony do zachowania. Najpierw usuń to oznaczenie."
 
 #~ msgid "User Already Exists"
 #~ msgstr "Użytkownik już istnieje"
-
-#~ msgid "User not found"
-#~ msgstr "Nie znaleziono użytkownika"
 
 #, fuzzy
 #~ msgid "WIM (WinPE imaging unavailable)"

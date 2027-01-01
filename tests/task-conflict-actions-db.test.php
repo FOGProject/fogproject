@@ -8,12 +8,17 @@
  */
 
 use FOG\Auth\SiteScope;
+use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
 use FOG\Exception\ServerFault;
+use FOG\Items\Host;
+use FOG\Items\Image;
+use FOG\Items\NodeAddress;
 use FOG\Items\User;
 use FOG\Router\ApiVersion;
 use FOG\Router\Problem;
 use FOG\Router\ReadScope;
+use FOG\Router\Route;
 use FOG\Router\RouteProblem;
 use FOG\Router\RouteRequest;
 use FOG\Router\V2Handler;
@@ -40,6 +45,7 @@ if ('deadlock' === ($argv[2] ?? '')) {
     $db->commit();
     exit(0);
 }
+$isMeeting = 'meet' === ($argv[2] ?? '');
 $rivalDatabase = $argv[1] ?? '';
 $db = '' === $rivalDatabase ? efdBoot('taskconflicts') : efdConnect($rivalDatabase);
 if ('' !== $rivalDatabase) {
@@ -74,6 +80,30 @@ $post = static function (string $path, array $body = [], ?string $confirmation =
 };
 $start = ['taskTypeId' => 1, 'wol' => false];
 $optIn = $start + ['reportTaskConflicts' => true];
+// Creates a task as the option does. $meet runs between its check and its
+// writes, with the locks held. Returns '' or the failure.
+$meetIn = static function (int $hostId, int $type, callable $meet, bool $named = false): string {
+    $taskType = Route::getItem('tasktype', $type);
+    try {
+        TaskConflicts::admit([$hostId], $taskType, false, static function (?callable $guard) use ($hostId, $taskType, $meet, $named): void {
+            (new Host($hostId))->createImagePackage($taskType, 'meeting', false, false, false, false, '', '', $named, false, false,
+                false, 0, 0, false, NodeAddress::FAMILY_AUTO, 0, 0, false, false, null, static fn (callable $write) => $guard(static function () use ($write, $meet): void {
+                    $meet();
+                    $write();
+                }));
+        });
+    } catch (\Exception $e) {
+        return get_class($e) . ' ' . $e->getMessage();
+    }
+    return '';
+};
+if ($isMeeting) {
+    echo json_encode($meetIn(3, 1, static function (): void {
+        echo "ready\n";
+        fgets(STDIN);
+    }));
+    FogTestHarness::verdict();
+}
 if ('' !== $rivalDatabase) {
     $db->exec('SET SESSION innodb_lock_wait_timeout = 15');
     echo "ready\n";
@@ -309,11 +339,30 @@ $task(34, 2, 12);
 [$status] = $post('/groups/1/tasks', $of(1));
 $t->check("and so does a deploy of a group ($status)", 201 === $status && 5 === $state(34));
 
-// No probe, no plugin and no wake-up while the locks are held.
+// Two hosts that never had a task: neither create waits for the other.
+$db->exec('DELETE FROM tasks');
+$rival = proc_open(
+    [PHP_BINARY, __FILE__, (string)$db->query('SELECT DATABASE()')->fetchColumn(), 'meet'],
+    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => STDERR],
+    $pipes
+);
+$ready = fgets($pipes[1]);
+$mine = $meetIn(1, 1, static function () use ($pipes): void {
+    fwrite($pipes[0], "go\n");
+    usleep(500000);
+});
+$theirs = json_decode((string)stream_get_contents($pipes[1]), true);
+proc_close($rival);
+$t->check("two creates for two free hosts do not deadlock: $mine / $theirs", "ready\n" === $ready && '' === $mine && '' === $theirs
+    && 2 === $taskCount());
+
+// No probe, no plugin, no boot file and no wake-up while the locks are held.
 $lockView = efdConnect((string)$db->query('SELECT DATABASE()')->fetchColumn());
-$locks = static function () use ($lockView): string {
+// The lock is one for the whole server, and another test can hold it.
+$ownId = (string)$db->query('SELECT CONNECTION_ID()')->fetchColumn();
+$locks = static function () use ($lockView, $ownId): string {
     return (FogTestHarness::getStatic(PDODB::class, '_txOpen') ? 'rows ' : '')
-        . ('1' === (string)$lockView->query("SELECT IS_FREE_LOCK('fog_mc_port')")->fetchColumn() ? '' : 'port');
+        . ($ownId === (string)$lockView->query("SELECT IS_USED_LOCK('fog_mc_port')")->fetchColumn() ? 'port' : '');
 };
 $calls = new \ArrayObject();
 // A node that is not this server, so that FOG asks whether it answers.
@@ -362,10 +411,34 @@ FogTestHarness::setStatic('FOGBase', 'HookManager', new class ($calls, $locks) {
         return (int)$this->hasListeners($event);
     }
 });
+// The boot files go over SSH. There is no answer, as for a server that is down.
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', new class ($calls, $locks) {
+    public $username;
+    public $password;
+    public $host;
+    private $_calls;
+    private $_locks;
+    public function __construct($calls, $locks)
+    {
+        $this->_calls = $calls;
+        $this->_locks = $locks;
+    }
+    public function connect(): bool
+    {
+        $this->_calls[] = ['ssh', ($this->_locks)()];
+        return false;
+    }
+    public function failureText($text): string
+    {
+        return $text;
+    }
+});
 foreach ([['/hosts/1/tasks', 1], ['/hosts/1/tasks', 8], ['/groups/1/tasks', 1], ['/groups/1/tasks', 8]] as [$path, $type]) {
     $db->exec('DELETE FROM tasks');
     $db->exec('DELETE FROM multicastSessions');
     $db->exec('DELETE FROM multicastSessionsAssoc');
+    // The create cancels it and removes its boot file.
+    $task(60, 1, 12);
     $calls->exchangeArray([]);
     FogTestHarness::setStatic('StorageNode', '_portAnswers', []);
     [$status] = $post($path, ['wol' => true] + $of($type));
@@ -373,12 +446,57 @@ foreach ([['/hosts/1/tasks', 1], ['/hosts/1/tasks', 8], ['/groups/1/tasks', 1], 
     $made = $calls->getArrayCopy();
     $seen = array_unique(array_column($made, 0));
     $held = array_filter(array_column($made, 1));
-    $t->check("$path type $type: created ($status), and probes, plugins and the wake-up ran: " . implode(' ', $seen),
-        201 === $status && !array_diff(['probe', 'plugin', 'wake'], $seen));
+    $t->check("$path type $type: created ($status), and probes, plugins, boot files and the wake-up ran: " . implode(' ', $seen),
+        201 === $status && 5 === $state(60) && !array_diff(['probe', 'plugin', 'ssh', 'wake'], $seen));
     $t->check("$path type $type: none of them under a lock: " . implode(', ', $held), [] === $held);
 }
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $oldRequests);
 FogTestHarness::setStatic('FOGBase', 'HookManager', $oldHooks);
+
+// What the locks were waited for can have changed the multicast.
+$mcast = static function (bool $named, callable $meet) use ($db, $meetIn): string {
+    $db->exec('DELETE FROM tasks');
+    $db->exec('DELETE FROM multicastSessionsAssoc');
+    $db->exec('DELETE FROM multicastSessions');
+    $db->exec("INSERT INTO multicastSessions (msID, msName, msState, msImage, msNFSGroupID, msClients, msSessClients, msSenderPID)"
+        . " VALUES (70, 'meeting', 1, 1, 1, 0, 0, 0)");
+    return $meetIn(1, 8, $meet, $named);
+};
+$started = static function () use ($db): void {
+    $db->exec("UPDATE multicastSessions SET msSenderPID = 5, msTransferStart = NOW() WHERE msID = 70");
+};
+$t->check('a host joins the open session of that name', '' === ($why = $mcast(true, static function (): void {
+})) && 1 === $sessionCount() && 1 === (int)$db->query('SELECT COUNT(*) FROM multicastSessionsAssoc WHERE msID = 70')->fetchColumn());
+$why = $mcast(true, $started);
+$t->check("but not when it started meanwhile: $why", false !== strpos($why, 'already started') && 0 === $taskCount());
+$why = $mcast(false, $started);
+$t->check("a host that named no session gets a new one then: $why", '' === $why && 2 === $sessionCount()
+    && 0 === (int)$db->query('SELECT COUNT(*) FROM multicastSessionsAssoc WHERE msID = 70')->fetchColumn());
+$db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_MULTICAST_MAX_SESSIONS', '64')"
+    . " ON DUPLICATE KEY UPDATE settingValue = '64'");
+FOGBase::setSetting('FOG_MULTICAST_MAX_SESSIONS', '1');
+$why = $mcast(false, $started);
+$t->check("and none when the last place went meanwhile: $why", false !== strpos($why, 'only configured to run 1') && 0 === $taskCount()
+    && 1 === $sessionCount());
+FOGBase::setSetting('FOG_MULTICAST_MAX_SESSIONS', '64');
+
+// The two ways to answer a conflict do not go together.
+$task(61, 2, 1);
+[$status, $answer] = $post('/groups/1/tasks', $of(1) + ['conflicts' => 'exclude']);
+$t->check("conflicts beside reportTaskConflicts is a 400 that says so ($status) " . json_encode($answer), 400 === $status
+    && false !== strpos((string)json_encode($answer), 'not both'));
+
+// A target that was resolved early answers its own question only.
+$other = new Host(2);
+$early = ['group' => 'early', 'node' => 'early', 'limit' => [null, null]];
+$deployType = Route::getItem('tasktype', 1);
+$key = new \ReflectionMethod(Host::class, '_targetKey');
+$key->setAccessible(true);
+$targets = new \ReflectionProperty(Host::class, '_storageTargets');
+$targets->setAccessible(true);
+$targets->setValue($other, [$key->invoke(null, new Image(1), $deployType, false, 3, false) => $early]);
+$t->check('the early target answers for its generation', $early === $other->resolveStorageTarget(new Image(1), $deployType, false, 3));
+$t->check('and not for the Current image', $early !== $other->resolveStorageTarget(new Image(1), $deployType));
 
 // Blockers of another site beside one the caller sees.
 $db->exec('DELETE FROM tasks');

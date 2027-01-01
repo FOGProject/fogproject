@@ -11676,6 +11676,19 @@ class HostManagement extends FOGPage
             // queued snapins once the task is certain, so the capture is not
             // refused over them (forum 18325).
             $reportConflicts = '1' === filter_input(INPUT_POST, 'reportTaskConflicts');
+            // The answer "Leave out all busy hosts" of the conflict dialog.
+            $isExclude = $reportConflicts && 'exclude' === filter_input(INPUT_POST, 'conflicts');
+            if ($isExclude && null === $generation) {
+                // The ordinary create skips the busy hosts itself.
+                $reportConflicts = false;
+            } elseif ($isExclude) {
+                // An archived deploy has no such skip: it is one task for each host.
+                $hosts = TaskConflicts::freeHosts($Selection->targetHostIDs(), $tasktype);
+                if (!$hosts) {
+                    throw new \Exception(_('No hosts available to task'));
+                }
+                $Selection->set('hosts', $hosts);
+            }
             if (null !== $generation) {
                 $createTask = static fn (?callable $guard = null) => Host::createArchivedBulkDeployments($hosts, $imageID, $generation, $tasktype, [
                     'name' => sprintf('%s Task', $TaskType->get('name')),
@@ -11754,7 +11767,9 @@ class HostManagement extends FOGPage
             $hook = 'HOST_DEPLOY_SUCCESS';
             $msg = json_encode(
                 [
-                    'msg' => sprintf(
+                    // No number after "leave out": it tells how many busy
+                    // hosts there are, also those that the user may not see.
+                    'msg' => $isExclude ? _('Tasking created for the hosts that were free') : sprintf(
                         // ngettext, not _(): a single-host tasking is by
                         // far the commonest thing this method does, and it
                         // used to answer "Tasking created for 1 hosts".
@@ -11774,7 +11789,7 @@ class HostManagement extends FOGPage
         } catch (RouteProblem $e) {
             $code = $e->getCode();
             $hook = 'HOST_DEPLOY_FAIL';
-            $msg = TaskConflicts::webReply($e);
+            $msg = TaskConflicts::webReply($e, false, count($hosts) > 1);
         } catch (MulticastSplitRequired $e) {
             // The selection spans storage groups and nothing was created.
             // 409 with the groups, so the browser asks and posts again with
@@ -12243,11 +12258,7 @@ class HostManagement extends FOGPage
                 );
                 if (null !== $archiveGeneration && $TaskType->isMulticast) {
                     $package = $createTask;
-                    $createTask = fn (?callable $guard = null) => $this->obj->createArchivedMulticast(
-                        fn () => $package($guard),
-                        (bool)$wol,
-                        null !== $guard
-                    );
+                    $createTask = fn (?callable $guard = null) => $this->obj->createArchivedMulticast($package, (bool)$wol, $guard);
                 }
                 if ('1' === filter_input(INPUT_POST, 'reportTaskConflicts')) {
                     TaskConflicts::admit([(int)$this->obj->get('id')], $TaskType, false, $createTask);
