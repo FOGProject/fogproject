@@ -7,7 +7,7 @@
  * store have the same one. FOG\Util\StorePlaces reads and writes
  * the table.
  *
- * No grant and no view: a storage node cannot read the table.
+ * A storage node reads the table without the IDs (NodeReadSchema, #4248).
  */
 return [
     'id' => 'gh4177-image-stores',

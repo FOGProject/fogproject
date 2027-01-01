@@ -22,6 +22,8 @@
 #    buttons are below the list: when they are off, with which hint, and which
 #    requests they send, one after another. The list is the maintenance hosts,
 #    the shares and the image stores of a node, or the installed software;
+#  - so it is on the Image Stores page (#4248), and its rename sends the store of
+#    the dialog, keeps a refusal there, and brings a new list;
 #  - the maintenance hosts are a list again after a release;
 #  - the boot files of each storage node are lists of their own.
 #
@@ -268,6 +270,35 @@ $out['store rows'] = $draw($storePage, '_storeRows', $storeList);
 $signIn(['storagenode.view', 'storagenode.edit']);
 $out['stores editor'] = $draw($storePage, '_storesCard');
 $out['store rows editor'] = $draw($storePage, '_storeRows', $storeList);
+$signIn(['*']);
+// ImageStores reads through the connection itself.
+$drawStores = static function (string $name, string $method) use ($db, $draw): string {
+    // ImageStores and StoreMinimum both read these rows.
+    $store = static function (int $id, string $name, string $node, string $path, int $minFree): array {
+        return ['istID' => $id, 'istName' => $name, 'ngmID' => $id, 'ngmMemberName' => $node, 'ngmIsEnabled' => '1', 'ispPath' => $path,
+            'ispAttachedStoreID' => $id, 'ispNodeID' => $id, 'snpID' => $id, 'snpFtpPath' => $path, 'snpMinFree' => $minFree];
+    };
+    $rows = [$store(5, $name, 'node<b>1</b>', '/a"b', 0), $store(6, '12', 'node2', '/images', 53687091200)];
+    $db->rawConnection = new class($rows) {
+        private $_rows;
+        public function __construct(array $rows)
+        {
+            $this->_rows = $rows;
+        }
+        public function prepare($sql)
+        {
+            return new FogFakeStatement($this->_rows);
+        }
+    };
+    $html = $draw(\FOG\Pages\ImageStoreManagement::class, $method);
+    $db->rawConnection = null;
+    return $html;
+};
+$out['image stores'] = $drawStores('', 'index');
+$out['image stores named'] = $drawStores('<script>"x"</script>', 'index');
+$out['image stores after'] = $drawStores('Main NAS', '_list');
+$signIn(['storagenode.view']);
+$out['image stores viewer'] = $drawStores('', 'index');
 $signIn(['*']);
 $out['mismatch'] = $draw(\FOG\Pages\ImageManagement::class, 'architectures');
 $peer = static function (int $id, string $name): array {
@@ -891,6 +922,88 @@ const load = async (html, options = {}) => {
   p.answer('storestate', { rows: pages['store rows editor'] });
   check('stores: without full access there is no button, no data and no selection', [3, 0, 0, false],
     [p.trs(stores).length, p.$('.btn-actionbox').length, p.$('#' + stores + ' tr[data-folder]').length, p.api(stores).init().select]);
+
+  // ------------------------------------------------------- the Image Stores page
+  const named = 'imagestores-table';
+  const rename = '#imagestore-rename';
+  const save = '#imagestore-save';
+  const onlyOne = 'Select only one row';
+  const automatic = 'node<b>1</b>: /a"b';
+  const tagged = '<script>"x"</script>';
+  const imageStoresPage = async (html, options) => {
+    p = await load(html, options);
+    p.script('imagestores/fog.imagestores.list.js');
+  };
+  const dialog = () => [p.isShown('#imagestore-rename-modal'), p.$('#imagestore-name').val(), p.$('#imagestore-name').attr('placeholder')];
+  const refusalText = () => p.$('#imagestore-refusal').text();
+  await imageStoresPage(pages['image stores']);
+  check('image stores: a list with a name, the folders and the minimum', [true, ['Name', 'Folders', 'Minimum free space'], ['12', automatic], ['12', automatic]],
+    [p.isList(named), p.heads(named), p.sort(named, 0), (p.sort(named, 2, 'desc'), p.column(named, 0))]);
+  check('image stores: one button directly below the list, off with the hint', [1, true, true, first],
+    [p.box(named).next('.btn-actionbox').find('button').length, p.$(rename).is('.btn-secondary.float-start')].concat(p.button(rename)));
+  check('image stores: a click on any cell selects the row', works(named), eachCell(named));
+  p.pick(named, '12', automatic);
+  check('image stores: with two rows the button is off, with the reason', [true, onlyOne], p.button(rename));
+  p.pick(named, '12');
+  check('image stores: with one row it is on', [false, ''], p.button(rename));
+  p.click(rename);
+  check('the dialog of an automatic name is empty, with that name as the hint', [true, '', automatic], dialog());
+  check('a name with a tag is text', [0, 0], [p.$('#ajaxPageWrapper td b').length, p.$('#ajaxPageWrapper script').length]);
+  p.$('#imagestore-name').val('Main NAS');
+  p.click(save);
+  check('Save sends the store and the name, once', [[{ id: '5', name: 'Main NAS' }], true, true],
+    [p.to('rename'), p.button(save)[0], p.button(rename)[0]]);
+  p.refuse('rename', 400, 'The name is <b>bad</b>.');
+  check('a refusal stays in the dialog as text, and Save works again', [true, 'The name is <b>bad</b>.', 'Main NAS', false],
+    [dialog()[0], refusalText(), dialog()[1], p.button(save)[0]]);
+  p.click(save);
+  check('the next try takes the refusal away', ['', 2], [refusalText(), p.to('rename').length]);
+  p.refuse('rename', 0);
+  check('no answer says so', [true, noAnswer], [dialog()[0], refusalText()]);
+  p.click(save);
+  p.answer('rename', { title: 'x', msg: 'y', list: pages['image stores after'] });
+  await settle(p.win);
+  check('after a save the dialog closes, and the new list is a list again', [false, true, 1, 1, ['Main NAS', '12']],
+    [dialog()[0], p.isList(named), p.$('.dt-container').length, p.$('.btn-actionbox').length, p.sort(named, 0, 'desc')]);
+  check('with the button off and its hint', [true, first], p.button(rename));
+  p.pick(named, 'Main NAS');
+  check('and on for one row', [false, ''], p.button(rename));
+  p.click(rename);
+  check('the dialog has the new name', [true, 'Main NAS', automatic, '', false], dialog().concat(refusalText(), p.button(save)[0]));
+  p.$('#imagestore-rename-modal').modal('hide');
+  p.pick(named, 'Main NAS', '12');
+  p.click(rename);
+  check('a name that reads as a number is kept as it is', [true, '12', 'node2: /images'], dialog());
+  const minFree = p.$('#imagestoreminfree');
+  const unit = p.$('#imagestoreunit');
+  check('with its minimum and the unit', ['50', 'GB'], [minFree.val(), unit.val()]);
+  p.click(save);
+  check('and the other store is sent, without the minimum that nobody changed', { id: '6', name: '12' }, p.to('rename')[3]);
+  p.refuse('rename', 400, 'No.');
+  unit.val('TB');
+  p.click(save);
+  check('a new unit is a change', { id: '6', name: '12', minfree: '50', unit: 'TB' }, p.to('rename')[4]);
+  p.refuse('rename', 400, 'No.');
+  minFree.val(' ');
+  p.click(save);
+  check('an empty minimum is a change', { id: '6', name: '12', minfree: '', unit: 'TB' }, p.to('rename')[5]);
+  p.$('#ajaxPageWrapper').html('<p>another page</p>');
+  p.answer('rename', { title: 'x', msg: 'y', list: pages['image stores after'] });
+  check('an answer after the user left changes nothing', 'another page', p.$('#ajaxPageWrapper').text());
+  check('no error', [], p.errors);
+
+  await imageStoresPage(pages['image stores named']);
+  check('a name with a tag and quotes is text in the list', [['12', tagged], 0], [p.column(named, 0), p.$('#ajaxPageWrapper script').length]);
+  p.pick(named, tagged);
+  p.click(rename);
+  check('and in the dialog', [true, tagged, automatic], dialog());
+  check('no error', [], p.errors);
+
+  await imageStoresPage(pages['image stores viewer']);
+  check('image stores: without the right to edit there is no button, no dialog, no data and no selection', [2, 0, 0, 0, false],
+    [p.trs(named).length, p.$('.btn-actionbox').length, p.$('#imagestore-rename-modal').length, p.$('#' + named + ' tr[data-id]').length,
+      p.api(named).init().select]);
+  check('no error', [], p.errors);
 
   // ---------------------------------------------------- the installed software
   const software = 'host-installed-software-table';

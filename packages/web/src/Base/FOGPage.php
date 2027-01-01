@@ -764,6 +764,13 @@ abstract class FOGPage extends FOGBase
                 _('Storage Nodes'),
                 'fas fa-server'
             ],
+            // The stores that the folders of the nodes lead to (#4248).
+            // `imagestores` is plural for the reason given against apitokens
+            // below, and shows on storagenode.view (Authorization::NODE_ALIASES).
+            'imagestores' => [
+                _('Image Stores'),
+                'far fa-hard-drive'
+            ],
             // Sits with the storage entries because it decides what the
             // storage groups copy.
             'syncpath' => [
@@ -1379,7 +1386,7 @@ abstract class FOGPage extends FOGBase
                 'key' => 'infrastructure',
                 'label' => _('Infrastructure'),
                 'nodes' => [
-                    'storagegroup', 'storagenode', 'syncpath',
+                    'storagegroup', 'storagenode', 'imagestores', 'syncpath',
                     'remoteserver', 'network',
                 ],
             ],
@@ -2089,6 +2096,7 @@ abstract class FOGPage extends FOGBase
                 // Secure Boot and Boot PINs left the about list the same way.
             case 'secureboot':
             case 'bootpins':
+            case 'imagestores':
             case 'recyclebin':
                 $menu = [];
                 break;

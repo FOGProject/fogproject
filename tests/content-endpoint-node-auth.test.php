@@ -22,7 +22,8 @@
  * after it, so the earlier status must win. The MAC is built here with
  * hash_hmac(), not with the class's own helper. An IPv6 source in two text
  * forms matches; a node registered by host name is refused; a Bearer request
- * keeps the step 1 behavior even with node headers on it.
+ * keeps the step 1 behavior even with node headers on it. The replication
+ * address of a node (ADR 0076) is a source too, only with the node's own key.
  *
  * Needs no database.
  *
@@ -91,6 +92,8 @@ $nodes = [
     11 => ['ngmID' => 11, 'ngmIsEnabled' => '1', 'ngmIsMasterNode' => '0', 'ngmGroupID' => 2, 'ngmHostname' => '10.0.0.11', 'ngmRootPath' => $store],
     12 => ['ngmID' => 12, 'ngmIsEnabled' => '1', 'ngmIsMasterNode' => '0', 'ngmGroupID' => 1, 'ngmHostname' => 'fd00::c', 'ngmRootPath' => $store],
 ];
+/** @var array<int, string> $keys node ID => the public key it enrolled */
+$keys = [];
 $images = [
     10 => ['imagePath' => 'imgA', 'imageGeneration' => 4],
     20 => ['imagePath' => 'imgB', 'imageGeneration' => 1],
@@ -111,12 +114,15 @@ $io = [
     'readPool' => static function () use ($store): string {
         return $store;
     },
-    'rows' => function (string $sql, array $binds) use (&$nodes, &$images, $manifest, $tasks): array {
+    'rows' => function (string $sql, array $binds) use (&$nodes, &$keys, &$images, $manifest, $tasks): array {
         FogFakeDb::assertBindable($sql, $binds);
         if (false !== strpos($sql, 'FROM `tasks`')) {
             return array_values(array_filter($tasks, function ($r) use ($binds) {
                 return $r['taskReadTokenHash'] === $binds[':hash'];
             }));
+        }
+        if (false !== strpos($sql, 'FROM `nodeIdentities`')) {
+            return isset($keys[$binds[':id']]) ? [['niPublicKey' => $keys[$binds[':id']]]] : [];
         }
         if (false !== strpos($sql, 'FROM `nfsGroupMembers`') && isset($binds[':group'])) {
             $out = [];
@@ -196,7 +202,7 @@ $ask = function (array $q, array $over = [], array $io2 = [], $token = null) use
         ),
         'addr' => '10.0.0.7',
     ];
-    foreach (['id', 'time', 'mac', 'addr'] as $k) {
+    foreach (['id', 'time', 'mac', 'sig', 'addr'] as $k) {
         if (array_key_exists($k, $over)) {
             $peer[$k] = $over[$k];
         }
@@ -300,6 +306,43 @@ $r = $ask($q, ['addr' => '::ffff:10.0.0.7']);
 $t->check('403: an IPv4-mapped source is another text, and another address', 403 === $r['status']);
 $r = $ask($q, ['addr' => '']);
 $t->check('403: no source address', 403 === $r['status']);
+
+// The replication address of a node (ADR 0076).
+$pair = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+$public = openssl_pkey_get_details($pair)['key'];
+$signed = static function (array $q, string $id, string $addr) use ($pair, $now): array {
+    $text = "content\n{$q['op']}\n{$q['imageid']}\n{$q['nodeid']}\n" . ($q['path'] ?? '') . "\n$id\n$now";
+    openssl_sign($text, $sig, $pair, OPENSSL_ALGO_SHA256);
+    return ['signId' => $id, 'mac' => '', 'sig' => base64_encode($sig), 'addr' => $addr];
+};
+$nodes[7]['ngmReplicationIP'] = '198.51.100.7';
+$nodes[12]['ngmReplicationIP'] = 'fd01::c';
+$r = $ask($q, ['addr' => '198.51.100.7']);
+$t->check('403: the replication address with the shared secret', 403 === $r['status']);
+$keys = [7 => $public, 11 => $public, 12 => $public];
+foreach (['10.0.0.7' => 200, '198.51.100.7' => 200, '198.51.100.8' => 403, '::ffff:198.51.100.7' => 403, '' => 403] as $addr => $status) {
+    $r = $ask($q, $signed($q, '7', (string)$addr));
+    $t->check("$status: a signed pull of node 7 from '$addr'", $status === $r['status']);
+}
+$r = $ask($q, $signed($q, '12', '198.51.100.7'));
+$t->check('403: a signed pull from the replication address of another node', 403 === $r['status']);
+$r = $ask($q, $signed($q, '12', 'fd01:0:0::000c'));
+$t->check('200: a replication address in another IPv6 spelling', 200 === $r['status']);
+$r = $ask($q, ['sig' => base64_encode('x')] + $signed($q, '7', '198.51.100.7'));
+$t->check('401: a wrong signature from the replication address', 401 === $r['status']);
+$r = $ask($q, $signed($q, '11', '198.51.100.7'));
+$t->check('403: a node with no replication address', 403 === $r['status']);
+$nodes[7]['ngmIsEnabled'] = '0';
+$r = $ask($q, $signed($q, '7', '198.51.100.7'));
+$t->check('403: a disabled node from its replication address', 403 === $r['status']);
+$nodes[7]['ngmIsEnabled'] = '1';
+foreach (['', 'node7.lab'] as $bad) {
+    $nodes[7]['ngmReplicationIP'] = $bad;
+    $r = $ask($q, $signed($q, '7', '198.51.100.7'));
+    $t->check("403: the stored replication address is '$bad'", 403 === $r['status']);
+}
+unset($nodes[7]['ngmReplicationIP'], $nodes[12]['ngmReplicationIP']);
+$keys = [];
 foreach (['fd00::c', 'fd00:0:0:0:0:0:0:c', 'FD00::C'] as $form) {
     $r = $ask($q, ['signId' => '12', 'addr' => $form]);
     $t->check("200: the IPv6 source $form matches fd00::c", 200 === $r['status']);
@@ -465,6 +508,79 @@ unlink($idxDir);
 rename($idxDir . '-real', $idxDir);
 $r = $ask(['path' => 'd1.img'] + $qi);
 $t->check('404: op=index for a manifest file that has no index', 404 === $r['status'] && [] === $lines);
+
+// op=probe (#4248, ADR 0076): whether the folder of the image has the probe
+// file that the node made. Only the key of the node asks it.
+$probe = \FOG\Util\StoreId::probeName();
+$probeFile = "$store/imgA/$probe";
+$qp = ['op' => 'probe', 'imageid' => '10', 'nodeid' => '5', 'path' => $probe];
+$keys = [7 => $public, 11 => $public];
+$asks = static function (array $over = [], array $io2 = [], string $id = '7', string $addr = '10.0.0.7') use ($ask, $signed, $qp): array {
+    return $ask($over + $qp, $signed($over + $qp, $id, $addr), $io2);
+};
+$said = static function (bool $isSeen): array {
+    return ['status' => 200, 'type' => 'application/json', 'body' => $isSeen ? '{"seen":true}' : '{"seen":false}'];
+};
+$t->check('200: op=probe with no file: not seen', $said(false) === $asks());
+touch($probeFile);
+$t->check('200: op=probe with the file: seen', $said(true) === $asks() && [] === $lines);
+unlink($probeFile);
+$t->check('200: op=probe after it is gone: not seen', $said(false) === $asks());
+mkdir($probeFile);
+$t->check('200: op=probe for a folder with that name: not seen', $said(false) === $asks());
+rmdir($probeFile);
+symlink("$store/imgA/d1.img", $probeFile);
+$t->check('200: op=probe for a link with that name: not seen', $said(false) === $asks());
+unlink($probeFile);
+touch($probeFile);
+touch("$store/$probe");
+foreach (['', '/', 'imgA/../imgA', '..'] as $path) {
+    $images[10]['imagePath'] = $path;
+    $t->check("503: op=probe for the image path '$path', which is no image folder", 503 === $asks()['status']);
+}
+// "Not seen" lets the node delete files, so a master that cannot look says 503.
+$images[10]['imagePath'] = 'gone';
+$t->check('503: op=probe for a folder that is not there, such as after a lost mount', 503 === $asks()['status']);
+$images[10]['imagePath'] = 'imgA/d1.img';
+$t->check('503: op=probe for an image path that is a file', 503 === $asks()['status']);
+$images[10]['imagePath'] = 'imgA';
+if (0 !== posix_geteuid()) {
+    $mode = fileperms("$store/imgA") & 07777;
+    foreach ([0000, 0400, 0100] as $closed) {
+        chmod("$store/imgA", $closed);
+        $t->check(sprintf('503: op=probe for a folder of mode %04o', $closed), 503 === $asks()['status']);
+    }
+    chmod("$store/imgA", $mode);
+}
+$images[10]['imagePath'] = '/imgA/';
+$t->check('200: op=probe for an image path with slashes', $said(true) === $asks());
+$images[10]['imagePath'] = 'imgA';
+// The node asks so about a link on the way to the image folder.
+unlink($probeFile);
+$t->check('200: op=probe with the file above the image folder, in the pool: seen', $said(true) === $asks());
+rename("$store/$probe", dirname($store) . "/$probe");
+$t->check('200: op=probe with the file above the pool: not seen', $said(false) === $asks());
+rename(dirname($store) . "/$probe", "$store/$probe");
+touch($probeFile);
+unlink("$store/$probe");
+foreach (['d1.img', "sub/$probe", "../imgA/$probe", "/$probe", $probe . '0', '.fogstore-x', ''] as $path) {
+    $t->check("400: op=probe for the path '$path'", 400 === $asks(['path' => $path])['status']);
+}
+$t->check('401: op=probe with a wrong signature', 401 === $ask($qp, ['sig' => base64_encode('x')] + $signed($qp, '7', '10.0.0.7'))['status']);
+$t->check('401: op=probe with the signature of another path', 401 === $ask($qp, $signed(['path' => 'd1.img'] + $qp, '7', '10.0.0.7'))['status']);
+$t->check('401: op=probe with the shared secret, from a node with a key', 401 === $ask($qp)['status']);
+$t->check('403: op=probe from another address', 403 === $asks([], [], '7', '10.0.0.70')['status']);
+$t->check('403: op=probe from a node of another group', 403 === $asks([], [], '11', '10.0.0.11')['status']);
+$pulls['7|10'] = false;
+$t->check('403: op=probe for an image that the node does not pull', 403 === $asks()['status']);
+$pulls['7|10'] = true;
+$t->check('503: op=probe for a pool that cannot be read', 503 === $asks([], ['readPool' => static function (): string {
+    throw new \RuntimeException('the pool is off');
+}])['status']);
+$keys = [];
+$t->check('403: op=probe with the shared secret, from a node with no key', 403 === $ask($qp)['status']);
+$t->check('404: a Bearer request for op=probe is an unknown operation', 404 === $ask($qp, [], [], $token)['status']);
+unlink($probeFile);
 
 // A Bearer request keeps the step 1 behavior, node headers or not.
 $r = $ask(['op' => 'manifest', 'imageid' => '10'], [], [], $token);

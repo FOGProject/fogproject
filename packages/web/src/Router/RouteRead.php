@@ -663,7 +663,7 @@ final class RouteRead extends FOGBase
             }
             // v2 also bounds the classes that name no owner in a column.
             if (null !== $v2List) {
-                $scopeWhere = RouteQuery::_andWhere($scopeWhere, V2Scope::where($classname));
+                $scopeWhere = RouteQuery::_andWhere($scopeWhere, V2Scope::where($classname, $v2List['enrollmentState'] ?? 'pending'));
                 $scopeWhere = RouteQuery::_andWhere($scopeWhere, $v2List['where'] ?? null);
             }
             $data = FOGManagerController::complex(

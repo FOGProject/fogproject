@@ -81,6 +81,7 @@ class NodeReadSchema
         'imageGroupAssoc' => 'The groups an image belongs to',
         'storageNodePaths' => 'Node-local storage pools and configured defaults',
         'imageOnNode' => 'Per-node placement of images and active moves',
+        'imageStorePlaces' => 'Which folders are attached to one image store: a copy between two of them is skipped',
         'imageManifestFiles' => 'The manifest content.php serves and verify checks',
         'imageVerifications' => 'The verify rows of an image on a node',
         'imageCopyWaits' => 'The waits of the replicator: it reads a row before it reports a change',
@@ -165,6 +166,8 @@ class NodeReadSchema
             'hostADPass', 'hostADPassLegacy', 'hostProductKey', 'hostPubKey',
             'hostSecToken', 'hostSecTokenPrev', 'hostInfoKey'
         ],
+        // The ID in the file of a store. A node compares the attachments only.
+        'imageStorePlaces' => ['ispStoreID'],
         // The main server evaluates the report and its bound credential.
         'tasks' => ['taskFirmwareVerification'],
         // Not doFilePath and doFileGroups: a copy to a node asks where the

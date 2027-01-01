@@ -60,6 +60,13 @@ require_once $script;
  */
 class TestPull extends ImagePull
 {
+    // Another disk than the master. The question needs a database: see
+    // tests/image-pull-same-store-db.test.php.
+    protected function askMaster($target, \FOG\Service\ImagePullSource $src, int $imageID, string $folder): array
+    {
+        return [\FOG\Util\StoreProof::UNSEEN, ''];
+    }
+
     protected function copySpaceRefusal($node, int $imageID): ?array
     {
         return null;
@@ -588,8 +595,8 @@ $t->check(
 unlink($root . '/win11');
 
 // A planted temp-file symlink pointing outside, and a symlinked .fog-pull.
-mkdir($root . '/.fog-pull/10', 0700, true);
-symlink($outside . '/keep.txt', $root . '/.fog-pull/10/' . hash('sha256', 'd1p1.img') . '.part');
+mkdir($root . '/.fog-pull/10.7', 0700, true);
+symlink($outside . '/keep.txt', $root . '/.fog-pull/10.7/' . hash('sha256', 'd1p1.img') . '.part');
 $reset();
 $pass();
 $t->check(
@@ -741,19 +748,19 @@ $t->check(
     [] === TestPull::$records && [' * Image Win11: pull paused, continues next cycle'] === $log
 );
 $t->check(
-    'the time bound: one file was fetched and is staged (.ok and sidecar) in .fog-pull/10; nothing is live',
+    'the time bound: one file was fetched and is staged (.ok and sidecar) in .fog-pull/10.7; nothing is live',
     1 === count(array_filter($requests, function ($r) {
         return 'file' === $r['q']['op'];
     }))
     && 4 === count(preg_grep('#^\.fog-pull#', $filesBelow($root)))
-    && 2 === count(preg_grep('#^\.fog-pull/10/[0-9a-f]{64}\.ok(\.json)?$#', $filesBelow($root)))
+    && 2 === count(preg_grep('#^\.fog-pull/10\.7/[0-9a-f]{64}\.ok(\.json)?$#', $filesBelow($root)))
     && [] === preg_grep('/\.part$/', $filesBelow($root))
     && [] === preg_grep('#^win11/.#', $filesBelow($root))
 );
 $reset();
 $pass();
 $t->check(
-    'the next cycle resumes: 3 file requests, 4 moved, Verified, and .fog-pull/10 is gone',
+    'the next cycle resumes: 3 file requests, 4 moved, Verified, and .fog-pull/10.7 is gone',
     [' * Image Win11: pulled over HTTPS, 4 fetched, 0 kept'] === $log && $same()
     && 3 === count(array_filter($requests, function ($r) {
         return 'file' === $r['q']['op'];

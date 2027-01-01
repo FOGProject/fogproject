@@ -257,6 +257,11 @@ $did = static function ($version, array $request, array $env, $table) use ($call
         ][$table] ?? ['haID'];
 
         return array_map(static function (array $row) use ($drop) {
+            // Random per decision. Only 32 hex characters read as equal.
+            if (1 === preg_match('/^[a-f0-9]{32}$/D', (string)($row['aeDecisionVersion'] ?? ''))) {
+                $row['aeDecisionVersion'] = '32 hex';
+            }
+
             return array_diff_key($row, array_flip($drop));
         }, $pdo->query("SELECT * FROM `$table` ORDER BY 1")->fetchAll(\PDO::FETCH_ASSOC));
     };
@@ -301,7 +306,12 @@ foreach ($pairs as $name => list($one1, $two, $need, $scope, $table, $hidden)) {
     $full = $perms(implode(',', $need));
     $expected = 'enrollment approve' === $name ? 409 : 'ok';
     $t->check("$name: a caller with only " . implode(', ', $need) . ' passes', $expected === $same("$name with its permissions", $one1, $two, $full, $table)[0]);
-    $t->check("$name: an administrator passes", $expected === $same("$name as an administrator", $one1, $two, [], $table)[0]);
+    $admin = $same("$name as an administrator", $one1, $two, [], $table);
+    $t->check("$name: an administrator passes", $expected === $admin[0]);
+    if ('enrollment deny' === $name) {
+        $versions = array_column((array)$admin[2], 'aeDecisionVersion', 'aeID');
+        $t->check('a denial writes a version of 32 hex characters, on its row only: ' . json_encode($versions), '32 hex' === ($versions[701] ?? null) && '' === ($versions[704] ?? null));
+    }
     $got = $same("$name with no permission", $one1, $two, $perms('about.view'), $table);
     $t->check("$name: no permission is a 403 and writes nothing", 403 === $got[0] && 'no change' === $got[2]);
     foreach ($universe as $alone) {
@@ -697,24 +707,28 @@ foreach (
         '/agent-tokens?filter[hash]=canary-h1' => 'filter', '/agent-tokens?filter[hash][like]=c*' => 'filter', '/agent-tokens?sort=hash' => 'sort',
         '/agent-tokens?fields=hash' => 'fields', '/agent-tokens?filter[uses]=1' => 'filter', '/agent-tokens?filter[state]=active' => 'filter',
         '/agent-enrollments?filter[csr][like]=*' => 'filter', '/agent-enrollments?filter[cert]=x' => 'filter', '/agent-enrollments?sort=csr' => 'sort',
-        '/agent-enrollments?fields=cert' => 'fields', '/agent-enrollments?filter[state]=denied' => 'filter', '/agent-enrollments?sort=decidedBy' => 'sort',
+        '/agent-enrollments?fields=cert' => 'fields', '/agent-enrollments?sort=decidedBy' => 'sort',
         '/agent-enrollments?filter[conflictHosts]=2' => 'filter', '/agent-enrollments?filter[identity][like]=*' => 'filter',
     ] as $path => $parameter
 ) {
     $refused($path, $v2('GET', $path), 422, 'validation.unknown_field', $parameter);
 }
 $refused('an unknown parameter', $v2('GET', '/agent-enrollments?start=1'), 422, 'validation.unknown_field', 'start');
+$refused('another state', $v2('GET', '/agent-enrollments?filter[state]=issued'), 422, 'validation.invalid', 'filter');
+$r = $v2('GET', '/agent-enrollments?filter[state]=denied');
+$t->check('the denied view gives the denied rows only: ' . json_encode($ids($r)), [704] === $ids($r) && 1 === ($r['json']['page']['total'] ?? 0));
 
 // ---- the pending enrollments.
 $r = $v2('GET', '/agent-enrollments');
 $t->check('an administrator sees every pending one: ' . json_encode($ids($r)), [701, 702, 703, 705, 707] === $ids($r) && 5 === ($r['json']['page']['total'] ?? 0));
 $t->check('no request bytes and no certificate', false === strpos($r['body'], 'canary') && false === strpos($r['body'], '"csr"') && false === strpos($r['body'], '"cert"'));
 $rows = $byId($r);
-$t->check('the fields are the ones of v1', ['agentVersion', 'arch', 'conflictHosts', 'created', 'fingerprint', 'hostId', 'hostname', 'id', 'identity', 'os', 'reason', 'remoteIp', 'updated'] === (static function (array $keys) {
+$t->check('the fields are the ones of v1 and the decision', ['agentVersion', 'arch', 'conflictHosts', 'created', 'decided', 'decisionVersion', 'fingerprint', 'hostId', 'hostname', 'id', 'identity', 'os', 'reason', 'remoteIp', 'state', 'updated'] === (static function (array $keys) {
     sort($keys);
 
     return $keys;
 })(array_keys($rows[701] ?? [])));
+$t->check('a pending one has no decision version', array_key_exists('decisionVersion', $rows[701] ?? []) && [null] === array_values(array_unique(array_column($rows, 'decisionVersion'))));
 $t->check('the identity is an object', ['serial' => 's1'] === ($rows[701]['identity'] ?? null) && false !== strpos($r['body'], '"identity":{}'));
 $t->check('no host is null', array_key_exists('hostId', $rows[703] ?? []) && null === $rows[703]['hostId']);
 $t->check('a conflict names its hosts', [2, 912] === array_column($rows[705]['conflictHosts'] ?? [], 'id') && 'own-b' === $rows[705]['conflictHosts'][1]['name'] && [] === $rows[701]['conflictHosts']);

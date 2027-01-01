@@ -144,7 +144,7 @@ return [
     ],
     'tables' => [
         'agentEnrollment' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `agentEnrollment` ( `aeID` int(11) NOT NULL AUTO_INCREMENT, `aeHostID` int(11) DEFAULT NULL, `aeFingerprint` varchar(64) NOT NULL DEFAULT \'\', `aeCSR` text NOT NULL, `aeIdentity` text NOT NULL DEFAULT \'\', `aeHostname` varchar(191) NOT NULL DEFAULT \'\', `aeOS` varchar(20) NOT NULL DEFAULT \'\', `aeArch` varchar(20) NOT NULL DEFAULT \'\', `aeAgentVersion` varchar(50) NOT NULL DEFAULT \'\', `aeRemoteIP` varchar(45) NOT NULL DEFAULT \'\', `aeReason` varchar(32) NOT NULL DEFAULT \'\', `aeState` varchar(16) NOT NULL DEFAULT \'pending\', `aeCert` text NOT NULL DEFAULT \'\', `aeCreated` datetime DEFAULT NULL, `aeUpdated` datetime DEFAULT NULL, `aeDecided` datetime DEFAULT NULL, `aeDecidedBy` varchar(191) NOT NULL DEFAULT \'\', `aeDecidedVia` varchar(16) NOT NULL DEFAULT \'\', PRIMARY KEY (`aeID`), UNIQUE KEY `aeFingerprint` (`aeFingerprint`), KEY `aeState` (`aeState`), KEY `aeHostID` (`aeHostID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `agentEnrollment` ( `aeID` int(11) NOT NULL AUTO_INCREMENT, `aeHostID` int(11) DEFAULT NULL, `aeFingerprint` varchar(64) NOT NULL DEFAULT \'\', `aeCSR` text NOT NULL, `aeIdentity` text NOT NULL DEFAULT \'\', `aeHostname` varchar(191) NOT NULL DEFAULT \'\', `aeOS` varchar(20) NOT NULL DEFAULT \'\', `aeArch` varchar(20) NOT NULL DEFAULT \'\', `aeAgentVersion` varchar(50) NOT NULL DEFAULT \'\', `aeRemoteIP` varchar(45) NOT NULL DEFAULT \'\', `aeReason` varchar(32) NOT NULL DEFAULT \'\', `aeState` varchar(16) NOT NULL DEFAULT \'pending\', `aeCert` text NOT NULL DEFAULT \'\', `aeCreated` datetime DEFAULT NULL, `aeUpdated` datetime DEFAULT NULL, `aeDecided` datetime DEFAULT NULL, `aeDecidedBy` varchar(191) NOT NULL DEFAULT \'\', `aeDecidedVia` varchar(16) NOT NULL DEFAULT \'\', `aeDecisionVersion` varchar(32) NOT NULL DEFAULT \'\', PRIMARY KEY (`aeID`), UNIQUE KEY `aeFingerprint` (`aeFingerprint`), KEY `aeState` (`aeState`), KEY `aeHostID` (`aeHostID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'aeID' => 'int(11) NOT NULL',
                 'aeHostID' => 'int(11) DEFAULT NULL',
@@ -164,6 +164,7 @@ return [
                 'aeDecided' => 'datetime DEFAULT NULL',
                 'aeDecidedBy' => 'varchar(191) NOT NULL DEFAULT \'\'',
                 'aeDecidedVia' => 'varchar(16) NOT NULL DEFAULT \'\'',
+                'aeDecisionVersion' => 'varchar(32) NOT NULL DEFAULT \'\'',
             ],
         ],
         'agentEnrollToken' => [
@@ -1194,7 +1195,7 @@ return [
             ],
         ],
         'imageStorePlaces' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `imageStorePlaces` ( `ispID` int(11) NOT NULL AUTO_INCREMENT, `ispNodeID` int(11) NOT NULL, `ispPath` longtext NOT NULL, `ispPathDigest` char(64) NOT NULL, `ispStoreID` char(32) NOT NULL, `ispCheckedTime` datetime NOT NULL, PRIMARY KEY (`ispID`), UNIQUE KEY `ispNodePath` (`ispNodeID`,`ispPathDigest`), KEY `ispStoreID` (`ispStoreID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageStorePlaces` ( `ispID` int(11) NOT NULL AUTO_INCREMENT, `ispNodeID` int(11) NOT NULL, `ispPath` longtext NOT NULL, `ispPathDigest` char(64) NOT NULL, `ispStoreID` char(32) NOT NULL, `ispCheckedTime` datetime NOT NULL, `ispAttachedStoreID` int(11) DEFAULT NULL, PRIMARY KEY (`ispID`), UNIQUE KEY `ispNodePath` (`ispNodeID`,`ispPathDigest`), KEY `ispStoreID` (`ispStoreID`), KEY `ispAttachedStoreID` (`ispAttachedStoreID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'ispID' => 'int(11) NOT NULL',
                 'ispNodeID' => 'int(11) NOT NULL',
@@ -1202,6 +1203,16 @@ return [
                 'ispPathDigest' => 'char(64) NOT NULL',
                 'ispStoreID' => 'char(32) NOT NULL',
                 'ispCheckedTime' => 'datetime NOT NULL',
+                'ispAttachedStoreID' => 'int(11) DEFAULT NULL',
+            ],
+        ],
+        'imageStores' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageStores` ( `istID` int(11) NOT NULL AUTO_INCREMENT, `istName` varchar(250) NOT NULL, `istStoreID` char(32) NOT NULL, `istCreatedTime` datetime NOT NULL, PRIMARY KEY (`istID`), UNIQUE KEY `istStoreID` (`istStoreID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'istID' => 'int(11) NOT NULL',
+                'istName' => 'varchar(250) NOT NULL',
+                'istStoreID' => 'char(32) NOT NULL',
+                'istCreatedTime' => 'datetime NOT NULL',
             ],
         ],
         'imageTypes' => [
@@ -1503,7 +1514,7 @@ return [
             ],
         ],
         'nfsGroupMembers' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `nfsGroupMembers` ( `ngmID` int(11) NOT NULL AUTO_INCREMENT, `ngmMemberName` varchar(250) NOT NULL DEFAULT \'\', `ngmMemberDescription` longtext NOT NULL DEFAULT \'\', `ngmIsMasterNode` char(1) NOT NULL DEFAULT \'\', `ngmGroupID` int(11) NOT NULL, `ngmRootPath` longtext NOT NULL, `ngmSSLPath` longtext NOT NULL DEFAULT \'\', `ngmFTPPath` longtext NOT NULL, `ngmMaxBitrate` varchar(25) DEFAULT NULL, `ngmHelloInterval` varchar(8) DEFAULT NULL, `ngmGraphColor` varchar(6) DEFAULT NULL, `ngmSnapinPath` longtext NOT NULL DEFAULT \'\', `ngmIsEnabled` char(1) NOT NULL DEFAULT \'\', `ngmHostname` varchar(250) NOT NULL, `ngmMaxClients` int(11) NOT NULL DEFAULT 0, `ngmBandwidthLimit` int(20) NOT NULL DEFAULT 0, `ngmUser` varchar(250) NOT NULL, `ngmPass` text NOT NULL DEFAULT \'\', `ngmKey` text NOT NULL DEFAULT \'\', `ngmInterface` varchar(25) NOT NULL DEFAULT \'\', `ngmGraphEnabled` tinyint(1) NOT NULL DEFAULT 1, `ngmWebroot` longtext NOT NULL DEFAULT \'\', `ngmSshPort` int(11) NOT NULL DEFAULT 0, `ngmFtpPort` int(11) NOT NULL DEFAULT 0, `ngmImagingBudget` int(11) NOT NULL DEFAULT 0, `ngmSyncCycleStart` datetime DEFAULT NULL, `ngmSyncCycleEnd` datetime DEFAULT NULL, `ngmTlsPin` varchar(64) NOT NULL DEFAULT \'\', `ngmServeHttps` tinyint(1) NOT NULL DEFAULT 1, `ngmPullHttps` tinyint(1) NOT NULL DEFAULT 0, `ngmAcceptUpload` tinyint(1) NOT NULL DEFAULT 0, `ngmIsExternal` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`ngmID`), UNIQUE KEY `ngmMemberName` (`ngmMemberName`), UNIQUE KEY `ngmMemberName_2` (`ngmMemberName`), KEY `new_index` (`ngmMemberName`), KEY `new_index2` (`ngmIsMasterNode`), KEY `new_index3` (`ngmGroupID`), KEY `new_index4` (`ngmIsEnabled`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `nfsGroupMembers` ( `ngmID` int(11) NOT NULL AUTO_INCREMENT, `ngmMemberName` varchar(250) NOT NULL DEFAULT \'\', `ngmMemberDescription` longtext NOT NULL DEFAULT \'\', `ngmIsMasterNode` char(1) NOT NULL DEFAULT \'\', `ngmGroupID` int(11) NOT NULL, `ngmRootPath` longtext NOT NULL, `ngmSSLPath` longtext NOT NULL DEFAULT \'\', `ngmFTPPath` longtext NOT NULL, `ngmMaxBitrate` varchar(25) DEFAULT NULL, `ngmHelloInterval` varchar(8) DEFAULT NULL, `ngmGraphColor` varchar(6) DEFAULT NULL, `ngmSnapinPath` longtext NOT NULL DEFAULT \'\', `ngmIsEnabled` char(1) NOT NULL DEFAULT \'\', `ngmHostname` varchar(250) NOT NULL, `ngmMaxClients` int(11) NOT NULL DEFAULT 0, `ngmBandwidthLimit` int(20) NOT NULL DEFAULT 0, `ngmUser` varchar(250) NOT NULL, `ngmPass` text NOT NULL DEFAULT \'\', `ngmKey` text NOT NULL DEFAULT \'\', `ngmInterface` varchar(25) NOT NULL DEFAULT \'\', `ngmGraphEnabled` tinyint(1) NOT NULL DEFAULT 1, `ngmWebroot` longtext NOT NULL DEFAULT \'\', `ngmSshPort` int(11) NOT NULL DEFAULT 0, `ngmFtpPort` int(11) NOT NULL DEFAULT 0, `ngmImagingBudget` int(11) NOT NULL DEFAULT 0, `ngmSyncCycleStart` datetime DEFAULT NULL, `ngmSyncCycleEnd` datetime DEFAULT NULL, `ngmTlsPin` varchar(64) NOT NULL DEFAULT \'\', `ngmServeHttps` tinyint(1) NOT NULL DEFAULT 1, `ngmPullHttps` tinyint(1) NOT NULL DEFAULT 0, `ngmAcceptUpload` tinyint(1) NOT NULL DEFAULT 0, `ngmIsExternal` tinyint(1) NOT NULL DEFAULT 0, `ngmReplicationIP` varchar(45) NOT NULL DEFAULT \'\', `ngmReplicationFallback` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`ngmID`), UNIQUE KEY `ngmMemberName` (`ngmMemberName`), UNIQUE KEY `ngmMemberName_2` (`ngmMemberName`), KEY `new_index` (`ngmMemberName`), KEY `new_index2` (`ngmIsMasterNode`), KEY `new_index3` (`ngmGroupID`), KEY `new_index4` (`ngmIsEnabled`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'ngmID' => 'int(11) NOT NULL',
                 'ngmMemberName' => 'varchar(250) NOT NULL DEFAULT \'\'',
@@ -1537,6 +1548,8 @@ return [
                 'ngmPullHttps' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'ngmAcceptUpload' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'ngmIsExternal' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'ngmReplicationIP' => 'varchar(45) NOT NULL DEFAULT \'\'',
+                'ngmReplicationFallback' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'nfsGroups' => [

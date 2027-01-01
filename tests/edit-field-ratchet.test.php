@@ -347,7 +347,8 @@ function ratchetExtraStates()
             'unchecked' => [
                 [
                     'isMaster' => 0, 'isEnabled' => 0, 'isGraphEnabled' => 0,
-                    'serveHttps' => 0, 'pullHttps' => 0
+                    'serveHttps' => 0, 'pullHttps' => 0,
+                    'replicationFallback' => 0
                 ],
                 'the General tab with every box unchecked and the other fields set'
             ]

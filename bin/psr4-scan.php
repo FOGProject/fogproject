@@ -222,6 +222,14 @@ const TABLE = [
     'StoreNodes' => 'Util',
     // The pass of FOGFileDeleter that gives each image store its ID (#4177).
     'StoreIdPass' => 'Util',
+    // Attaches the folders of the nodes to the image store records (#4248).
+    'StoreAttachments' => 'Util',
+    // Proves with a live file that two nodes have one image folder (#4248).
+    'StoreProof' => 'Util',
+    // The rules to list and to change those records (#4248).
+    'ImageStores' => 'Util',
+    // One minimum of free space for all storage pools of an image store (#4248).
+    'StoreMinimum' => 'Util',
     // Refuses one image store in two storage groups, at a save (#4177).
     'StoreClash' => 'Util',
     // What the storage node page shows of its image stores (#4177).
@@ -359,6 +367,7 @@ const TABLE = [
     'RouteImages' => 'Router',
     'RouteSnapinTransfer' => 'Router',
     'RouteStoragePools' => 'Router',
+    'RouteImageStores' => 'Router',
     'RoutePrinterCatalog' => 'Router',
     'RouteAgent' => 'Router',
     'RoutePreferences' => 'Router',
@@ -745,6 +754,8 @@ const TABLE = [
     'TaskingElement' => 'TaskHandling',
     'TaskQueue' => 'TaskHandling',
     'TaskError' => 'TaskHandling',
+    // Admission conflicts and confirmation of native task cancellation.
+    'TaskConflicts' => 'TaskHandling',
     // The boot token of a hostless task (forum 18086, ADR 0044): issues the
     // task from the boot menu and finds it again from every FOS endpoint.
     // Task machinery, beside TaskingElement, which calls it first.

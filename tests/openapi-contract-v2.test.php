@@ -650,6 +650,13 @@ $secrets = static function () use ($send, $note, $pdo) {
     $answered('the approval of no host', yield from $send('POST', '/agent-enrollments/{id}/actions/approve', 1), 409);
     $answered('a denial', yield from $send('POST', '/agent-enrollments/{id}/actions/deny', 1), 200);
     $answered('a second denial', yield from $send('POST', '/agent-enrollments/{id}/actions/deny', 1), 409);
+    $denied = yield from $send('GET', '/agent-enrollments', 0, '?filter[state]=denied');
+    $answered('the denied ones', $denied, 200);
+    $version = ['decisionVersion' => (string)(array_column((array)($denied['array']['data'] ?? []), 'decisionVersion', 'id')[1] ?? '')];
+    $reopen = '/agent-enrollments/{id}/actions/allow-again';
+    $answered('allow again', yield from $send('POST', $reopen, 1, '', $version), 200);
+    $answered('a denial once more', yield from $send('POST', '/agent-enrollments/{id}/actions/deny', 1), 200);
+    $answered('a stale version', yield from $send('POST', $reopen, 1, '', $version), 409);
     $pdo->prepare('INSERT INTO `hostAgents` (`haHostID`, `haOS`, `haFingerprint`) VALUES (1, ?, ?)')->execute(['cfwos', str_repeat('c', 64)]);
     $seat = '/hosts/{id}/actions/remove-agent-seat';
     $answered('the end of a seat', yield from $send('POST', $seat, 1, '', ['os' => 'cfwos']), 204);

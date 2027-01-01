@@ -2381,6 +2381,9 @@ msgstr ""
 msgid "A scheduled task can only use the Auto multicast IP family"
 msgstr ""
 
+msgid "A scheduled task runs on every host of the group. To leave hosts out, start the task now."
+msgstr ""
+
 #, fuzzy
 msgid "A scheduled time is required"
 msgstr "Um nome de imagem é necessário!"
@@ -4904,6 +4907,9 @@ msgstr "Associação imagem"
 msgid "Assuming this is the intended host to resolve the MAC conflict"
 msgstr ""
 
+msgid "At least one host must stay in the task"
+msgstr ""
+
 #, php-format
 msgid "At most %d rows, without the header row."
 msgstr ""
@@ -5602,6 +5608,10 @@ msgid "Cancel queued snapins first"
 msgstr ""
 
 #, fuzzy
+msgid "Cancel selected tasks"
+msgstr "Delete Selected"
+
+#, fuzzy
 msgid "Cancel session"
 msgstr "Última versão"
 
@@ -5631,6 +5641,9 @@ msgstr ""
 msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
 
+msgid "Cancel this queued task before it starts?"
+msgstr ""
+
 msgid "Cancel this task and create a new one."
 msgstr ""
 
@@ -5641,6 +5654,10 @@ msgstr "tarefa cancelada"
 #, fuzzy
 msgid "Canceled due to new tasking."
 msgstr "Cancelado devido à nova tarefa."
+
+#, php-format
+msgid "Canceled tasks: %d. Review the form and submit it again."
+msgstr ""
 
 #, fuzzy
 msgid "Cannot Run"
@@ -6762,6 +6779,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Confirm new pin"
+msgstr "Ocorreu um erro de upload desconhecido. Código de retorno: "
+
+#, fuzzy
+msgid "Confirm one exact task to cancel."
 msgstr "Ocorreu um erro de upload desconhecido. Código de retorno: "
 
 #, fuzzy
@@ -14397,6 +14418,14 @@ msgstr ""
 msgid "Leave it out when the web UI uses a public or corporate certificate the host already trusts."
 msgstr ""
 
+#, fuzzy
+msgid "Leave out all busy hosts"
+msgstr "ativado"
+
+#, fuzzy
+msgid "Leave selected hosts out"
+msgstr "Aprovar Hosts selecionados"
+
 msgid "Leave them out"
 msgstr ""
 
@@ -18303,6 +18332,9 @@ msgstr "Nenhuma tarefa ativa encontrada para o Host"
 msgid "Other storage nodes are not shown"
 msgstr "Não foi possível ler arquivo temporário"
 
+msgid "Other tasks that you cannot see are also in the way."
+msgstr ""
+
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
 
@@ -20201,6 +20233,9 @@ msgstr ""
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
 
+msgid "Remove this queued computer from its multicast session? The session can end if this is its last participant."
+msgstr ""
+
 #, fuzzy
 msgid "Remove {0} selected"
 msgstr "Remover snapins selecionados"
@@ -20438,6 +20473,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Requested By"
+msgstr "Criado por"
+
+#, fuzzy
+msgid "Requested task"
 msgstr "Criado por"
 
 msgid "Requested, awaiting a pull"
@@ -20733,6 +20772,10 @@ msgstr "Gerenciamento de impressora"
 
 msgid "Retry incomplete hosts"
 msgstr ""
+
+#, fuzzy
+msgid "Retry task creation"
+msgstr "Registro de acolhimento"
 
 msgid "Retry? FOG deletes the files that are still in the folders confirmed at the start, also files that came back."
 msgstr ""
@@ -21934,8 +21977,20 @@ msgid "Select the secret and copy it by hand."
 msgstr ""
 
 #, fuzzy
+msgid "Select the task to cancel it."
+msgstr "foi atualizado com sucesso"
+
+#, fuzzy
+msgid "Select the tasks to cancel, or the hosts to leave out."
+msgstr "Nenhuma tarefa ativa encontrada para o Host"
+
+#, fuzzy
 msgid "Select two or more hosts"
 msgstr "Falha ao criar o Host"
+
+#, fuzzy
+msgid "Select valid host IDs."
+msgstr "Selecione um tipo de cron"
 
 #, fuzzy
 msgid "Selectable on"
@@ -21959,6 +22014,12 @@ msgstr "Removido"
 #, fuzzy
 msgid "Selected tasks canceled!"
 msgstr "foi atualizado com sucesso"
+
+msgid "Selecting group hosts requires reportTaskConflicts."
+msgstr ""
+
+msgid "Selection updated. Review the form and submit it again."
+msgstr ""
 
 msgid "Self-signed"
 msgstr ""
@@ -21994,6 +22055,9 @@ msgstr "nó de armazenamento inválido"
 #, fuzzy
 msgid "Send automaticStoragePool or storagePoolId, not both."
 msgstr "nó de armazenamento inválido"
+
+msgid "Send conflicts or reportTaskConflicts, not both."
+msgstr ""
 
 msgid "Send one of these fields: imageId, multicastSessionId."
 msgstr ""
@@ -24293,6 +24357,10 @@ msgid "Task Cancel Success"
 msgstr "usuário criado"
 
 #, fuzzy
+msgid "Task Conflict"
+msgstr "tarefa inválido"
+
+#, fuzzy
 msgid "Task History"
 msgstr "História imagem"
 
@@ -24472,6 +24540,10 @@ msgid "Task not created as there are no associated Tasks"
 msgstr ""
 
 #, fuzzy
+msgid "Task not found"
+msgstr "Registro não encontrado, erro: %s"
+
+#, fuzzy
 msgid "Task sent to"
 msgstr "Estado Task"
 
@@ -24521,6 +24593,10 @@ msgid "Tasking created for %d host"
 msgid_plural "Tasking created for %d hosts"
 msgstr[0] "tarefa iniciada"
 msgstr[1] "tarefa iniciada"
+
+#, fuzzy
+msgid "Tasking created for the hosts that were free"
+msgstr "tarefa iniciada"
 
 msgid "Tasks"
 msgstr "tarefas"
@@ -28619,6 +28695,9 @@ msgstr "tipo de tarefa não é válido"
 msgid "The request was refused"
 msgstr "Nenhum arquivo foi transferido"
 
+msgid "The requested task conflicts with existing work."
+msgstr ""
+
 #, fuzzy
 msgid "The requesting user was disabled or deleted."
 msgstr " não existe mais"
@@ -28923,6 +29002,10 @@ msgstr "Nenhum arquivo foi transferido"
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
 msgstr "Sem Imagem definida para este alojamento"
+
+#, fuzzy
+msgid "The selected hosts are unavailable. Review the selection and try again."
+msgstr "Não foi possível ler arquivo temporário"
 
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
@@ -29991,6 +30074,9 @@ msgstr " | Arquivo ou o caminho não pode ser alcançado"
 msgid "The task cannot run there, because the computer does not start FOS. Use the boot menu or the USB stick. For HTTPS netboot with a private CA, only the USB stick works, and only when this server has the folder %s. See \"HTTPS netboot with a certificate from a private CA\" below."
 msgstr ""
 
+msgid "The task changed. Refresh its details and confirm again."
+msgstr ""
+
 msgid "The task does not start: the FOG server could not read its database. This computer tries again at its next network boot."
 msgstr ""
 
@@ -30630,6 +30716,12 @@ msgstr ""
 #, fuzzy
 msgid "This computer has already joined the multicast session."
 msgstr "Falha ao criar tarefa"
+
+msgid "This computer is being imaged. Its disk may be unusable if the task is canceled."
+msgstr ""
+
+msgid "This computer is capturing an image. Stopping now can leave the capture incomplete."
+msgstr ""
 
 msgid "This computer is reserved for firmware maintenance. Register it when the reservation ends."
 msgstr ""
@@ -31692,6 +31784,9 @@ msgstr ""
 msgid "This software package is unavailable or disabled."
 msgstr ""
 
+msgid "This stops this computer’s multicast task. Its disk may be unusable. The session can end if this is its last participant."
+msgstr ""
+
 msgid "This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ."
 msgstr ""
 
@@ -31781,6 +31876,9 @@ msgstr ""
 msgid "This task deploys one edition of a WIM file. Its type cannot change to %s."
 msgstr ""
 
+msgid "This task involves firmware. Canceling cannot undo or safely interrupt firmware writes already in progress."
+msgstr ""
+
 msgid "This task is a Partclone image; it boots FOS, not WinPE."
 msgstr ""
 
@@ -31792,6 +31890,9 @@ msgid "This task is already forced to start."
 msgstr "Impressora já existe"
 
 msgid "This task is not waiting to start."
+msgstr ""
+
+msgid "This task may already be running. Cancel it?"
 msgstr ""
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
@@ -38037,10 +38138,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "Serviço Atualizado!"
-
-#, fuzzy
-#~ msgid "User not found"
-#~ msgstr "Registro não encontrado, erro: %s"
 
 #, fuzzy
 #~ msgid "WIM (WinPE imaging unavailable)"
