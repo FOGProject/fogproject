@@ -26,7 +26,7 @@ $db->exec("INSERT INTO os (osID,osName,osFamily) VALUES (9,'Windows 10','windows
 $db->exec("INSERT INTO imageTypes (imageTypeID,imageTypeName) VALUES (1,'Single Disk')");
 $db->exec("INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imageDetectOS,imageOSID)"
     . " VALUES (1,'capture','capture',1,1,NULL),(2,'other-image','other',1,0,9)");
-foreach ([1 => 2, 2 => 2, 3 => 1] as $id => $type) {
+foreach ([1 => 2, 2 => 2, 3 => 1, 4 => 2, 5 => 2] as $id => $type) {
     $statement->execute([$id, 'task-' . $id, $type, hash('sha256', $token)]);
 }
 $probe = [
@@ -62,6 +62,13 @@ $t->check('a reused device path with a different disk sequence is refused',
     null === CaptureOSAdmission::authorize($task, $image, $token, '/dev/vda', '82', null));
 $t->check('check-in has not changed the image OS',
     null === $db->query('SELECT imageOSID FROM images WHERE imageID = 1')->fetchColumn());
+$db->exec('UPDATE images SET imageOSID = 9 WHERE imageID = 1');
+$preserved = CaptureOSAdmission::authorize(new Task(4), new Image(1), $token, '/dev/vda', '81', $json);
+$t->check('a previously detected image retains its OS during recapture',
+    9 === ($preserved['osID'] ?? null) && 50 === ($preserved['detected']['osID'] ?? null)
+    && false === ($preserved['auto'] ?? null));
+$t->check('an unresolved web probe still refuses a recapture with detection enabled',
+    null === CaptureOSAdmission::authorize(new Task(5), new Image(1), $token, '/dev/vda', '81', $unclear));
 $db->exec('UPDATE images SET imageDetectOS = 0, imageOSID = 9 WHERE imageID = 1');
 $t->check('an image policy change invalidates the admitted automatic choice',
     null === CaptureOSAdmission::authorize($task, $image, $token, '/dev/vda', '81', null));

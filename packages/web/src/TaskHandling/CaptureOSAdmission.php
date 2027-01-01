@@ -61,7 +61,7 @@ final class CaptureOSAdmission extends FOGBase
                     'boot' => $row['taskReportTokenHash'],
                     'disk' => $disk,
                     'sequence' => $sequence,
-                    'auto' => 1 === (int)$row['imageDetectOS'],
+                    'auto' => 1 === (int)$row['imageDetectOS'] && (int)$row['imageOSID'] === 0,
                     'configuredOS' => (int)$row['imageOSID'],
                 ];
                 $stored = json_decode((string)$row['taskCaptureOS'], true);
@@ -88,7 +88,7 @@ final class CaptureOSAdmission extends FOGBase
                     }
                 }
                 $osID = $binding['auto'] ? ($choice['osID'] ?? 0) : $binding['configuredOS'];
-                if ($osID < 1) {
+                if ($osID < 1 || (1 === (int)$row['imageDetectOS'] && null === $choice)) {
                     return null;
                 }
                 $receipt = $binding + ['osID' => $osID, 'detected' => $choice, 'admitted' => false];
