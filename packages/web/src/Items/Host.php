@@ -3070,6 +3070,10 @@ class Host extends FOGController
                 $liveTask = $Task;
                 $Task = new Task();
             }
+            // Report the running FOS task before looking at queued work.
+            if ($TaskType->isImagingTask && ($running = $this->_runningFosTask())) {
+                throw new DeployRefused(self::activeTaskMessage($running));
+            }
             // A capture must not silently cancel queued snapins (forum 18325).
             // Refuse before the cancel block below, which would cancel them.
             // The refusal writes nothing, so it can stay this early; the
@@ -3101,10 +3105,6 @@ class Host extends FOGController
                         _('Choosing the target disk at the client does not support a multiple-disk image')
                     );
                 }
-            }
-            // A task running in FOS cannot be replaced (#4696).
-            if ($TaskType->isImagingTask && ($running = $this->_runningFosTask())) {
-                throw new DeployRefused(self::activeTaskMessage($running));
             }
             $activeImaging = new Task();
             $staleTask = null;
@@ -3815,7 +3815,7 @@ class Host extends FOGController
                             $legacy
                         );
                     });
-                } elseif ($TaskType->isDeploy || ($TaskType->isCapture && $cancelSnapins)) {
+                } elseif ($staleTask || $TaskType->isDeploy || ($TaskType->isCapture && $cancelSnapins)) {
                     self::$DB->transaction(static function () use ($cancelPrior, $Task, &$serverFault): void {
                         $cancelPrior();
                         if (!$Task->save()) {
