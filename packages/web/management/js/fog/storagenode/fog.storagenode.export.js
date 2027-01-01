@@ -25,6 +25,8 @@
         {data: 'serveHttps', visible: false},
         {data: 'pullHttps', visible: false},
         {data: 'acceptUpload', visible: false},
-        {data: 'isExternal', visible: false}
+        {data: 'isExternal', visible: false},
+        {data: 'replicationIP', visible: false},
+        {data: 'replicationFallback', visible: false}
     ]);
 })(jQuery);
