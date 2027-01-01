@@ -273,10 +273,12 @@ $out['store rows editor'] = $draw($storePage, '_storeRows', $storeList);
 $signIn(['*']);
 // ImageStores reads through the connection itself.
 $drawStores = static function (string $name, string $method) use ($db, $draw): string {
-    $store = static function (int $id, string $name, string $node, string $path): array {
-        return ['istID' => $id, 'istName' => $name, 'ngmID' => $id, 'ngmMemberName' => $node, 'ngmIsEnabled' => '1', 'ispPath' => $path];
+    // ImageStores and StoreMinimum both read these rows.
+    $store = static function (int $id, string $name, string $node, string $path, int $minFree): array {
+        return ['istID' => $id, 'istName' => $name, 'ngmID' => $id, 'ngmMemberName' => $node, 'ngmIsEnabled' => '1', 'ispPath' => $path,
+            'ispAttachedStoreID' => $id, 'ispNodeID' => $id, 'snpID' => $id, 'snpFtpPath' => $path, 'snpMinFree' => $minFree];
     };
-    $rows = [$store(5, $name, 'node<b>1</b>', '/a"b'), $store(6, '12', 'node2', '/images')];
+    $rows = [$store(5, $name, 'node<b>1</b>', '/a"b', 0), $store(6, '12', 'node2', '/images', 53687091200)];
     $db->rawConnection = new class($rows) {
         private $_rows;
         public function __construct(array $rows)
@@ -935,8 +937,8 @@ const load = async (html, options = {}) => {
   const dialog = () => [p.isShown('#imagestore-rename-modal'), p.$('#imagestore-name').val(), p.$('#imagestore-name').attr('placeholder')];
   const refusalText = () => p.$('#imagestore-refusal').text();
   await imageStoresPage(pages['image stores']);
-  check('image stores: a list with a name and the folders', [true, ['Name', 'Folders'], ['12', automatic]],
-    [p.isList(named), p.heads(named), p.sort(named, 0)]);
+  check('image stores: a list with a name, the folders and the minimum', [true, ['Name', 'Folders', 'Minimum free space'], ['12', automatic], ['12', automatic]],
+    [p.isList(named), p.heads(named), p.sort(named, 0), (p.sort(named, 2, 'desc'), p.column(named, 0))]);
   check('image stores: one button directly below the list, off with the hint', [1, true, true, first],
     [p.box(named).next('.btn-actionbox').find('button').length, p.$(rename).is('.btn-secondary.float-start')].concat(p.button(rename)));
   check('image stores: a click on any cell selects the row', works(named), eachCell(named));
@@ -972,8 +974,19 @@ const load = async (html, options = {}) => {
   p.pick(named, 'Main NAS', '12');
   p.click(rename);
   check('a name that reads as a number is kept as it is', [true, '12', 'node2: /images'], dialog());
+  const minFree = p.$('#imagestoreminfree');
+  const unit = p.$('#imagestoreunit');
+  check('with its minimum and the unit', ['50', 'GB'], [minFree.val(), unit.val()]);
   p.click(save);
-  check('and the other store is sent', { id: '6', name: '12' }, p.to('rename')[3]);
+  check('and the other store is sent, without the minimum that nobody changed', { id: '6', name: '12' }, p.to('rename')[3]);
+  p.refuse('rename', 400, 'No.');
+  unit.val('TB');
+  p.click(save);
+  check('a new unit is a change', { id: '6', name: '12', minfree: '50', unit: 'TB' }, p.to('rename')[4]);
+  p.refuse('rename', 400, 'No.');
+  minFree.val(' ');
+  p.click(save);
+  check('an empty minimum is a change', { id: '6', name: '12', minfree: '', unit: 'TB' }, p.to('rename')[5]);
   p.$('#ajaxPageWrapper').html('<p>another page</p>');
   p.answer('rename', { title: 'x', msg: 'y', list: pages['image stores after'] });
   check('an answer after the user left changes nothing', 'another page', p.$('#ajaxPageWrapper').text());

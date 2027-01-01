@@ -81,10 +81,115 @@ final class StoreAttachments extends FOGBase
                     self::_logError($e);
                 }
             }
+            StoreMinimum::alignAll();
             self::_removeUnused();
         } catch (\Throwable $e) {
             self::_logError($e);
         }
+    }
+
+    /**
+     * Attaches the folder of a pool that a user added just now, when it is the
+     * folder of a store that has another folder already. The proof is the one of
+     * the pass. When this cannot decide, the next pass does it.
+     *
+     * It signs in to nodes, so it does nothing in a transaction. A person waits,
+     * so it opens each session with StoreClash::LIMIT, and no new one after 30
+     * seconds. It throws nothing: the pool is there.
+     *
+     * @param int $nodeID the node
+     * @param int $poolID the pool
+     *
+     * @return string|null what the user reads, null when there is nothing to say
+     */
+    public static function attachPool(int $nodeID, int $poolID): ?string
+    {
+        if (NodeWrites::active() || self::$DB->hasActiveTransaction()) {
+            return null;
+        }
+        $storeID = null;
+        try {
+            $used = 'SELECT `ispAttachedStoreID` FROM `imageStorePlaces` WHERE `ispAttachedStoreID` IS NOT NULL';
+            $pool = self::_rows('SELECT `snpFtpPath` FROM `storageNodePaths` WHERE `snpID` = ? AND `snpNodeID` = ?', $poolID, $nodeID)[0] ?? null;
+            // With no store there is no reason to sign in.
+            if (null === $pool || [] === self::_rows("$used LIMIT 1")) {
+                return null;
+            }
+            $path = rtrim((string)$pool['snpFtpPath'], '/');
+            $end = hrtime(true) + 30e9;
+            $limit = StoreClash::LIMIT;
+            $why = null;
+            StoreNodes::refresh();
+            $id = null === StoreNodes::session($nodeID, $path, $why, $limit) ? null : StoreNodes::look($nodeID, $path, true);
+            if (null === $id) {
+                return self::_laterText('');
+            }
+            $store = self::_rows("$used AND `ispStoreID` = ? LIMIT 1", $id)[0] ?? null;
+            if (!StoreId::isId($id) || null === $store) {
+                return null;
+            }
+            $storeID = (int)$store['ispAttachedStoreID'];
+            StorePlaces::store($nodeID, $path, $id);
+            $isDifferent = false;
+            if (null === StoreMinimum::storeOf($poolID)) {
+                $others = array_filter(self::_attached($id), static function (array $other) use ($end, $limit): bool {
+                    $why = null;
+                    return hrtime(true) < $end && null !== StoreNodes::session($other['node'], $other['path'], $why, $limit);
+                });
+                foreach (self::_unattached() as $place) {
+                    if ($nodeID === $place['node'] && StorePlaces::spelled($path) === StorePlaces::spelled($place['path'])) {
+                        $isDifferent = !self::_attach($place, $others);
+                    }
+                }
+            } else {
+                // The own folder of the node can be attached with no pool record.
+                self::$DB->retryTransaction(static function () use ($storeID): void {
+                    StoreMinimum::lock($storeID);
+                    StoreMinimum::align($storeID);
+                });
+            }
+            if ($isDifferent) {
+                return self::_differentText(ImageStores::nameOf($storeID));
+            }
+            return $storeID === StoreMinimum::storeOf($poolID)
+                ? self::_attachedText($storeID)
+                : self::_laterText(ImageStores::nameOf($storeID));
+        } catch (\Throwable $e) {
+            self::_logError($e);
+            return self::_laterText('');
+        }
+    }
+
+    /** What the user reads for a folder that is attached. */
+    private static function _attachedText(int $storeID): string
+    {
+        $name = ImageStores::nameOf($storeID);
+        $minFree = StoreMinimum::values()[$storeID] ?? 0;
+        return ('' === $name
+            ? _('The folder is attached to an image store that FOG knows.')
+            : sprintf(_('The folder is attached to the image store %s.'), $name))
+            . ($minFree < 1 ? '' : ' ' . sprintf(
+                _('Each storage pool of this store has the minimum of free space %s.'),
+                self::formatByteSize($minFree)
+            ));
+    }
+
+    /** What the user reads for a folder with the ID of a store that is another folder. */
+    private static function _differentText(string $name): string
+    {
+        return ('' === $name
+            ? _('The folder has the ID of an image store that FOG knows, but it is a different folder, so FOG did not attach it.')
+            : sprintf(_('The folder has the ID of the image store %s, but it is a different folder, so FOG did not attach it.'), $name))
+            . ' ' . _('It is possibly a copy. To make it a store of its own, delete .fog-store-id and .fog-store-id.copy in it. Then click "Use as a new image store" for it on the page of this storage node.');
+    }
+
+    /** What the user reads when FOG could not decide. '' for a store with no name to show. */
+    private static function _laterText(string $name): string
+    {
+        return ('' === $name
+            ? _('FOG could not check now whether the folder is an image store that it knows.')
+            : sprintf(_('FOG could not compare the folder with the image store %s now.'), $name))
+            . ' ' . _('FOG tries again when the FOGFileDeleter service runs.');
     }
 
     /**
@@ -148,16 +253,17 @@ final class StoreAttachments extends FOGBase
      * Attaches one folder, when it shows its ID now and the store is new or the
      * proof is there.
      *
-     * @param array $place one of _unattached()
+     * @param array      $place  one of _unattached()
+     * @param array|null $others the attached folders to ask, null for each one
      *
-     * @return void
+     * @return bool false when the proof says that it is a different folder
      */
-    private static function _attach(array $place): void
+    private static function _attach(array $place, ?array $others = null): bool
     {
         if (!self::_isLive($place, $place['id']) || self::_attachFirst($place)) {
-            return;
+            return true;
         }
-        $others = array_filter(self::_attached($place['id']), static function (array $other) use ($place): bool {
+        $others = array_filter($others ?? self::_attached($place['id']), static function (array $other) use ($place): bool {
             return self::_isLive($other, $place['id']);
         });
         $seen = [] === $others ? [] : self::_ask($place, $others);
@@ -165,7 +271,7 @@ final class StoreAttachments extends FOGBase
         foreach ($others as $key => $other) {
             if (false === ($seen[$key] ?? null)) {
                 self::_logDifferent($place, $other);
-                return;
+                return false;
             }
             if (null === $proof && true === ($seen[$key] ?? null)) {
                 $proof = $other;
@@ -174,6 +280,7 @@ final class StoreAttachments extends FOGBase
         if (null !== $proof) {
             self::_attachBeside($place, $proof);
         }
+        return true;
     }
 
     /** Whether a folder shows an ID at this moment. */
@@ -224,8 +331,8 @@ final class StoreAttachments extends FOGBase
 
     /**
      * Attaches a folder to the store of another folder that is proven to be the
-     * same one. It writes nothing when one of the two records changed since the
-     * proof.
+     * same one, and gives all pools of the store one minimum. It writes nothing
+     * when one of the two records changed since the proof.
      *
      * @param array $place as _attach()
      * @param array $proof the attached folder
@@ -234,16 +341,23 @@ final class StoreAttachments extends FOGBase
      */
     private static function _attachBeside(array $place, array $proof): void
     {
-        self::_write(
-            'UPDATE `imageStorePlaces` AS `new` JOIN `imageStorePlaces` AS `proof` ON `proof`.`ispID` = ?'
-            . ' JOIN `imageStores` ON `istID` = `proof`.`ispAttachedStoreID`'
-            . ' SET `new`.`ispAttachedStoreID` = `istID`'
-            . ' WHERE `new`.`ispID` = ? AND `new`.`ispStoreID` = ? AND `new`.`ispAttachedStoreID` IS NULL'
-            . ' AND `istStoreID` = `new`.`ispStoreID`',
-            $proof['ispID'],
-            $place['ispID'],
-            $place['id']
-        );
+        self::$DB->retryTransaction(static function () use ($place, $proof): void {
+            // First, as StoreMinimum says: a new minimum must not miss this folder.
+            $store = self::_rows('SELECT `istID` FROM `imageStores` WHERE `istStoreID` = ? FOR UPDATE', $place['id'])[0] ?? null;
+            $changed = null === $store ? 0 : self::_write(
+                'UPDATE `imageStorePlaces` AS `new` JOIN `imageStorePlaces` AS `proof` ON `proof`.`ispID` = ?'
+                . ' JOIN `imageStores` ON `istID` = `proof`.`ispAttachedStoreID`'
+                . ' SET `new`.`ispAttachedStoreID` = `istID`'
+                . ' WHERE `new`.`ispID` = ? AND `new`.`ispStoreID` = ? AND `new`.`ispAttachedStoreID` IS NULL'
+                . ' AND `istStoreID` = `new`.`ispStoreID`',
+                $proof['ispID'],
+                $place['ispID'],
+                $place['id']
+            );
+            if ($changed > 0) {
+                StoreMinimum::align((int)$store['istID']);
+            }
+        });
     }
 
     /**
@@ -318,11 +432,13 @@ final class StoreAttachments extends FOGBase
      * @param string     $sql       the statement
      * @param int|string ...$values its values
      *
-     * @return void
+     * @return int how many rows it changed
      */
-    private static function _write(string $sql, ...$values): void
+    private static function _write(string $sql, ...$values): int
     {
-        self::$DB->link()->prepare($sql)->execute($values);
+        $statement = self::$DB->link()->prepare($sql);
+        $statement->execute($values);
+        return $statement->rowCount();
     }
 
     /** Logs once a day that two folders with one ID are not one folder. */

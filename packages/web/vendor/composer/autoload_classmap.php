@@ -699,6 +699,7 @@ return array(
     'FOG\\Util\\StoreClash' => $baseDir . '/src/Util/StoreClash.php',
     'FOG\\Util\\StoreId' => $baseDir . '/src/Util/StoreId.php',
     'FOG\\Util\\StoreIdPass' => $baseDir . '/src/Util/StoreIdPass.php',
+    'FOG\\Util\\StoreMinimum' => $baseDir . '/src/Util/StoreMinimum.php',
     'FOG\\Util\\StoreNodes' => $baseDir . '/src/Util/StoreNodes.php',
     'FOG\\Util\\StorePlaces' => $baseDir . '/src/Util/StorePlaces.php',
     'FOG\\Util\\StoreProof' => $baseDir . '/src/Util/StoreProof.php',

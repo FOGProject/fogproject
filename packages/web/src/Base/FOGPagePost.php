@@ -41,6 +41,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\FOGCron;
+use FOG\Util\StoragePools;
 
 trait FOGPagePost
 {
@@ -713,6 +714,33 @@ trait FOGPagePost
             $code,
             (string)json_encode(['error' => $error, 'title' => $title])
         );
+    }
+    /**
+     * The minimum of free space that was posted from minFreeInput(), in bytes.
+     * Empty is 0.
+     *
+     * @throws \RuntimeException code 400
+     *
+     * @return int
+     */
+    protected static function postedMinFree(): int
+    {
+        $number = trim((string)self::rawRequestParam('minfree', ''));
+        if ('' === $number) {
+            return 0;
+        }
+        $unit = StoragePools::UNITS[(string)self::rawRequestParam('unit', '')] ?? null;
+        $bytes = null !== $unit && 1 === preg_match('/\A\d{1,15}(?:\.\d{1,15})?\z/', $number)
+            ? round((float)$number * $unit)
+            : INF;
+        // (float)PHP_INT_MAX is one more than the largest integer.
+        if ($bytes >= (float)PHP_INT_MAX) {
+            throw new \RuntimeException(
+                _('Enter the minimum free space as a number, for example 50 or 1.5. The largest one is 8388607 TB.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        return (int)$bytes;
     }
     /**
      * Refuses a cancel request that does not have the cancelconfirm field.
