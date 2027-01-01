@@ -2976,6 +2976,8 @@ class Host extends FOGController
         // The task this call saved, for the same reason.
         $newTask = null;
         $capturePoolID = null;
+        // A task that is not imaging has neither.
+        $StorageGroup = $StorageNode = null;
         try {
             if (null !== $archiveGeneration && (!$isUnicastDeploy || $archiveGeneration < 0)) {
                 throw new DeployRefused(_('Select an archived generation only for a unicast deploy'));
