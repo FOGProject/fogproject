@@ -898,6 +898,14 @@ foreach (['ip' => '192.0.2.9', 'pass' => 'typed'] as $key => $value) {
 $probe->probes = 0;
 list($status) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed', 'fog_base' => json_encode($base)] + $form));
 $t->check("limited user: an address the save skips is not contacted [$status, {$probes()} probes]", 202 === $status && 0 === $probes());
+// The answer is the same when another node uses that address (#4688).
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`)'
+    . " VALUES (77, 'othernode', 1, '192.0.2.9', '/images', '/images', 'u', 'p')"
+);
+list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed', 'fog_base' => json_encode($base)] + $form));
+$t->check("limited user: a used address the save skips reads the same [$status $error]", 202 === $status && '192.0.2.9' !== efdRow($pdo, 'nfsGroupMembers', 'ngmID')['ngmHostname']);
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 77');
 efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost($form));
 $t->check("limited user: the stored node is contacted [{$probes()} probes]", $probes() > 0);
 $probe->probes = 0;
