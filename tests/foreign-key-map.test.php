@@ -619,6 +619,8 @@ $expected = [
     // (gh3128-current-move-jobs). `work` and CASCADE both ways.
     'imageMoveJobs.imjImageID',
     'imageMoveJobs.imjNodeID',
+    // The last screen of a task (gh4012-task-screens). `work` and CASCADE.
+    'taskScreens.tscTaskID',
     // Plugin groups, named for the plugin rather than numbered. Each
     // lands in that plugin's own repo, in an appended step of its
     // manager's schema(); see fog-plugins tests/foreign-keys.test.php,

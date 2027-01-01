@@ -1933,7 +1933,9 @@ class MulticastSession extends FOGController
      */
     public static function withPortLock(callable $fn)
     {
-        $lockName = 'fog_mc_port';
+        // A lock name counts for the whole database server, so it carries the
+        // database: two FOG servers on one of them do not wait for each other.
+        $lockName = 'fog_mc_port_' . md5(self::$DB->dbName());
         $link = self::$DB->link();
         try {
             $held = $link->prepare(
