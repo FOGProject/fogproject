@@ -103,6 +103,7 @@ $edits = [
     ['snapinpath' => '/other'],
     ['sslpath' => '/other'],
     ['webroot' => '/other'],
+    ['replicationIP' => '198.51.100.7'],
     ['ip' => '192.0.2.7', 'pass' => 'stored'],
     ['user' => 'root', 'pass' => 'stored'],
     ['pass' => 'other'],

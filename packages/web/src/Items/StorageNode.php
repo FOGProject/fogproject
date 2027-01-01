@@ -91,6 +91,7 @@ class StorageNode extends FOGController
         'snapinpath',
         'sslpath',
         'ip',
+        'replicationIP',
         'webroot',
         'user',
         'pass',
