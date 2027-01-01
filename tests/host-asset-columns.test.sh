@@ -72,4 +72,34 @@ assert.deepEqual(draws, [false, true]);
 const register = source.slice(source.indexOf('$.fn.registerTable = function(onSelect, opts) {'));
 assert.ok(register.indexOf('fogHostAssetColumns($(this), opts);') < register.indexOf("on('xhr.dt.fogsb'"));
 console.log('PASS: hidden host asset columns stay filterable');
+
+// Three new columns at position 9, in layouts that an older release saved.
+const at = source.indexOf('function fogAddColumnsToState(state, added) {');
+assert.notEqual(at, -1);
+const addColumns = vm.runInNewContext('(' + source.slice(at, source.indexOf('\n}', at) + 2) + ')');
+const added = {at: 9, count: 3, width: 'percent'};
+// Nine columns, and three hidden asset columns. The person moved the last
+// asset column to the front, hid column 2 and sorted by the first asset column.
+const old = () => ({
+  columns: [11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => ({visible: i < 9 && i !== 2, was: i})),
+  colReorder: [11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  order: [[9, 'asc'], [0, 'desc']],
+  fogColWidths: {percent: 0.4, host: 0.1}
+});
+const state = addColumns(old(), added);
+assert.equal(state.columns.length, 15);
+assert.deepEqual([...state.colReorder].sort((a, b) => a - b), [...Array(15).keys()]);
+state.colReorder.forEach((index, i) => {
+  const was = state.columns[i].was;
+  assert.equal(index, was === undefined ? index : was < 9 ? was : was + 3);
+  assert.equal(state.columns[i].visible, index < 12 && index !== 2);
+});
+assert.equal(JSON.stringify(state.order), '[[12,"asc"],[0,"desc"]]');
+assert.equal(JSON.stringify(state.fogColWidths), '{"host":0.1}');
+// A layout of this release, a list with no new columns, and no layout.
+const now = Object.assign(old(), {fogAddedColumns: 3});
+assert.equal(addColumns(now, added).columns.length, 12);
+assert.equal(addColumns(old(), undefined).columns.length, 12);
+assert.equal(addColumns(null, added), null);
+console.log('PASS: an old layout shows the new columns and keeps the rest');
 NODEEOF

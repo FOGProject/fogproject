@@ -78,7 +78,7 @@ const DOCS = 'https://docs.fogproject.org/en/latest/kb/troubleshooting/black-scr
 const TEXT = 'FOG sent the boot files at 2026-12-30 10:05:12 CST. FOS has not reported back.';
 const row = (id, noReport) => ({id, hostid: 3, hostname: 'lab' + id, hostLabel: '', tasktypename: 'Deploy',
   imagename: '', storagenodename: '', createdBy: '', taskstatename: 'Queued', taskstateicon: 'bookmark',
-  scheduledStartTime: '', checkInTime: '', percent: '', isForced: '0', typeID: 1, stateID: 1, noReport});
+  scheduledStartTime: '', checkInTime: '', percent: '', timeRemaining: '', dataCopied: '', bpm: '', isForced: '0', typeID: 1, stateID: 1, noReport});
 
 // The Active Tasks tab. The server answers later, as a real one does.
 async function open(who, rows, change) {

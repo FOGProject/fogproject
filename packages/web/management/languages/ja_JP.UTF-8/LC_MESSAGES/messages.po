@@ -6565,6 +6565,9 @@ msgstr "連続配信失敗件数（再試行終了後）"
 msgid "Contains"
 msgstr ""
 
+msgid "Continue"
+msgstr ""
+
 msgid "Converged"
 msgstr "収束済み"
 
@@ -8373,6 +8376,9 @@ msgstr ""
 #, fuzzy
 msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to: inside \"shares\", a missing users, groups or roles clears that list, so send back the ids that the GET gave to keep them. A share with a user or group outside your sites always stays, and you cannot add one. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
 msgstr "片方だけ、または両方を送信できます。「指定なし」と「空」は異なります。リクエスト本文に \"shares\" キーがなければ共有先一覧は変更されませんが、空のリストを指定すると「誰とも共有しない」ことになり、一覧がクリアされます。共有先は追加ではなく一覧全体が置き換えられます。共有操作自体に権限は不要です。既に指定可能なユーザーの選択肢に名前付き項目を追加するだけだからです。ただし、GLOBAL フィルターの編集には savedfilter.edit 権限が必要です。"
+
+msgid "Elapsed / Left"
+msgstr ""
 
 msgid "Email"
 msgstr "メール"
@@ -17302,8 +17308,15 @@ msgstr "パスは許可されていません"
 msgid "Pattern"
 msgstr ""
 
+#, fuzzy
+msgid "Pause"
+msgstr "一時停止"
+
 msgid "Pause Reload"
 msgstr "再読み込みを一時停止"
+
+msgid "Pause or continue the automatic refresh of all the task lists"
+msgstr ""
 
 msgid "Paused"
 msgstr "一時停止"
@@ -22202,6 +22215,10 @@ msgid "Storage group"
 msgstr "ストレージグループ"
 
 #, fuzzy, php-format
+msgid "Storage group %d"
+msgstr "ストレージグループ"
+
+#, fuzzy, php-format
 msgid "Storage group %s:"
 msgstr "ストレージグループ"
 
@@ -24713,6 +24730,10 @@ msgid "The folder of the image cannot be moved."
 msgstr "ファイルを読み取れません"
 
 #, fuzzy
+msgid "The folder of the image contains the folder of another image, so a capture would remove the files of that image. Change the image path to a folder of its own."
+msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォルダーがあるため、%1$s をキャプチャすると %2$s のファイルが削除されます。%1$s のイメージパスを専用のフォルダーに変更してください。"
+
+#, fuzzy
 msgid "The folder of the image has a link or a special file."
 msgstr "このサーバーには %s がありません"
 
@@ -24725,6 +24746,14 @@ msgstr "ファイルまたはパスにアクセスできません"
 
 msgid "The folder of the image has no files, or it has a link, a special file or a name that FOG cannot move."
 msgstr ""
+
+#, fuzzy
+msgid "The folder of the image is, holds or is part of the image store of a storage node, so a capture would remove files that this store needs. Change the image path to a folder of its own. Nothing was moved or deleted."
+msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォルダーがあるため、%1$s をキャプチャすると %2$s のファイルが削除されます。%1$s のイメージパスを専用のフォルダーに変更してください。"
+
+#, fuzzy
+msgid "The folder of the image is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture would remove the files of that image. Change the image path to a folder of its own. Nothing was moved or deleted."
+msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォルダーがあるため、%1$s をキャプチャすると %2$s のファイルが削除されます。%1$s のイメージパスを専用のフォルダーに変更してください。"
 
 msgid "The folder or the file changed after Read file. Click Read file again, then select the index."
 msgstr ""
@@ -25125,9 +25154,18 @@ msgstr "インポート済みのルート CA 証明書を削除しました。"
 msgid "The image OS does not exist."
 msgstr "ファイルが存在しません"
 
+msgid "The image already has a capture task on another host. That task must end or be canceled first."
+msgstr ""
+
 #, fuzzy
 msgid "The image assignment could not be saved."
 msgstr "アーカイブを読み取れませんでした。"
+
+msgid "The image cannot be deployed now. FOG moves its files to another storage pool, and no other storage node that this deploy can use can serve it. Try again when the move is done."
+msgstr ""
+
+msgid "The image cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node that this deploy can use can serve it."
+msgstr ""
 
 #, fuzzy
 msgid "The image cannot move now, or it moves already. `error` says why. Nothing changed."
@@ -25194,6 +25232,13 @@ msgstr "署名サービスを利用できないため、変更はありません
 msgid "The image has no path or no image type."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
 
+msgid "The image has no verified copy in the storage group that this deploy would use (policy Require Verified)"
+msgstr ""
+
+#, fuzzy
+msgid "The image has no verified copy on any storage node (policy Require Verified)"
+msgstr "ファイルまたはパスにアクセスできません"
+
 msgid "The image id as a string in a list, an empty string when the session has none. A single GET of a session that has an image replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
 
@@ -25218,7 +25263,14 @@ msgstr "ファイルまたはパスにアクセスできません"
 msgid "The image is not enabled."
 msgstr "イメージが有効ではありません"
 
+#, fuzzy
+msgid "The image is not replicated to the storage group that this task would use"
+msgstr "このストレージグループにはイメージがレプリケーションされていません"
+
 msgid "The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+msgid "The image is not verified on the storage node that this deploy would use; the deploy is refused (policy Require Verified)"
 msgstr ""
 
 #, fuzzy, php-format
@@ -25381,6 +25433,10 @@ msgstr "この項目は対象ホストの有効なレコードではありませ
 
 #, fuzzy
 msgid "The image that was deployed, also when it uses the WIM file of another image."
+msgstr "この項目は対象ホストの有効なレコードではありません。"
+
+#, fuzzy
+msgid "The image uses the WIM file of another image, so only a unicast deploy can use it."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
 
 #, fuzzy

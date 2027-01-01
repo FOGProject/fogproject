@@ -23,6 +23,7 @@ use FOG\Managers\RemoteImageManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
+use FOG\Util\DeployPolicy;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageMoveJob;
@@ -1162,6 +1163,12 @@ class Image extends FOGController
                             $this->get('name')
                         );
                     }
+                    // The user may not see this image itself (#4673).
+                    $text = DeployPolicy::scopedText(
+                        $text,
+                        _('The folder of the image contains the folder of another image, so a capture would remove the files of that image. Change the image path to a folder of its own.'),
+                        ['image' => (int)$this->get('id')]
+                    );
                     throw new ImageProtected($text, HTTPResponseCodes::HTTP_BAD_REQUEST);
                 }
             }
@@ -1641,6 +1648,17 @@ class Image extends FOGController
                     $this->get('name')
                 );
             }
+        }
+        // The user may not see this image itself (#4673). The text about a
+        // deleted image has its own rule: _deletedText().
+        if (!$other['deleted']) {
+            $text = DeployPolicy::scopedText(
+                $text,
+                isset($other['store'])
+                    ? _('The folder of the image is, holds or is part of the image store of a storage node, so a capture would remove files that this store needs. Change the image path to a folder of its own. Nothing was moved or deleted.')
+                    : _('The folder of the image is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture would remove the files of that image. Change the image path to a folder of its own. Nothing was moved or deleted.'),
+                ['image' => (int)$this->get('id')]
+            );
         }
         throw new ImageProtected($text, HTTPResponseCodes::HTTP_BAD_REQUEST);
     }

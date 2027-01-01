@@ -323,6 +323,9 @@ class DeployPolicy extends FOGBase
      * The hand-off check stays the guarantee for the node FOS is given.
      * Under Off and Warn it does nothing and runs no query.
      *
+     * The refusal does not name an image that the user may not see: see
+     * scopedText().
+     *
      * @param object $Image The image the tasks deploy.
      *
      * @throws DeployRefused When no node of any of its groups is verified.
@@ -344,10 +347,14 @@ class DeployPolicy extends FOGBase
         $imageID = (int)$Image->get('id');
         if (count(self::verifiedNodeIDs($imageID, $nodeIDs)) < 1) {
             throw new DeployRefused(
-                sprintf(
-                    _('Image %s has no verified copy on any storage node (policy Require Verified)'),
-                    WimEdition::shownName($imageID, (string)$Image->get('name'))
-                ) . self::_whyUnchecked($imageID)
+                self::scopedText(
+                    sprintf(
+                        _('Image %s has no verified copy on any storage node (policy Require Verified)'),
+                        WimEdition::shownName($imageID, (string)$Image->get('name'))
+                    ) . self::_whyUnchecked($imageID),
+                    _('The image has no verified copy on any storage node (policy Require Verified)'),
+                    ['image' => WimEdition::shownID($imageID)]
+                )
             );
         }
     }
@@ -402,6 +409,10 @@ class DeployPolicy extends FOGBase
      * Warn is not written here. That line belongs to warnIfUnverified(), at
      * the one point every deploy passes.
      *
+     * The refusal always names the image and the node, for the machine paths.
+     * Where a user gets the text, call assertTaskVerified() or
+     * assertSessionVerified().
+     *
      * @param object $Image       The image the task deploys.
      * @param object $StorageNode The node the task would use.
      * @param bool   $isMulticast True when the node is a session's master.
@@ -424,11 +435,52 @@ class DeployPolicy extends FOGBase
         }
     }
     /**
-     * The check when a named multicast session is made or changed (#4643).
+     * The text of a refusal, for the user who gets it (#4647).
      *
-     * The refusal names the image and the node. A user who may not see one of
-     * them gets a sentence without names, and without the reason of
-     * _whyUnchecked().
+     * A user can start a task that uses an object they may not see. One
+     * hidden object removes every name. The text with the names then goes to
+     * the fault log, so an administrator can still find it.
+     *
+     * @param string $named   The text with the names.
+     * @param string $unnamed The text without the names of $objects.
+     * @param array  $objects The objects to ask about: node => id.
+     *
+     * @return string
+     */
+    public static function scopedText($named, $unnamed, array $objects)
+    {
+        foreach ($objects as $node => $id) {
+            if (!Authorization::objectInScope($node, $id)) {
+                self::logFault($named);
+                return $unnamed;
+            }
+        }
+        return $named;
+    }
+    /**
+     * The check on the node a listener chose for a task: assertNodeVerified()
+     * with a text for the user (#4647).
+     *
+     * @param object $Image       The image the task deploys.
+     * @param object $StorageNode The node the task would use.
+     *
+     * @throws DeployRefused Under Require Verified, for an unverified copy.
+     *
+     * @return void
+     */
+    public static function assertTaskVerified($Image, $StorageNode)
+    {
+        self::_assertVerifiedForUser(
+            $Image,
+            $StorageNode,
+            false,
+            _('The image is not verified on the storage node that this deploy would use; the deploy is refused (policy Require Verified)')
+        );
+    }
+    /**
+     * The check on the master node of a multicast session, when the session
+     * or its tasks are made or changed (#4643): assertNodeVerified() with a
+     * text for the user.
      *
      * @param object $Image       The image the session sends.
      * @param object $StorageNode The node that sends it.
@@ -439,16 +491,43 @@ class DeployPolicy extends FOGBase
      */
     public static function assertSessionVerified($Image, $StorageNode)
     {
+        self::_assertVerifiedForUser(
+            $Image,
+            $StorageNode,
+            true,
+            _('The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)')
+        );
+    }
+    /**
+     * assertNodeVerified(), with the refusal put through scopedText().
+     *
+     * @param object $Image       The image.
+     * @param object $StorageNode The node.
+     * @param bool   $isMulticast True when the node is a session's master.
+     * @param string $unnamed     The refusal without names.
+     *
+     * @throws DeployRefused Under Require Verified, for an unverified copy.
+     *
+     * @return void
+     */
+    private static function _assertVerifiedForUser(
+        $Image,
+        $StorageNode,
+        $isMulticast,
+        $unnamed
+    ) {
         try {
-            self::assertNodeVerified($Image, $StorageNode, true);
+            self::assertNodeVerified($Image, $StorageNode, $isMulticast);
         } catch (DeployRefused $e) {
-            if (Authorization::objectInScope('storagenode', $StorageNode->get('id'))
-                && Authorization::objectInScope('image', $Image->get('id'))
-            ) {
-                throw $e;
-            }
             throw new DeployRefused(
-                _('The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)')
+                self::scopedText(
+                    $e->getMessage(),
+                    $unnamed,
+                    [
+                        'image' => WimEdition::shownID((int)$Image->get('id')),
+                        'storagenode' => $StorageNode->get('id')
+                    ]
+                )
             );
         }
     }

@@ -158,9 +158,9 @@ $t->check(
     && false === strpos(rowActionsBody($taskPhp, '_activePane'), 'Force Start')
 );
 $t->check(
-    'Force start selected sits in the pane buttons, for task.task and a type it takes, secondary',
+    'Force start selected sits in the pane buttons, for task.task and a type it takes, amber on the left',
     1 === preg_match(
-        "/'active' === \\\$sub && self::_mayTaskAny\(self::FORCEABLE_TYPES\)\) \{\s*\\\$buttons \.= self::makeButton\(\s*'force-start-selected-' \. \\\$suffix,\s*_\('Force start selected'\),\s*'btn btn-secondary force-start-selected float-end'/s",
+        "/'active' === \\\$sub && self::_mayTaskAny\(self::FORCEABLE_TYPES\)\) \{\s*\\\$buttons \.= self::makeButton\(\s*'force-start-selected-' \. \\\$suffix,\s*_\('Force start selected'\),\s*'btn btn-warning force-start-selected float-start'/s",
         rowActionsBody($taskPhp, '_paneButtons')
     )
 );

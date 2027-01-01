@@ -8715,10 +8715,12 @@ abstract class FOGPage extends FOGBase
      *                            baselined error for saying so.
      * @param string     $open    The id of the tab to open. The first tab opens
      *                            when this is '' or names no tab.
+     * @param string     $list    The title of a list. With it, the tabs are a
+     *                            list on the left, as on an Overview page.
      *
      * @return string
      */
-    public static function tabFields($tabData, $obj = -1, $open = '')
+    public static function tabFields($tabData, $obj = -1, $open = '', $list = '')
     {
         // Allow commonized tab data hooks.
         global $node;
@@ -8776,10 +8778,42 @@ abstract class FOGPage extends FOGBase
                 $activeId = $open;
             }
         }
+        if ('' !== $list) {
+            // A group of tabs (the plugins) has no menu here: its tabs are
+            // items of the list too.
+            $items = [];
+            foreach ($tabData as $entry) {
+                $items = array_merge($items, $entry['tabs']['tabData'] ?? [$entry]);
+            }
+            $activeId = $activeId ?: ($items[0]['id'] ?? '');
+            echo '<div class="row row-gap-3 fog-tab-list">';
+            echo '<div class="col-lg-auto">';
+            echo '<div class="card card-primary card-outline">';
+            echo '<div class="card-header"><h4 class="card-title">'
+                . \Initiator::e($list) . '</h4></div>';
+            echo '<div class="card-body p-2">';
+            echo '<div class="list-group list-group-flush" role="tablist" aria-orientation="vertical">';
+            foreach ($items as $item) {
+                $isActive = ($activeId === $item['id']);
+                echo '<a class="list-group-item list-group-item-action d-flex'
+                    . ' justify-content-between align-items-center gap-3'
+                    . ($isActive ? ' active' : '')
+                    . '" href="#' . $item['id']
+                    . '" data-bs-toggle="tab" role="tab" aria-selected="'
+                    . ($isActive ? 'true' : 'false') . '">'
+                    . $item['name'] . '</a>';
+            }
+            echo '</div></div></div></div>';
+            echo '<div class="col-lg">';
+        }
         echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header p-0 border-bottom-0">';
-        echo '<ul class="nav nav-tabs" role="tablist">';
-        foreach ($tabData as &$entry) {
+        // The list is in place of this row.
+        $row = '' === $list ? $tabData : [];
+        echo '' === $list
+            ? '<div class="card-header p-0 border-bottom-0">'
+                . '<ul class="nav nav-tabs" role="tablist">'
+            : '';
+        foreach ($row as &$entry) {
             if (isset($entry['tabs'])) {
                 $name = $entry['tabs']['name'];
                 echo '<li class="nav-item dropdown">';
@@ -8831,8 +8865,7 @@ abstract class FOGPage extends FOGBase
             }
             unset($entry);
         }
-        echo '</ul>';
-        echo '</div>';
+        echo '' === $list ? '</ul></div>' : '';
         echo '<div class="card-body">';
         echo '<div class="tab-content">';
         foreach ($tabData as &$entry) {
@@ -8874,6 +8907,7 @@ abstract class FOGPage extends FOGBase
         echo '</div>';
         echo '</div>';
         echo '</div>';
+        echo '' === $list ? '' : '</div></div>';
         // #2693: what this page showed, as keyed hashes, for the edit POST
         // to send back. Never a value: the fields include tokens and
         // passwords. fog.common.js adds it to a sub=edit POST for this node

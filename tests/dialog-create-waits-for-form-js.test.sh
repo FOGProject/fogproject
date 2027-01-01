@@ -53,7 +53,7 @@ const places = {
   'run again': {
     node: 'task',
     body: '<div class="card"><input type="hidden" id="task-initial-tab" value="recent">'
-      + '<ul class="nav-tabs"><li><a class="nav-link active" href="#recent">Recent</a></li></ul>'
+      + '<ul class="nav-tabs"><li><a class="nav-link active" role="tab" href="#recent">Recent</a></li></ul>'
       + '<div id="active"></div><div id="recent" class="active"><table id="recent-tasks-table"></table>'
       + '<input type="hidden" id="recent-run-config" data-types="1,2">'
       + '<button type="button" id="recent-run-again">Run this task again</button></div></div>' + taskDialog,

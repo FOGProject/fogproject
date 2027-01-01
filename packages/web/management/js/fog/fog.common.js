@@ -1361,24 +1361,22 @@ $.apiCall = function(method, action, data, cb, processData, quiet) {
         if (myXHR.upload) {
           $('.filedisp')
             .after('<div class="form-control progressFileUp" id="progressFileUp">'
-              + '<div class="progress progress-md active">'
-              + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%">0.00%</div></div>'
+              + '<div class="fog-progress"><div class="progress progress-md active">'
+              + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%"></div></div>'
+              + '<span>0.00%</span></div>'
             );
           myXHR.upload.addEventListener('progress', function(e) {
             if (e.lengthComputable) {
               var max = e.total,
                 current = e.loaded,
                 percentComplete = (current * 100) / max;
-              $('#progressFileUp').html('<div class="progress progress-md active">'
+              $('#progressFileUp').html('<div class="fog-progress"><div class="progress progress-md active">'
                 + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="'
                 + percentComplete.toFixed(2)
                 + '" aria-valuemin="0" aria-valuemax="100" style="width:'
                 + percentComplete.toFixed(2)
-                + '%">'
-                + percentComplete.toFixed(2)
-                + '%'
-                + '</div>'
-                + '</div>');
+                + '%"></div></div>'
+                + '<span>' + percentComplete.toFixed(2) + '%</span></div>');
               if (percentComplete === 100) {
                 $('#progressFileUp').remove();
               }
@@ -8384,6 +8382,46 @@ function fogHoldEarlyDraw(table) {
   return table;
 }
 
+/**
+ * Puts new columns into a layout that was saved before a list had them.
+ *
+ * A saved layout holds its columns by position. Without this, a new column
+ * takes the place of the column that was there, and is hidden when that one was
+ * hidden. The rest of the layout stays.
+ *
+ * @param {object} state the saved layout
+ * @param {object} added {at, count, width}: the opts.addedColumns of
+ *                       registerTable(). width names the column whose text went
+ *                       to the new ones: its saved width is not right any more.
+ *
+ * @return {object} the same layout
+ */
+function fogAddColumnsToState(state, added) {
+  if (!added || !state || !state.columns || state.fogAddedColumns === added.count) {
+    return state;
+  }
+  var shift = function(index) {
+      return index < added.at ? index : index + added.count;
+    },
+    i;
+  if (state.fogColWidths) {
+    delete state.fogColWidths[added.width];
+  }
+  if (state.colReorder) {
+    state.colReorder = state.colReorder.map(shift);
+  }
+  (state.order || []).forEach(function(order) {
+    order[0] = shift(order[0]);
+  });
+  for (i = 0; i < added.count; i++) {
+    state.columns.splice(added.at + i, 0, {visible: true});
+    if (state.colReorder) {
+      state.colReorder.splice(added.at + i, 0, added.at + i);
+    }
+  }
+  return state;
+}
+
 // Build optional host asset columns from server-rendered headers. The server
 // also uses these keys to allowlist the fields it can fetch for the grid.
 function fogHostAssetColumns(table, opts) {
@@ -9254,6 +9292,10 @@ $.fn.registerTable = function(onSelect, opts) {
       // Separate the configured default from DataTables' current length,
       // which can come from the length menu or Scroller's viewport size.
       data.fogPaging = {mode: pagingMode, pageLength: opts.pageLength};
+      // A layout with this number has the new columns (fogAddColumnsToState()).
+      if (opts.addedColumns) {
+        data.fogAddedColumns = opts.addedColumns.count;
+      }
       value = JSON.stringify(fogStripVolatileState(data));
       if (!key || window.fogLayoutsReset) {
         return;
@@ -9301,7 +9343,7 @@ $.fn.registerTable = function(onSelect, opts) {
           // -- or by localStorage before this shipped -- can carry a saved
           // search, and restoring one invisibly is the failure this whole
           // arrangement is written to avoid.
-          var state = fogStripVolatileState(JSON.parse(raw));
+          var state = fogAddColumnsToState(fogStripVolatileState(JSON.parse(raw)), opts.addedColumns);
           // Both preference sources can contain a length and position from
           // before an admin changed the default or scroll mode. Old layouts
           // without paging metadata also need to use the current defaults.
