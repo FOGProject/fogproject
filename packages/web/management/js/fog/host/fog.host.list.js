@@ -836,6 +836,7 @@
         queueHolder.empty().addClass('d-none');
         queuePicker.removeClass('d-none');
         queueSend.addClass('d-none').off('click');
+        $.resetTaskRetry(queueSend);
         queueName.text('');
     }
 
@@ -922,7 +923,9 @@
                     $('#queueTaskModal .modal-dialog').setLoading(false);
                     queueHolder.html($.parseHTML(data.msg));
 
-                    var form = $('#host-deploy-multi-form');
+                    var form = $('#host-deploy-multi-form'),
+                        // The hosts that the conflict dialog reviewed.
+                        kept = null;
                     $('<input type="hidden" name="reportTaskConflicts" value="1">').appendTo(form);
                     Common.iCheck('#queue-task-form-holder input');
 
@@ -943,10 +946,15 @@
                                 $.clearSpeedSplitAnswer(form);
                             };
                             var send = function() {
-                                // The grid can refresh behind the form. Keep
-                                // the operator's reviewed task target set.
+                                // Read the selection again HERE. The grid is
+                                // still live behind the modal, so what was
+                                // ticked when the form was fetched is not
+                                // necessarily what is ticked now, and the
+                                // ids are what the server tasks. The conflict
+                                // dialog's own choice wins.
+                                var current = kept || $.getSelectedIds(table);
                                 $('input.queued-host', form).remove();
-                                $.each(hosts, function(i, id) {
+                                $.each(current, function(i, id) {
                                     $('<input>').attr({
                                         type: 'hidden',
                                         name: 'hosts[]',
@@ -955,8 +963,10 @@
                                 });
                                 form.processForm(function(err) {
                                     if (err) {
-                                        if ($.taskConflictActions(err, form, queueSend, function(ids) {
-                                            hosts = ids;
+                                        if ($.taskConflictActions(err, form, queueSend, {
+                                            selectHosts: function(ids) {
+                                                kept = ids;
+                                            }
                                         })) {
                                             return;
                                         }

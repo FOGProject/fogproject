@@ -1617,6 +1617,7 @@ $.taskFormFailed = function(jqXHR, taskName) {
 //      None, at each open: Create goes off, and the last form's handler with it.
 $.setTaskingSend = function(handler) {
   var sendBtn = $('#tasking-send').off('click.fogTaskingSend');
+  $.resetTaskRetry(sendBtn);
   if (handler) {
     sendBtn.on('click.fogTaskingSend', handler);
   }
@@ -1699,91 +1700,186 @@ $(document).off('change.scopeMatrix').on(
       .not('[data-locked]').prop('checked', this.checked);
   }
 );
-// The task form stays open. Cancellation sends only the reviewed task
-// and its confirmation. It never submits the task creation form.
-$.taskConflictActions = function(xhr, form, submit, selectHosts) {
+// The dialog for a new task that is refused over tasks in the way (#4015).
+// The task form stays open under it. Nothing here creates a task, except the
+// two choices of the group form for all busy hosts.
+//
+// xhr    the error $.apiCall passed to its callback.
+// form   the task form.
+// submit the button that posts it. It reads "Retry task creation" until
+//        $.resetTaskRetry().
+// opts   selectHosts(ids): optional, keeps these hosts in the form.
+//        resubmit(choice): optional, for the group form. Posts again with
+//        `conflicts` set to 'exclude' or 'replace'.
+//
+// Returns false when xhr is not that refusal. Host and task names are admin
+// data: they only ever go in with .text().
+$.taskConflictActions = function(xhr, form, submit, opts) {
   var problem = xhr && xhr.responseJSON;
   if (!problem || xhr.status !== 409 || problem.code !== 'task.active_conflict') {
     return false;
   }
-  var labels = problem.labels;
+  opts = opts || {};
+  var labels = problem.labels,
+    conflicts = problem.conflicts || [],
+    hosts = problem.targetHostIds || [],
+    canLeaveOut = !!opts.selectHosts && hosts.length > 0 && conflicts.length > 0,
+    canCancel = conflicts.some(function(c) { return c.actions.cancel; }),
+    canAnswerAll = !!opts.resubmit && !!problem.canExcludeAll;
+  if (submit.data('fogTaskLabel') === undefined) {
+    submit.data('fogTaskLabel', submit.text());
+  }
   submit.text(labels.retry);
-  if (!Array.isArray(problem.conflicts) || !problem.conflicts.length) {
+  if (canLeaveOut) {
+    opts.selectHosts(hosts);
+  }
+  // With nothing to show or to choose, the message of the refusal is enough.
+  if (!conflicts.length && !canAnswerAll) {
     return true;
   }
-
-  var selected = Array.isArray(problem.targetHostIds) ? problem.targetHostIds : [],
-    canSelect = typeof selectHosts === 'function' && selected.length > 0;
-  if (canSelect) {
-    selectHosts(selected);
-  }
   var modal = $(
-    '<div class="modal fade" tabindex="-1" aria-labelledby="task-conflict-actions-title">'
-      + '<div class="modal-dialog"><div class="modal-content">'
-      + '<div class="modal-header"><h2 class="modal-title fs-5" id="task-conflict-actions-title"></h2></div>'
+    '<div class="modal fade" id="task-blocked-modal" tabindex="-1" aria-labelledby="task-blocked-title">'
+      + '<div class="modal-dialog modal-lg"><div class="modal-content">'
+      + '<div class="modal-header"><h4 class="modal-title" id="task-blocked-title"></h4></div>'
       + '<div class="modal-body"></div><div class="modal-footer"></div>'
       + '</div></div></div>'
   ).appendTo('body');
   modal.find('.modal-title').text(problem.title);
-  var body = modal.find('.modal-body'), footer = modal.find('.modal-footer');
+  var body = modal.find('.modal-body'),
+    footer = modal.find('.modal-footer'),
+    list = $('<ul class="list-group mb-2" role="listbox" aria-multiselectable="true">');
+  function button(id, css, text, parent, click) {
+    return $('<button type="button">').attr('id', id).addClass('btn ' + css).text(text)
+      .appendTo(parent).on('click', click);
+  }
   $('<p>').text(problem.error).appendTo(body);
-  $('<p>').text(labels.requested + ' · ' + problem.requestedTask.typeLabel).appendTo(body);
-  var list = $('<ul class="list-group">').appendTo(body), exclude = [];
-  problem.conflicts.forEach(function(conflict) {
-    var task = conflict.existingTask,
-      row = $('<li class="list-group-item">').appendTo(list);
-    $('<p>').text(conflict.host.name + ' · #' + task.id + ' · ' + task.typeLabel
-      + ' · ' + task.stateLabel + (task.createdAt ? ' · ' + new Date(task.createdAt).toLocaleString() : ''))
-      .appendTo(row);
-    $('<a class="btn btn-link" target="_blank" rel="noopener">').attr(
-      'href', '../management/index.php?node=task&sub=active&taskId=' + encodeURIComponent(task.id)
-    ).text(labels.view).appendTo(row);
-    if (conflict.actions.cancel) {
-      $('<button class="btn btn-danger" type="button">').text(labels.cancel).appendTo(row)
-        .on('click', function() {
-          if (!window.confirm(conflict.host.name + ' · #' + task.id + '\n\n' + conflict.actions.cancelWarning)) {
-            return;
-          }
-          modal.find('button').prop('disabled', true);
-          $.apiCall('post', '../management/index.php?node=task&sub=active', {
-            tasks: [task.id],
-            cancelconfirm: 1,
-            cancelConfirmation: conflict.actions.cancelConfirmation
-          }, function(error) {
-            if (!error) {
-              $.notifyFromAPI({msg: labels.canceled});
-            }
-            $.hideModal(modal);
-          });
-        });
-    }
-    if (canSelect && !exclude.some(function(input) { return input.val() === String(conflict.host.id); })) {
-      var option = $('<label class="d-block mt-2">').appendTo(row),
-        checkbox = $('<input type="checkbox" class="form-check-input me-2">')
-          .val(conflict.host.id).appendTo(option);
-      option.append(document.createTextNode(labels.exclude));
-      exclude.push(checkbox);
-    }
+  if (problem.requestedTask) {
+    $('<p>').text(labels.requested + ': ' + problem.requestedTask.typeLabel).appendTo(body);
+  }
+  if (problem.otherConflicts || !conflicts.length) {
+    $('<p id="task-blocked-others">').text(labels.others).appendTo(body);
+  }
+  conflicts.forEach(function(conflict) {
+    var task = conflict.existingTask;
+    $('<li class="list-group-item" role="option" aria-selected="false" tabindex="0">')
+      .data('conflict', conflict)
+      .append(
+        $('<span>').text(conflict.host.name + ' · #' + task.id + ' · ' + task.typeLabel + ' · ' + task.stateLabel
+          + (task.createdAt ? ' · ' + new Date(task.createdAt).toLocaleString() : '')),
+        $('<a class="float-end" target="_blank" rel="noopener">').attr(
+          'href', '../management/index.php?node=task&sub=active&taskId=' + encodeURIComponent(task.id)
+        ).text(labels.view)
+      ).appendTo(list);
   });
-  if (canSelect) {
-    var remaining = selected,
-      reduce = $('<button class="btn btn-primary" type="button">').text(labels.remaining)
-        .prop('disabled', true).appendTo(footer);
-    list.on('change', 'input[type="checkbox"]', function() {
-      var excluded = exclude.filter(function(input) { return input.prop('checked'); })
-        .map(function(input) { return Number(input.val()); });
-      remaining = selected.filter(function(id) { return excluded.indexOf(id) === -1; });
-      reduce.prop('disabled', !excluded.length || !remaining.length);
-    });
-    reduce.on('click', function() {
-      selectHosts(remaining);
-      $.notifyFromAPI({msg: labels.selection});
+  var cancelBtn = $(), leaveBtn = $();
+  function selected() {
+    return list.children('.active').map(function() { return $(this).data('conflict'); }).get();
+  }
+  function keptHosts() {
+    var out = selected().map(function(c) { return c.host.id; });
+    return hosts.filter(function(id) { return out.indexOf(id) === -1; });
+  }
+  function update() {
+    var rows = selected();
+    cancelBtn.prop('disabled', !rows.length || rows.some(function(c) { return !c.actions.cancel; }));
+    leaveBtn.prop('disabled', !rows.length || !keptHosts().length);
+  }
+  function cancelSelected() {
+    var rows = list.children('.active').get();
+    if (!window.confirm(selected().map(function(c) {
+      return c.host.name + ' · #' + c.existingTask.id + '\n' + c.actions.cancelWarning;
+    }).join('\n\n'))) {
+      return;
+    }
+    var buttons = modal.find('button:enabled').prop('disabled', true);
+    // One request for each task: a confirmation covers one task only.
+    (function next() {
+      var row = $(rows.shift()), conflict = row.data('conflict');
+      if (!conflict) {
+        $.notifyFromAPI({msg: labels.canceled});
+        if (!list.children().length) {
+          $.hideModal(modal);
+          return;
+        }
+        buttons.prop('disabled', false);
+        update();
+        return;
+      }
+      $.apiCall('post', '../management/index.php?node=task&sub=active', {
+        tasks: [conflict.existingTask.id],
+        cancelconfirm: 1,
+        cancelConfirmation: conflict.actions.cancelConfirmation
+      }, function(error) {
+        if (error) {
+          // The task changed, so the list is old. A retry shows a new one.
+          $.hideModal(modal);
+          return;
+        }
+        row.remove();
+        next();
+      });
+    })();
+  }
+  if (conflicts.length) {
+    if (canCancel || canLeaveOut) {
+      $('<p>').text(canLeaveOut ? labels.pick : labels.pickCancel).appendTo(body);
+    }
+    list.appendTo(body);
+    var actions = $('<div class="clearfix">').appendTo(body);
+    if (canCancel) {
+      cancelBtn = button('task-blocked-cancel', 'btn-danger float-start', labels.cancel, actions, cancelSelected);
+    }
+    if (canLeaveOut) {
+      leaveBtn = button('task-blocked-leave-out', 'btn-secondary float-start', labels.leaveOut, actions, function() {
+        opts.selectHosts(keptHosts());
+        $.notifyFromAPI({msg: labels.selection});
+        $.hideModal(modal);
+      });
+    }
+    if (canCancel || canLeaveOut) {
+      list.on('click keydown', 'li', function(e) {
+        if ($(e.target).closest('a').length || (e.type === 'keydown' && e.key !== ' ' && e.key !== 'Enter')) {
+          return;
+        }
+        e.preventDefault();
+        var on = !$(this).hasClass('active');
+        $(this).toggleClass('active', on).attr('aria-selected', String(on))
+          .find('a').toggleClass('link-light', on);
+        update();
+      });
+    }
+    update();
+  }
+  button('task-blocked-close', 'btn-outline-secondary float-start', labels.close, footer, function() {
+    $.hideModal(modal);
+  });
+  if (canAnswerAll) {
+    if (problem.canReplaceAll) {
+      button('task-blocked-replace-all', 'btn-secondary', labels.replaceAll, footer, function() {
+        opts.resubmit('replace');
+        $.hideModal(modal);
+      });
+    }
+    button('task-blocked-exclude-all', 'btn-primary', labels.excludeAll, footer, function() {
+      opts.resubmit('exclude');
       $.hideModal(modal);
     });
+  } else if (canLeaveOut) {
+    var free = hosts.filter(function(id) {
+      return !conflicts.some(function(c) { return c.host.id === id; });
+    });
+    button('task-blocked-exclude-all', 'btn-primary', labels.excludeAll, footer, function() {
+      opts.selectHosts(free);
+      $.notifyFromAPI({msg: labels.selection});
+      $.hideModal(modal);
+    }).prop('disabled', !free.length);
   }
-  $('<button class="btn btn-secondary" type="button">').text(labels.close).appendTo(footer)
-    .on('click', function() { $.hideModal(modal); });
-  modal.one('hidden.bs.modal', function() {
+  // It opens above the task modal, as $.groupTaskConflicts() does.
+  modal.on('show.bs.modal', function() {
+    modal.css('z-index', 1065);
+  }).on('shown.bs.modal', function() {
+    $('.modal-backdrop').last().css('z-index', 1060);
+  }).one('hidden.bs.modal', function() {
     $.restoreModalBelow(modal);
     modal.remove();
     if (form.is(':visible')) {
@@ -1791,6 +1887,13 @@ $.taskConflictActions = function(xhr, form, submit, selectHosts) {
     }
   }).modal('show');
   return true;
+};
+// Gives the button of a task form its own text back. For a form that closes
+// and for the next form that loads.
+$.resetTaskRetry = function(submit) {
+  if (submit.data('fogTaskLabel') !== undefined) {
+    submit.text(submit.data('fogTaskLabel')).removeData('fogTaskLabel');
+  }
 };
 
 // A group task skips member hosts that already hold an active task. The
@@ -2314,6 +2417,11 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         $.bindMulticastGeneration($(groupDeployForm));
         Common.iCheck('#task-form-holder input');
         $.wireTaskSchedule($(groupDeployForm));
+        // The hosts kept in the conflict dialog are for a task that starts
+        // now. A schedule runs on the whole group.
+        $(groupDeployForm).on('change', 'input[name="scheduleType"]', function() {
+          $('input[name="targetHostIds"]', $(groupDeployForm)).remove();
+        });
 
         $.setTaskingSend(function(e) {
           e.stopImmediatePropagation();
@@ -2350,9 +2458,16 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
           var send = function() {
             $(groupDeployForm).processForm(function(err) {
               if (err) {
-                if ($.taskConflictActions(err, $(groupDeployForm), $('#tasking-send'), function(ids) {
-                  answer('targetHostIds', JSON.stringify(ids));
+                if ($.taskConflictActions(err, $(groupDeployForm), $('#tasking-send'), {
+                  selectHosts: function(ids) {
+                    answer('targetHostIds', JSON.stringify(ids));
+                  },
+                  resubmit: function(choice) {
+                    answer('conflicts', choice);
+                    send();
+                  }
                 })) {
+                  clearAnswers();
                   return;
                 }
                 if ($.groupTaskConflicts(err, function(choice) {
@@ -2389,6 +2504,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         taskModal.off('hide.bs.modal.fogGroupTaskForm').on('hide.bs.modal.fogGroupTaskForm', function(e) {
           $(groupDeployForm).remove();
           $('#task-form-holder').empty();
+          $.resetTaskRetry($('#tasking-send'));
         });
       },
       error: function(jqXHR, textStatus, errorThrown) {

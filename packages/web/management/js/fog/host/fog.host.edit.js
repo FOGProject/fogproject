@@ -746,6 +746,7 @@
                     taskModal.on('hidden.bs.modal', function(e) {
                         $(hostDeployForm).remove();
                         $('#task-form-holder').empty();
+                        $.resetTaskRetry($('#tasking-send'));
                     });
                 },
                 error: function(jqXHR, textStatus, errorThrown) {
