@@ -110,6 +110,9 @@ deploy and a capture do what 1.9 does, and a delete keeps the files.
   the address of the node that pulls.
 - A fallback to the normal network is a setting of the node that pulls, off by default. It covers only
   a connection that fails. A refused sign-in, a wrong certificate or a failed check never falls back.
+  When FOG cannot read these settings from the database, the pull fails and uses no network.
+  The same setting decides when the master has no replication address, or one of the other IP family:
+  with the fallback off, the pull stops and says why.
 - **The master must accept the second address of a node.** In 1.9 it refuses a pull that does not come
   from the registered address (ADR 0046). The address in the record of that same node counts too, only
   for a pull that the node signed with its own key. The old shared secret never counts there. The

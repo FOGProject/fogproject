@@ -1331,7 +1331,7 @@ class StorageNodeManagement extends FOGPage
                 . self::fieldWhen(['isExternal' => 'unchecked'])
             )
             . '<div class="form-text">'
-            . _('The address of this node on a separate network for image copies. Used only when this node and the master of its storage group both have one. Leave it empty to use the normal network.')
+            . _('The address of this node on a separate network for image copies. The master of its storage group must have one too. Leave it empty to use the normal network.')
             . '</div>',
             self::makeLabel(
                 $labelClass,
