@@ -100,7 +100,9 @@ final class FosScreen extends FOGBase
         $now = time();
         $get = $link->prepare('SELECT `tscTime`, `tscViewTime` FROM `taskScreens` WHERE `tscTaskID` = ?');
         $get->execute([$taskID]);
-        $row = $get->fetch(\PDO::FETCH_ASSOC) ?: ['tscTime' => 0, 'tscViewTime' => 0];
+        // fetchAll(): PDODB is unbuffered, so the next statement fails while this
+        // one is open.
+        $row = $get->fetchAll(\PDO::FETCH_ASSOC)[0] ?? ['tscTime' => 0, 'tscViewTime' => 0];
         $next = (int)$row['tscViewTime'] >= $now - self::WATCHED_FOR
             ? self::WATCHED_SECONDS
             : self::IDLE_SECONDS;
@@ -164,7 +166,7 @@ final class FosScreen extends FOGBase
             . ' INNER JOIN `tasks` ON `taskID` = `tscTaskID` WHERE `tscTaskID` = ?'
         );
         $get->execute([$taskID]);
-        $row = $get->fetch(\PDO::FETCH_ASSOC);
+        $row = $get->fetchAll(\PDO::FETCH_ASSOC)[0] ?? null;
         if (!$row) {
             return null;
         }

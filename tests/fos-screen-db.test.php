@@ -29,6 +29,8 @@ require_once __DIR__ . '/lib/edit-field-db.php';
 require_once __DIR__ . '/lib/pages-filter-input-array-fixture.php';
 
 $pdo = efdBoot('fosscreen');
+// As in PDODB: a statement that is left open makes the next one fail.
+$pdo->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
 class FscTaskPage extends TaskManagement
 {
     use EfdPageStub;
