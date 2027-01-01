@@ -135,7 +135,7 @@
   // The striped progress bar for the Active Tasks column. The percent text
   // wins; the numeric pct is the fallback when it is empty. The multicast
   // session page (fog.task.multicastSession.js) keeps its own copy.
-  // fog-task-progress puts the bar inline, ahead of the transfer text.
+  // fog-task-progress puts the bar inline, ahead of its percentage.
   // The grid clips each row to one line (.fog-table-clip).
   // A bar on a second line lost its percentage (forum 18357).
   // The percentage is after the bar, not in it: the filled part of a small
@@ -225,8 +225,13 @@
         {data: 'checkInTime'},
         {data: 'tasktypename'},
         {data: 'taskstatename'},
-        {data: 'percent'}
+        {data: 'percent'},
+        {data: 'timeRemaining'},
+        {data: 'dataCopied'},
+        {data: 'bpm'}
       ],
+      // The last three are new in 1.9.
+      addedColumns: {at: 9, count: 3, width: 'percent'},
       rowId: 'id',
       // Responsive hides the column with the highest responsivePriority first.
       // A column with no value gets 10000. So every column sets one here.
@@ -324,20 +329,48 @@
             if (!row.dataTotal) {
               return '';
             }
-            // The bar comes first, so the ellipsis cuts the text, not it.
-            return taskProgressBar(data, row.pct)
-              + $.escapeHtml(row.timeElapsed)
-              + ' / '
-              + $.escapeHtml(row.timeRemaining)
-              + ' '
-              + $.escapeHtml(row.dataCopied)
-              + ' of '
-              + $.escapeHtml(row.dataTotal)
-              + ' ('
-              + $.escapeHtml(row.bpm)
-              + '/min)';
+            return taskProgressBar(data, row.pct);
           },
           targets: 8
+        },
+        {
+          // These three fold before Task Type and after Storage Node. The search
+          // box leaves them out: "12" is in almost every time and size.
+          responsivePriority: 3.1,
+          className: 'fog-task-left-col',
+          searchable: false,
+          render: function(data, type, row) {
+            if (type !== 'display') {
+              return data || '';
+            }
+            return row.dataTotal
+              ? $.escapeHtml(row.timeElapsed) + ' / ' + $.escapeHtml(row.timeRemaining)
+              : '';
+          },
+          targets: 9
+        },
+        {
+          // A size is stored as text such as "1.57 GiB", which does not sort.
+          responsivePriority: 3.3,
+          className: 'fog-task-copied-col',
+          searchable: false,
+          orderable: false,
+          render: function(data, type, row) {
+            return row.dataTotal
+              ? $.escapeHtml(row.dataCopied) + ' of ' + $.escapeHtml(row.dataTotal)
+              : '';
+          },
+          targets: 10
+        },
+        {
+          responsivePriority: 3.2,
+          className: 'fog-task-speed-col',
+          searchable: false,
+          orderable: false,
+          render: function(data, type, row) {
+            return row.dataTotal ? $.escapeHtml(row.bpm) + '/min' : '';
+          },
+          targets: 11
         }
       ],
       serverSide: true,
