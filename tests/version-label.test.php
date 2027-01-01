@@ -21,12 +21,14 @@ $check = static function (string $what, $got, $want) use (&$failed): void {
     }
 };
 
+$candidate = (new \ReflectionClassConstant(VersionLabel::class, 'CANDIDATE_RELEASE'))->getValue();
+
 foreach ([
     ['1.8.1.30', 'Stable', '1.8.1-Stable'],
     ['1.8.1.879', 'Patches', '1.8.1-Patches'],
-    // 1.9.0 has a release candidate, so its working branch is the patch line of it.
-    ['1.9.0-beta.4672', 'Beta', '1.9.0-RC-Patches'],
-    ['1.10.0-beta.8000', 'Beta', '1.10.0-Beta'],
+    // This release has a candidate, so its working branch is the patch line of it.
+    ["$candidate-beta.4672", 'Beta', "$candidate-RC-Patches"],
+    ['1.99.0-beta.8000', 'Beta', '1.99.0-Beta'],
     ['1.9.0-feature.12', 'Feature', '1.9.0-Feature'],
     ['1.9.0.12', 'Patches', '1.9.0-Patches'],
     ['1.10.0-feature.12', 'Feature', '1.10.0-Feature'],
@@ -48,7 +50,6 @@ $check('a hostile node', VersionLabel::html('<b>', '', '"><script>', '1'), '&lt;
 
 // A release candidate writes its version into System.php. CANDIDATE_RELEASE must
 // name the same release, or its working-* branch still reads Beta.
-$candidate = (new \ReflectionClassConstant(VersionLabel::class, 'CANDIDATE_RELEASE'))->getValue();
 $system = (string)file_get_contents(__DIR__ . '/../packages/web/src/Base/System.php');
 $check('System.php has a version', preg_match("/define\('FOG_VERSION', '([^']+)'\);/", $system, $found), 1);
 if (preg_match('/\A([0-9]+\.[0-9]+\.[0-9]+)-RC-[0-9]+\z/', $found[1] ?? '', $rc)) {

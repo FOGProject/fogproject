@@ -27,7 +27,7 @@ use FOG\Pages\ServerInfo;
 require __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('server-info-page');
 FogTestHarness::fakeDb();
-foreach (['FOG_VERSION' => '1.9.0-beta.5', 'FOG_CHANNEL' => 'Beta', 'FOG_COMMIT' => '', 'FOG_COMMIT_TIME' => ''] as $constant => $value) {
+foreach (['FOG_VERSION' => '1.99.0-beta.5', 'FOG_CHANNEL' => 'Beta', 'FOG_COMMIT' => '', 'FOG_COMMIT_TIME' => ''] as $constant => $value) {
     if (!defined($constant)) {
         define($constant, $value);
     }
@@ -225,7 +225,7 @@ $full = [
         'cputype' => "GenuineIntel\n", 'cpucount' => "12\n",
         'cpumodel' => "Intel(R) Core(TM) i7-9850H\n", 'cpuspeed' => "2600.000\n", 'cpucache' => "12288 KB\n",
         'totmem' => '30.97 GiB', 'usedmem' => '1.76 GiB', 'freemem' => '11.91 GiB',
-        'fogversion' => '1.9.0-beta.5', 'fogchannel' => 'Beta', 'fogcommit' => $commit, 'fogcommittime' => '1700000000',
+        'fogversion' => '1.99.0-beta.5', 'fogchannel' => 'Beta', 'fogcommit' => $commit, 'fogcommittime' => '1700000000',
         'totmembytes' => 33254809600, 'usedmembytes' => 1889785610, 'freemembytes' => 12788215152
     ],
     'filesys' => [
@@ -250,7 +250,7 @@ $same(
     'full: the left column',
     [
         'Storage Node' => 'node1',
-        'FOG Version' => '1.9.0-RC-Patches · 2023-11-14 · Commit ' . substr($commit, 0, 10),
+        'FOG Version' => '1.99.0-Beta · 2023-11-14 · Commit ' . substr($commit, 0, 10),
         'Hostname' => 'stor1',
         'IP' => '192.0.2.1',
         'Kernel' => '6.12.1',
