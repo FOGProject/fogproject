@@ -24,6 +24,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelMatcher;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImageStores;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePools;
 use FOG\Util\StoredSecret;
@@ -2073,6 +2074,10 @@ class OpenAPI extends FOGBase
                 'name' => 'webhook',
                 'description' => _('Outbound webhooks: endpoints that FOG '
                     . 'sends signed task events to, and their deliveries.')
+            ],
+            [
+                'name' => 'imagestore',
+                'description' => _('The image stores that the folders of the storage nodes lead to.')
             ]
         ];
         if (self::$_v1) {
@@ -5041,6 +5046,9 @@ class OpenAPI extends FOGBase
             'storagepoolcreate' => 'CreatePool',
             'storagepoolupdate' => 'UpdatePool',
             'storagepooldelete' => 'DeletePool',
+            'imagestores' => 'List',
+            'imagestore' => 'Get',
+            'imagestorerename' => 'Rename',
             'networkleaseimport' => 'Import',
             'bootpinrevoke' => 'Revoke',
             // The image transfer routes (ADR 0055).
@@ -5134,6 +5142,9 @@ class OpenAPI extends FOGBase
             'storagepoolcreate' => 'Storagenode',
             'storagepoolupdate' => 'Storagenode',
             'storagepooldelete' => 'Storagenode',
+            'imagestores' => 'Imagestore',
+            'imagestore' => 'Imagestore',
+            'imagestorerename' => 'Imagestore',
             'networkleaseimport' => 'Network',
             'bootpinrevoke' => 'Bootpin',
             'imagetransferlist' => 'Imagetransfer',
@@ -10328,7 +10339,7 @@ class OpenAPI extends FOGBase
                 'post' => self::_pluginInstallOp()
             ]
         ] + self::_webhookPaths() + self::_imageTransferPaths() + self::_snapinTransferPaths()
-            + self::_storagePoolPaths() + self::_printerCatalogPaths();
+            + self::_storagePoolPaths() + self::_imageStorePaths() + self::_printerCatalogPaths();
     }
 
     /**
@@ -10489,6 +10500,105 @@ class OpenAPI extends FOGBase
                             . 'Nothing changed.')
                     ),
                     [$id, $poolID]
+                )
+            ]
+        ];
+    }
+
+    /**
+     * The image stores (#4248).
+     *
+     * @return array
+     */
+    private static function _imageStorePaths()
+    {
+        $json = static function (array $schema) {
+            return ['application/json' => ['schema' => $schema]];
+        };
+        $store = [
+            'type' => 'object',
+            'properties' => [
+                'id' => ['type' => 'integer'],
+                'name' => [
+                    'type' => 'string',
+                    'description' => _('The name that a person set. Without one it is the storage node and the path of the first folder in `folders`.')
+                ],
+                'named' => [
+                    'type' => 'boolean',
+                    'description' => _('True when a person set the name.')
+                ],
+                'folders' => [
+                    'type' => 'array',
+                    'description' => _('The folders that lead to the store, of the storage nodes that the caller can see.'),
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'nodeID' => ['type' => 'integer'],
+                            'nodeName' => ['type' => 'string'],
+                            'nodeEnabled' => ['type' => 'boolean'],
+                            'path' => ['type' => 'string']
+                        ]
+                    ]
+                ]
+            ]
+        ];
+        $row = ['200' => ['description' => _('The image store.'), 'content' => $json($store)]];
+        $noStore = self::_errorResponse('404', _('`image_store.not_found`: no such image store.'));
+        $id = self::_idParameter();
+        return [
+            '/imagestore' => [
+                'get' => self::_op(
+                    '',
+                    'imagestores',
+                    _('List the image stores'),
+                    _('An image store is one set of image files. Folders of several storage nodes, such as a share of a NAS, can lead to one store. '
+                        . 'FOG finds the stores itself. The list has the stores that a storage node of the caller leads to. Needs storagenode.view.'),
+                    [
+                        '200' => [
+                            'description' => _('The image stores, in the order of their names.'),
+                            'content' => $json([
+                                'type' => 'object',
+                                'properties' => ['stores' => ['type' => 'array', 'items' => $store]]
+                            ])
+                        ]
+                    ]
+                )
+            ],
+            '/imagestore/{id}' => [
+                'get' => self::_op(
+                    '',
+                    'imagestore',
+                    _('Read an image store'),
+                    _('Needs storagenode.view.'),
+                    $row + $noStore,
+                    [$id]
+                ),
+                'patch' => self::_op(
+                    '',
+                    'imagestorerename',
+                    _('Name an image store'),
+                    _('The name is only a label, and every user sees it. Needs storagenode.view and storagenode.edit.'),
+                    $row + self::_errorResponse(
+                        '400',
+                        _('`image_store.invalid`: the body has an unknown key or no `name`, or the name is not a valid text.')
+                    ) + $noStore,
+                    [$id],
+                    [
+                        'required' => true,
+                        'content' => $json([
+                            'type' => 'object',
+                            'required' => ['name'],
+                            'properties' => [
+                                'name' => [
+                                    'type' => 'string',
+                                    'maxLength' => ImageStores::NAME_LENGTH,
+                                    'description' => _('One line of text, with no emoji. FOG removes the spaces around it. '
+                                        . 'An empty text, or the automatic name, brings the automatic name back.'),
+                                    'example' => 'Main NAS'
+                                ]
+                            ]
+                        ])
+                    ]
                 )
             ]
         ];

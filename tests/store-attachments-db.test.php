@@ -43,13 +43,9 @@ use FOG\Util\StoreStates;
 /** What the log says about a copy. */
 const DIFFERENT = 'have the same image store ID, but they are different folders';
 
-/** The stores: ID => name, with no temporary folder. */
-$stores = static function () use ($pdo, $disk): array {
-    $stores = [];
-    foreach ($pdo->query('SELECT `istStoreID`, `istName` FROM `imageStores` ORDER BY `istID`')->fetchAll(\PDO::FETCH_NUM) as list($id, $name)) {
-        $stores[$id] = str_replace("$disk/", '', $name);
-    }
-    return $stores;
+/** The stores: ID => name, '' until a person sets one. */
+$stores = static function () use ($pdo): array {
+    return $pdo->query('SELECT `istStoreID`, `istName` FROM `imageStores` ORDER BY `istID`')->fetchAll(\PDO::FETCH_KEY_PAIR);
 };
 /** The attachments: 'node path' => the ID of the store, null for none. */
 $attached = static function () use ($pdo, $disk): array {
@@ -97,8 +93,8 @@ $passWithout = static function (int $nodeID) use ($setNode, $pass, $port, $close
 $reset();
 $pass();
 $got = $stores();
-$t->check('each folder with an ID makes one store, named after the node and the folder: ' . json_encode($got), [
-    $text('nas') => 'node1: nas', $text('nas/images') => 'node2: mount/images', $text('apart') => 'node3: apart'
+$t->check('each folder with an ID makes one store, with no name: ' . json_encode($got), [
+    $text('nas') => '', $text('nas/images') => '', $text('apart') => ''
 ] === $got);
 $t->check('and each folder is attached to its own store: ' . json_encode($attached()), [
     '1 nas' => $text('nas'), '2 mount/images' => $text('nas/images'), '3 apart' => $text('apart')
@@ -110,13 +106,13 @@ foreach (['one pass' => false, 'two passes' => true] as $label => $isLate) {
     $addPool(1, 'nas/images');
     if ($isLate) {
         $passWithout(2);
-        $t->check('node 2 is off: only the folder of node 1 is attached', !isset($attached()['2 mount/images']) && 'node1: nas/images' === $stores()[$text('nas/images')]);
+        $t->check('node 2 is off: only the folder of node 1 is attached', !isset($attached()['2 mount/images']) && '' === $stores()[$text('nas/images')]);
         file_put_contents($faults, '');
     }
     $pass();
     $id = $text('nas/images');
     $t->check("two folders of one share give one store with two attachments in $label: " . json_encode($attached()), 3 === count($stores())
-        && 'node1: nas/images' === $stores()[$id] && [$id, $id] === [$attached()['1 nas/images'], $attached()['2 mount/images']]);
+        && '' === $stores()[$id] && [$id, $id] === [$attached()['1 nas/images'], $attached()['2 mount/images']]);
     $t->check("$label: one probe file, that is gone, and no line in the log", 1 === count(StoreIdSsh::$probes) && $isClean() && '' === file_get_contents($faults));
 }
 
@@ -145,11 +141,13 @@ $t->check('on a storage node it does nothing', $isSame && $before !== $all() && 
 
 // ---- the name, and a store that is there ---------------------------------------------------------------
 $reset();
-// Each e-acute has two bytes, and the cut is in the middle of them.
-$setNode(3, 'ngmMemberName', str_repeat("\u{00e9}", 240));
 $pass();
-$name = (string)$pdo->query("SELECT `istName` FROM `imageStores` WHERE `istStoreID` = '" . $text('apart') . "'")->fetchColumn();
-$t->check("a long name has 250 characters: $name", $name === mb_substr(str_repeat("\u{00e9}", 240) . ": $disk/apart", 0, 250) && 250 === mb_strlen($name));
+$t->check('a new store has an empty name', [''] === array_values(array_unique($stores())) && 3 === count($stores()));
+// As a person does it on the Image Stores page.
+$before = $attached();
+$pdo->exec("UPDATE `imageStores` SET `istName` = 'Main NAS' WHERE `istStoreID` = '" . $text('apart') . "'");
+$pass();
+$t->check('a pass keeps the name that a person set, and each attachment', 'Main NAS' === $stores()[$text('apart')] && $before === $attached());
 $reset();
 $mark('nas', OLD);
 $pdo->exec("INSERT INTO `imageStores` (`istName`, `istStoreID`, `istCreatedTime`) VALUES ('of another pass', '" . OLD . "', NOW())");
@@ -161,7 +159,7 @@ $t->check('a store with the ID and no folder takes the folder: no second store',
 $clone();
 $pass();
 $pass();
-$t->check('two different folders with one ID give one store with one attachment: ' . json_encode($attached()), 'node1: nas' === $stores()[OLD]
+$t->check('two different folders with one ID give one store with one attachment: ' . json_encode($attached()), '' === $stores()[OLD]
     && OLD === $attached()['1 nas'] && null === $attached()['3 apart'] && 2 === count($stores()));
 $t->check('and one line in the log for two passes, with both nodes and both folders', 1 === $logged(DIFFERENT)
     && 1 === $logged("The folder $disk/apart of the storage node node3 and the folder $disk/nas of the storage node node1 " . DIFFERENT) && $isClean());
@@ -217,7 +215,7 @@ StoreIdSsh::$onStat = null;
 $t->check('a second pass runs during the look at the copy, and attaches the other folder: ' . json_encode($inner), null !== $inner
     && null === $inner[0]['1 nas'] && null === $inner[0]['3 apart'] && OLD === $inner[1]['1 nas'] && null === $inner[1]['3 apart']);
 $t->check('so the first pass does not attach the copy: ' . json_encode($attached()), OLD === $attached()['1 nas'] && null === $attached()['3 apart']
-    && 'node1: nas' === $stores()[OLD] && 1 === $logged(DIFFERENT));
+    && '' === $stores()[OLD] && 1 === $logged(DIFFERENT));
 // The same, but the other pass attaches its folder after the first pass found none
 // and before it has the lock. A trigger is that other pass.
 $clone();
@@ -233,7 +231,7 @@ $setNode(2, 'ngmSshPort', $closed);
 $passWithout(1);
 $pdo->exec('DROP TRIGGER other_pass');
 $t->check('another pass attaches a folder just before the lock: the copy is not attached: ' . json_encode($attached()), OLD === $attached()['1 nas']
-    && null === $attached()['3 apart'] && 1 === count(array_keys($stores(), 'node1: nas', true)));
+    && null === $attached()['3 apart'] && 1 === count(array_keys(array_keys($stores()), OLD, true)));
 
 // ---- more than one attached folder ---------------------------------------------------------------------------
 // Node 5 has the folder of node 1 under another path. Node 1 and node 3 are
@@ -299,7 +297,7 @@ $t->check('an attachment to a store with another ID is cleared, also while the n
     && $text('nas') === $attached()['1 nas']);
 $mark('apart', OTHER);
 $pass();
-$t->check('and the folder goes to the store of its ID', OTHER === $attached()['3 apart'] && 'node3: apart' === $stores()[OTHER]);
+$t->check('and the folder goes to the store of its ID', OTHER === $attached()['3 apart'] && '' === $stores()[OTHER]);
 StorePlaces::store(3, "$disk/apart", OTHER);
 $t->check('store() with the same ID keeps the attachment', OTHER === $attached()['3 apart']);
 StorePlaces::store(3, "$disk/apart", OLD);
@@ -376,7 +374,7 @@ $pass();
 $id = (string)$text('apart');
 $pdo->exec('UPDATE `imageStorePlaces` SET `ispAttachedStoreID` = NULL WHERE `ispNodeID` = 3');
 $passWithout(3);
-$t->check('a store whose folder is not attached now, but has its ID on record, stays', null === $attached()['3 apart'] && 'node3: apart' === ($stores()[$id] ?? ''));
+$t->check('a store whose folder is not attached now, but has its ID on record, stays', null === $attached()['3 apart'] && '' === ($stores()[$id] ?? null));
 $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 3');
 $pass();
 $t->check('a store with no folder left is deleted: ' . json_encode($stores()), !isset($stores()[$id]) && 2 === count($stores()));
@@ -439,7 +437,8 @@ foreach (['the table and the column are' => true, 'only the column is' => false]
 // ---- who reads the records -----------------------------------------------------------------------------------------------------------
 // On purpose a stop for the next step of ADR 0076: a new reader must prove an
 // attachment again with a live probe file before it skips a copy or a job. Add
-// the file here when it does.
+// the file here when it does. ImageStores only shows and names the records: it
+// decides nothing about a copy or a job.
 $web = dirname(__DIR__) . '/packages/web';
 $readers = [];
 foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($web, \FilesystemIterator::SKIP_DOTS)) as $file) {
@@ -451,6 +450,8 @@ foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($web, \F
     }
 }
 sort($readers);
-$t->check('no other file reads the records: ' . json_encode($readers), ['src/Util/StoreAttachments.php', 'src/Util/StorePlaces.php'] === $readers);
+$t->check('no other file reads the records: ' . json_encode($readers), [
+    'src/Util/ImageStores.php', 'src/Util/StoreAttachments.php', 'src/Util/StorePlaces.php'
+] === $readers);
 
 $t->finish();

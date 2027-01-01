@@ -224,6 +224,8 @@ const TABLE = [
     'StoreIdPass' => 'Util',
     // Attaches the folders of the nodes to the image store records (#4248).
     'StoreAttachments' => 'Util',
+    // The rules to list and to name those records (#4248).
+    'ImageStores' => 'Util',
     // Refuses one image store in two storage groups, at a save (#4177).
     'StoreClash' => 'Util',
     // What the storage node page shows of its image stores (#4177).
@@ -361,6 +363,7 @@ const TABLE = [
     'RouteImages' => 'Router',
     'RouteSnapinTransfer' => 'Router',
     'RouteStoragePools' => 'Router',
+    'RouteImageStores' => 'Router',
     'RoutePrinterCatalog' => 'Router',
     'RouteAgent' => 'Router',
     'RoutePreferences' => 'Router',

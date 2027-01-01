@@ -19,7 +19,8 @@ use FOG\Service\NodeWrites;
 
 /**
  * An image store has one row in imageStores. A folder of a node is attached to
- * it by imageStorePlaces.ispAttachedStoreID (ADR 0076).
+ * it by imageStorePlaces.ispAttachedStoreID (ADR 0076). A new store has an empty
+ * name, and only a person fills it: see ImageStores.
  *
  * The first folder with an ID makes the store. An equal ID is no proof for
  * another one: a copied disk has the same ID file. So another folder is attached
@@ -42,12 +43,6 @@ use FOG\Service\NodeWrites;
  */
 final class StoreAttachments extends FOGBase
 {
-    /**
-     * How many characters of a name fit in istName.
-     *
-     * @var int
-     */
-    const NAME_LENGTH = 250;
     /**
      * What is true for a store that nothing leads to: no folder is attached to
      * it, and no folder has its ID on record.
@@ -207,9 +202,8 @@ final class StoreAttachments extends FOGBase
             // Not INSERT IGNORE: for a row that is there, that takes a shared
             // lock, and two passes with one would block each other below.
             self::_write(
-                'INSERT INTO `imageStores` (`istName`, `istStoreID`, `istCreatedTime`) VALUES (?, ?, NOW())'
+                "INSERT INTO `imageStores` (`istName`, `istStoreID`, `istCreatedTime`) VALUES ('', ?, NOW())"
                 . ' ON DUPLICATE KEY UPDATE `istStoreID` = `istStoreID`',
-                mb_substr(StoreNodes::name($place['node']) . ': ' . $place['path'], 0, self::NAME_LENGTH),
                 $place['id']
             );
             $store = self::_rows('SELECT `istID` FROM `imageStores` WHERE `istStoreID` = ? FOR UPDATE', $place['id'])[0]['istID'];

@@ -26,7 +26,18 @@ use FOG\Items\User;
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('card-table-buttons');
-FogTestHarness::fakeDb();
+$db = FogTestHarness::fakeDb();
+// The Image Stores page has a button only when there is a store, and ImageStores
+// reads through the connection itself.
+$noStore = $db->pdo;
+$oneStore = new class extends FogFakePdo {
+    public function prepare($sql)
+    {
+        return new FogFakeStatement([[
+            'istID' => 5, 'istName' => '', 'ngmID' => 1, 'ngmMemberName' => 'node1', 'ngmIsEnabled' => '1', 'ispPath' => '/images'
+        ]]);
+    }
+};
 FogTestHarness::setStatic('FOGPage', 'showhtml', true);
 $viewer = (new User())->set('id', 3)->set('name', 'viewer');
 foreach (['FOGBase', 'Authorization'] as $class) {
@@ -34,7 +45,8 @@ foreach (['FOGBase', 'Authorization'] as $class) {
 }
 
 /** Draws one page method for a user who holds $perms. It echoes the HTML or returns it. */
-$draw = static function ($node, $sub, $class, $method, array $perms, array $arguments = []) {
+$draw = static function ($node, $sub, $class, $method, array $perms, array $arguments = []) use ($db, $oneStore, $noStore) {
+    $db->pdo = 'imagestores' === $node ? $oneStore : $noStore;
     FogTestHarness::setStatic('Authorization', '_registry', null);
     FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
     $GLOBALS['node'] = $node;
@@ -273,6 +285,11 @@ $rows = [
     ['bootpins', 'list', 'BootPinManagement', 'index', [
         [['*'], 'danger deleteSelected=Revoke selected, secondary bootpinReveal=Reveal PIN | '],
         [['task.task'], 'danger deleteSelected=Revoke selected | ']
+    ]],
+    ['imagestores', 'list', 'ImageStoreManagement', 'index', [
+        [['*'], 'secondary imagestore-rename=Rename | '],
+        [['storagenode.view', 'storagenode.edit'], 'secondary imagestore-rename=Rename | '],
+        [['storagenode.view'], 'no row']
     ]],
     ['ipxe', 'recentlydeleted', 'IpxeManagement', 'recentlydeleted', [
         [['*'], 'danger recentlyDeletedPurge=Delete permanently, secondary recentlyDeletedRestore=Restore selected | '],

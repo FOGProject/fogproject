@@ -2146,6 +2146,11 @@ class Route extends FOGBase
         self::_registerRoute($r, 'POST', '/storagenode/[i:id]/pools', [__CLASS__, 'storagePoolCreate'], 'storagepoolcreate');
         self::_registerRoute($r, 'PATCH', '/storagenode/[i:id]/pools/[i:poolID]', [__CLASS__, 'storagePoolUpdate'], 'storagepoolupdate');
         self::_registerRoute($r, 'DELETE', '/storagenode/[i:id]/pools/[i:poolID]', [__CLASS__, 'storagePoolDelete'], 'storagepooldelete');
+        // The image stores (#4248). Not a class in $validClasses: FOG makes and
+        // removes the stores, and a user can only name one.
+        self::_registerRoute($r, 'GET', '/imagestore', [__CLASS__, 'imageStoreList'], 'imagestores');
+        self::_registerRoute($r, 'GET', '/imagestore/[i:id]', [__CLASS__, 'imageStore'], 'imagestore');
+        self::_registerRoute($r, 'PATCH', '/imagestore/[i:id]', [__CLASS__, 'imageStoreRename'], 'imagestorerename');
         // Leases pushed by an external DHCP server (forum 18347). FOG never
         // connects to that server; a script there sends its leases. Its own
         // permission, network.leaseimport, so a script account needs nothing
@@ -3530,6 +3535,45 @@ class Route extends FOGBase
     {
         $body = self::_answer(static function () use ($id, $poolID) {
             return RouteStoragePools::delete((int)$id, (int)$poolID);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteImageStores::stores(). The three image store handlers
+     * use _answer(), as the pool handlers do.
+     *
+     * @return void
+     */
+    public static function imageStoreList()
+    {
+        $body = self::_answer(static function () {
+            return RouteImageStores::stores();
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteImageStores::store().
+     *
+     * @param int $id the image store
+     * @return void
+     */
+    public static function imageStore($id)
+    {
+        $body = self::_answer(static function () use ($id) {
+            return RouteImageStores::store((int)$id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteImageStores::rename().
+     *
+     * @param int $id the image store
+     * @return void
+     */
+    public static function imageStoreRename($id)
+    {
+        $body = self::_answer(static function () use ($id) {
+            return RouteImageStores::rename((int)$id);
         });
         self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }

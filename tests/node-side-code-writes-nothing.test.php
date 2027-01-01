@@ -122,6 +122,7 @@ const WIDENED = [
     'web/src/Util/HardwareModelAssignment.php' => [1, false, 'the inventory reports of FOS and the agent API, main server'],
     'web/src/Util/WimImport.php' => [1, false, 'the image page and the API, main server'],
     'web/src/Util/WimEdition.php' => [2, false, 'the image page and the API, main server'],
+    'web/src/Util/ImageStores.php' => [1, false, 'rename(): the Image Stores page and the API, main server (#4248)'],
     'web/src/Util/ImageEngineChange.php' => [4, false, 'the image page and the API, main server'],
     'web/src/Util/ImageEngineJob.php' => [10, false, 'the image page, the API and the FOGFileDeleter service, main server'],
     'web/src/Util/ImageMoveJob.php' => [3, false, 'the image page and the FOGFileDeleter service; each entry refuses a storage node or does nothing there'],
