@@ -48,7 +48,7 @@ $check('a hostile node', VersionLabel::html('<b>', '', '"><script>', '1'), '&lt;
 
 // A release candidate writes its version into System.php. CANDIDATE_RELEASE must
 // name the same release, or its working-* branch still reads Beta.
-$candidate = (new ReflectionClassConstant(VersionLabel::class, 'CANDIDATE_RELEASE'))->getValue();
+$candidate = (new \ReflectionClassConstant(VersionLabel::class, 'CANDIDATE_RELEASE'))->getValue();
 $system = (string)file_get_contents(__DIR__ . '/../packages/web/src/Base/System.php');
 $check('System.php has a version', preg_match("/define\('FOG_VERSION', '([^']+)'\);/", $system, $found), 1);
 if (preg_match('/\A([0-9]+\.[0-9]+\.[0-9]+)-RC-[0-9]+\z/', $found[1] ?? '', $rc)) {
