@@ -7323,7 +7323,7 @@ abstract class FOGPage extends FOGBase
         } catch (\PDOException $e) {
             // The driver's text names the SQL, so it goes to the log.
             Problem::logInternal($e, 'saveInSite');
-            throw new \Exception(_('The row could not be saved'), 0, $e);
+            throw new ServerFault(_('The row could not be saved'), 0, $e);
         }
     }
     /**

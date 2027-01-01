@@ -551,7 +551,7 @@ foreach (['pooledit' => ['enabled' => '0'], 'poolremove' => []] as $name => $mor
     $is("$name of a pool that another user removed", [404, true], [$status, $has((string)($answer['error'] ?? ''), 'not found')]);
 }
 // ---- a table that cannot be read (#4630) ----------------------------------------
-// The stub replaces jsonSend(), which adds the reference. The log entry is here.
+// sendFail() attaches the reference before the stub receives the reply.
 $logged = static function (callable $work) use ($dir): array {
     $was = (string)ini_set('error_log', $dir . '/log');
     try {
@@ -574,9 +574,12 @@ foreach (['poolstate', 'poolremove'] as $name) {
         $pdo->exec('RENAME TABLE `storageNodePathsAway` TO `storageNodePaths`');
     }
     $is("$name with no table: a 500 with a plain text", [500, $plain], [$answer[0], $answer[1]['error'] ?? null]);
+    $hasId = 1 === preg_match('/^urn:fog:request:([0-9a-f]{32})$/D', $answer[1]['instance'] ?? '', $match);
     $t->check(
         "$name with no table: one entry of the server log has the cause: $log",
-        1 === substr_count($log, 'FOG API ') && 1 === preg_match('/FOG API [0-9a-f]{32}\b.* sendFail: .*storageNodePaths/', $log)
+        $hasId && 'server.internal' === ($answer[1]['code'] ?? '')
+        && 1 === substr_count($log, 'FOG API ')
+        && 1 === preg_match('/FOG API ' . $match[1] . '\b.* sendFail: .*storageNodePaths/', $log)
     );
 }
 /** Gives sendFail() this exception. */
@@ -591,10 +594,16 @@ $fail = static function (\Exception $e) use ($newPage, $logged): array {
     });
 };
 list($answer, $log) = $fail(new \Exception("SQLSTATE[23000]: Duplicate entry 'secret' for key 'x'\nSQL: INSERT\nParams: secret"));
-$is('a plain exception with the text of the driver does not reach the page', [500, ['error' => $plain, 'title' => 'Fail']], $answer);
+$hasId = 1 === preg_match('/^urn:fog:request:([0-9a-f]{32})$/D', $answer[1]['instance'] ?? '', $match);
+$is('a plain exception with the text of the driver does not reach the page', [
+    500, ['error' => $plain, 'title' => 'Fail', 'code' => 'server.internal', 'instance' => 'urn:fog:request:' . ($match[1] ?? '')]
+], $answer);
 $t->check(
     "its log entry has the cause on one line, without the values: $log",
-    1 === preg_match("/ sendFail: SQLSTATE\\[23000\\]: Duplicate entry '\\.\\.\\.' for key 'x'$/m", $log) && !$has($log, 'secret')
+    $hasId && 1 === preg_match(
+        "/FOG API $match[1]\b.* sendFail: SQLSTATE\\[23000\\]: Duplicate entry '\\.\\.\\.' for key 'x'\r?$/m",
+        $log
+    ) && !$has($log, 'secret')
 );
 list($answer, $log) = $fail(new \Exception('The pool was not found.', 404));
 $is('a refusal keeps its status and text, and writes no entry', [404, 'The pool was not found.', ''], [$answer[0], $answer[1]['error'] ?? null, $log]);

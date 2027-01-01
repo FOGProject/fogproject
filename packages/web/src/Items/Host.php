@@ -4017,6 +4017,11 @@ class Host extends FOGController
                 if ($refused) {
                     throw new DeployRefused($message, $errcode, $e);
                 }
+                if ($serverFault && HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $errcode
+                    && !$isBootMenu && !Route::$apiRequest && 'cli' !== PHP_SAPI
+                ) {
+                    throw new ServerFault($message, $errcode, $e);
+                }
                 throw new \RuntimeException($message, $errcode, $e);
             }
             // Rethrow for the iPXE boot script, and for any CLI caller:

@@ -759,7 +759,7 @@ trait FOGPagePost
     private static function _databaseCause(\Throwable $e): ?\Throwable
     {
         do {
-            if ($e instanceof DuplicateKey) {
+            if ($e instanceof DuplicateKey || in_array((int)$e->getCode(), [401, 403, 404, 409], true)) {
                 return null;
             }
             if (self::isDatabaseError($e)) {
@@ -804,6 +804,7 @@ trait FOGPagePost
         $database = self::_databaseCause($e);
         if (null !== $database && !$e instanceof ServerFault) {
             self::logFault($title . ': ' . $database->getMessage());
+            Problem::logInternal($database->getMessage(), 'sendFail');
             $error = _('The database reported an error. The fault log has the details.');
         }
         $body = (string)json_encode(['error' => $error, 'title' => $title], JSON_INVALID_UTF8_SUBSTITUTE);
@@ -1227,7 +1228,10 @@ trait FOGPagePost
                 JSON_INVALID_UTF8_SUBSTITUTE
             );
         }
-        if ($code >= 400 && isset($e)) {
+        // The build may already have reported a handled failure, for example
+        // the recovery details of a staged snapin upload. Only pass a typed
+        // cause through this catch. jsonSend() still handles a pending write.
+        if ($code >= 400 && isset($e) && ($e instanceof ServerFault || $e instanceof RouteProblem)) {
             $msg = self::formatErrorResponse((string)$msg, $code, $e);
         }
         $this->jsonSend($code, $msg);
