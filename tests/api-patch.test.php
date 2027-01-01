@@ -222,8 +222,8 @@ foreach ([false, true] as $v1) {
     $t->check("$label document: put exists on many /{class}/{id} paths ($withPut)", $withPut > 20);
     $t->check("$label document: every put has an identical patch (" . implode('; ', array_slice($bad, 0, 3)) . ')', [] === $bad);
     foreach ($doc['paths'] as $path => $ops) {
-        // The exemptions: the updates of a generation (S5) and of a storage pool (#4095) are their own PATCH operations, not a PUT alias.
-        if (in_array($path, ['/image/{id}/generations/{gen}', '/storagenode/{id}/pools/{poolID}'], true)) {
+        // The exemptions: the updates of a generation (S5) and of a storage pool (#4095), and the name of an image store (#4248), are their own PATCH operations, not a PUT alias.
+        if (in_array($path, ['/image/{id}/generations/{gen}', '/storagenode/{id}/pools/{poolID}', '/imagestore/{id}'], true)) {
             continue;
         }
         if (isset($ops['patch']) && !isset($ops['put'])) {

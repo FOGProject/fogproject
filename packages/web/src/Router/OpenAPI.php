@@ -2074,6 +2074,10 @@ class OpenAPI extends FOGBase
                 'name' => 'webhook',
                 'description' => _('Outbound webhooks: endpoints that FOG '
                     . 'sends signed task events to, and their deliveries.')
+            ],
+            [
+                'name' => 'imagestore',
+                'description' => _('The image stores that the folders of the storage nodes lead to.')
             ]
         ];
         if (self::$_v1) {
