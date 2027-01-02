@@ -32,6 +32,14 @@ namespace FOG\Util;
  */
 class VersionLabel
 {
+    /**
+     * The release whose candidate is out. Builds of its working-* branch are
+     * the fixes for the next candidate, so they read 1.9.0-RC-Patches and not
+     * 1.9.0-Beta. Change it when the first candidate of a release is made.
+     * Only the label changes: FOG_VERSION stays 1.9.0-beta.N, which the updater
+     * and the version comparison read.
+     */
+    private const CANDIDATE_RELEASE = '1.9.0';
     private const COMMIT_URL = 'https://github.com/FOGProject/fogproject/commit/';
 
     /**
@@ -51,6 +59,9 @@ class VersionLabel
             return $version;
         }
         $name = isset($parts[2]) ? ucfirst($parts[2]) : $channel;
+        if ($name === 'Beta' && $parts[1] === self::CANDIDATE_RELEASE) {
+            $name = 'RC-Patches';
+        }
         return $name === '' ? $parts[1] : $parts[1] . '-' . $name;
     }
 

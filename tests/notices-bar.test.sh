@@ -63,6 +63,18 @@ const container = ((shell.match(/<div id="fog-notices"[\s\S]*?><\/div>/) || ['']
 // The line of the Dashboard's own script that asks for the notices.
 const dashboard = (src('fog/dashboard/fog.dashboard.js').match(/^\s*\$\.fogLoadNotices\(.*\);$/m) || [''])[0];
 
+// jQuery runs the ready functions in order, so this one is after those of the
+// page. A fixed time is too short on a machine that is busy.
+const ready = async function(win) {
+  await new Promise(function(done) { win.jQuery(done); });
+  await pause(30);
+};
+// Waits until there is a result, 5 seconds at most.
+const until = async function(found) {
+  for (let i = 0; i < 100 && !found(); i++) {
+    await pause(50);
+  }
+};
 const NETWORK = `
   window.sent = [];
   jQuery.ajaxTransport('+*', function(options) {
@@ -102,7 +114,7 @@ async function open(opts) {
   if (opts.dashboard) {
     win.eval(dashboard);
   }
-  await pause(30);
+  await ready(win);
   const $ = win.jQuery;
   return {
     win: win,
@@ -180,7 +192,48 @@ const answer = function(request, notices) {
   check('the level colors the notice', page.$('#fog-notices .callout').eq(0).is('.callout-danger')
     && page.$('#fog-notices .callout').eq(1).is('.callout-warning'));
 
+  // --------------------------------------------------------------- the names
+  const shape = function() {
+    return page.$('#fog-notices .flex-grow-1').children().map(function() { return this.tagName; }).get().join(' ');
+  };
+  const show = async function(extra) {
+    page = await open({});
+    answer(page.asked()[0], [notice('two-masters', 'warning', extra)]);
+  };
+  const list = {url: '?node=storagegroup&sub=list', text: 'Open Storage Groups'};
+  const group = function(text, id) { return {text: text, url: '?node=storagegroup&sub=edit&id=' + id}; };
+  const nameLinks = function() { return page.$('#fog-notices .flex-grow-1 > div > a'); };
+  const hrefs = function() { return nameLinks().map(function() { return page.$(this).attr('href'); }).get().join(' '); };
+  const line = function() { return page.$('#fog-notices .flex-grow-1 > div').text(); };
+
+  await show({link: list});
+  check('a notice with no field for names has the title, the text and the link', 'H4 SPAN A' === shape(), shape());
+  await show({link: list, names: [], more: ''});
+  check('so has one with an empty list', 'H4 SPAN A' === shape(), shape());
+
+  await show({names: [group('lab', 4)], more: ''});
+  check('one name is a line between the title and the text', 'H4 DIV SPAN' === shape() && 'lab' === line(), shape() + ': ' + line());
+  check('it is a bold link to its page', 1 === nameLinks().length && nameLinks().is('.callout-link.fw-bold')
+    && '?node=storagegroup&sub=edit&id=4' === hrefs(), hrefs());
+
+  await show({link: list, names: [group('lab', 4), group('office', 5)], more: ''});
+  check('two names have a comma between them, and the link stays at the end',
+    'H4 DIV SPAN A' === shape() && 'lab, office' === line(), shape() + ': ' + line());
+  check('each goes to its own page', '?node=storagegroup&sub=edit&id=4 ?node=storagegroup&sub=edit&id=5' === hrefs(), hrefs());
+  check('and each is bold', 2 === nameLinks().filter('.callout-link.fw-bold').length);
+
+  await show({link: list, names: ['a', 'b', 'c', 'd', 'e'].map(group), more: 'and 2 more'});
+  check('the text after the names comes last, with a space', 'a, b, c, d, e and 2 more' === line() && 5 === nameLinks().length, line());
+
+  const markup = '<b>x</b><script>window.bad = 1</script>';
+  await show({names: [group(markup, 1)], more: '<i>y</i>'});
+  check('a name with markup shows as it was typed', markup === nameLinks().text() && markup + ' <i>y</i>' === line(), line());
+  check('and makes no element', 0 === page.$('#fog-notices').find('b, i, script').length && !page.win.bad);
+
   // -------------------------------------------------------------- hiding
+  page = await open({});
+  now = answer(page.asked()[0], three);
+  page.more().trigger('click');
   const close = page.$('#fog-notices .btn-close').eq(0);
   close[0].click();
   check('the close button opens a menu, and hides nothing',
@@ -222,11 +275,12 @@ const answer = function(request, notices) {
   page.win.eval('jQuery.fn.slider = function() { return this; };');
   page.win.eval(src('fog/fog.conditional.fields.js'));
   page.win.eval(src('fog/about/fog.about.settings.js'));
+  await ready(page.win);
   const saves = function() {
     return page.win.sent.filter(function(r) { return /node=about&sub=settings$/.test(r.url); });
   };
   page.$('#DAYS').val('3650').trigger('change');
-  await pause(30);
+  await until(function() { return 1 === saves().length; });
   check('a changed setting is sent, and the notices wait for its answer',
     1 === saves().length && 1 === page.asked().length, JSON.stringify(page.win.sent.map(function(r) { return r.url; })));
   if (saves().length) {
@@ -240,7 +294,7 @@ const answer = function(request, notices) {
   }
   check('and the notice goes', '' === page.titles(), page.titles());
   page.$('#DAYS').val('0').trigger('change');
-  await pause(30);
+  await until(function() { return 2 === saves().length; });
   if (saves()[1]) {
     saves()[1].answer(500, '{"error":"No","title":"No"}', 'Content-Type: application/json');
   }

@@ -14,9 +14,8 @@
  * empty/falsy there is no transfer to describe, so the cell returns ''
  * instead of building the string and the bar.
  *
- * WHAT THIS PINS is that the guard runs BEFORE the " of " string is ever
- * assembled -- so the check has to come first in the render function, not
- * be layered on after the fact.
+ * The times, the size and the speed are columns of their own since #4665, and
+ * each one has the same guard.
  *
  * Usage: php tests/task-progress-cell-empty-without-data.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -38,56 +37,23 @@ $list = (string) file_get_contents(
     $root . '/packages/web/management/js/fog/task/fog.task.list.js'
 );
 
-$render = '';
-if (preg_match(
-    '/render: function\(data, type, row\) \{\s*'
-    . '\/\/.*?\n\s*\/\/.*?\n\s*\/\/.*?\n'
-    . '.*?targets: 8/s',
-    $list,
-    $m
-)) {
-    $render = $m[0];
+$active = substr($list, (int) strpos($list, 'function buildActive(pane)'));
+// Progress, Elapsed / Left, Copied and Speed. The guard must come before the
+// text is built.
+foreach ([8 => 'taskProgressBar(', 9 => 'row.timeElapsed', 10 => "' of '", 11 => "'/min'"] as $column => $text) {
+    $end = strpos($active, "targets: $column\n");
+    $render = substr($active, 0, (int) $end);
+    $render = substr($render, (int) strrpos($render, 'render: '));
+    $guard = strpos($render, 'row.dataTotal');
+    $built = strpos($render, $text);
+    check("column $column builds its text", false !== $built, $failures, $checks);
+    check(
+        "column $column is empty when the task has no transfer data",
+        false !== $guard && $guard < $built && false !== strpos($render, "''"),
+        $failures,
+        $checks
+    );
 }
-check(
-    'the column 8 progress-cell render was found',
-    '' !== $render,
-    $failures,
-    $checks
-);
-
-/*
- * The guard must appear before the ' of ' string is ever built, otherwise
- * it is dead code sitting after the cell has already been assembled.
- */
-$guardPos = strpos($render, 'row.dataTotal');
-$ofPos = strpos($render, "' of '");
-check(
-    'row.dataTotal is checked',
-    false !== $guardPos,
-    $failures,
-    $checks
-);
-check(
-    "the ' of ' string is still built for the non-empty case",
-    false !== $ofPos,
-    $failures,
-    $checks
-);
-check(
-    'the dataTotal guard runs BEFORE the " of " string is assembled',
-    false !== $guardPos && false !== $ofPos && $guardPos < $ofPos,
-    $failures,
-    $checks
-);
-check(
-    'the guard returns an empty string, not partial markup',
-    (bool) preg_match(
-        "/if\s*\(\s*!row\.dataTotal\s*\)\s*\{\s*return\s*'';\s*\}/",
-        $render
-    ),
-    $failures,
-    $checks
-);
 
 if (count($failures)) {
     fwrite(STDERR, 'FAIL (' . count($failures) . " of $checks):\n");

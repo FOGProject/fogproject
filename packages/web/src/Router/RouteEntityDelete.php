@@ -910,8 +910,7 @@ final class RouteEntityDelete extends FOGBase
     }
     /**
      * The 409 for a foreign key refusal of a DELETE: the sentence that
-     * names what still refers to the record. The raw fallback goes into the
-     * response body, so without PDODB's debug tail and the bound values.
+     * names what still refers to the record.
      *
      * @param string $error the server's refusal text
      * @param string $table the table of the deleted rows
@@ -920,11 +919,14 @@ final class RouteEntityDelete extends FOGBase
      */
     private static function _refusal($error, $table)
     {
-        return new \Exception(
-            ConstraintViolation::explain($error, ConstraintViolation::label($table))
-                ?? self::stripQueryDebug($error),
-            HTTPResponseCodes::HTTP_CONFLICT
-        );
+        $explained = ConstraintViolation::explain($error, ConstraintViolation::label($table));
+        if (null === $explained) {
+            // A constraint of a plugin, or one made by hand. The text of
+            // the driver names the tables, so it goes to the log.
+            Problem::logInternal(self::stripQueryDebug($error), 'delete refused');
+            $explained = _('Cannot delete this record because another record still refers to it. Reassign or remove it first.');
+        }
+        return new \Exception($explained, HTTPResponseCodes::HTTP_CONFLICT);
     }
     /**
      * Issues the DELETE itself, and turns a refusal into a 409.

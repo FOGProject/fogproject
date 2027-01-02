@@ -13,8 +13,10 @@
 
 namespace FOG\Router;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\Host;
+use FOG\TaskHandling\FosScreen;
 
 /**
  * Reads a v2 request, calls the service and shapes its answer (ADR 0050).
@@ -56,6 +58,7 @@ final class V2Handler extends FOGBase
         'startTask',
         'removeAgentSeat',
         'approve',
+        'allowAgain',
         'setFirmwareMinimum',
         'saveBiosProfile',
         'saveBiosProfileRevision',
@@ -87,8 +90,10 @@ final class V2Handler extends FOGBase
         'imageID' => ['integer'],
         'conflicts' => ['string'],
         'splitByStorageGroup' => ['boolean'],
+        'reportTaskConflicts' => ['boolean'],
+        'targetHostIds' => ['array'],
     ];
-    const GROUP_TASK = ['imageID', 'conflicts', 'splitByStorageGroup'];
+    const GROUP_TASK = ['imageID', 'conflicts', 'splitByStorageGroup', 'targetHostIds'];
 
     /** @return array Task start fields applicable to this target. */
     public static function taskFields(string $class): array
@@ -260,11 +265,24 @@ final class V2Handler extends FOGBase
                 }
 
                 return V2LiveList::answer($route, $id, $query, $node);
+            case 'getScreen':
+                // The router asked for the sites already. It is asked again
+                // here, because this answer shows what a computer shows.
+                $screen = Authorization::objectInScope('task', $id) ? FosScreen::view($id) : null;
+                // A task with no screen answers as one that is not there.
+                if (null === $screen) {
+                    throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
+                }
+
+                return [HTTPResponseCodes::HTTP_SUCCESS, $screen, []];
             case 'approve':
                 // The body is optional: an approval needs no host as a rule.
                 return V2Service::decide($id, 'approve', self::_noBody() ? null : RouteRequest::_requestObject());
             case 'deny':
                 return V2Service::decide($id, 'deny');
+            case 'allowAgain':
+                self::_refuseMatch();
+                return V2Service::decide($id, 'allow-again', RouteRequest::_requestObject());
             case 'create':
                 if ($route['secret']) {
                     return V2Service::issue($class, RouteRequest::_requestObject());
@@ -311,7 +329,12 @@ final class V2Handler extends FOGBase
                 return RouteBiosProfiles::result($id);
             case 'cancel':
                 self::_load($class, $id);
-                RouteTasking::cancel($class, $id);
+                $confirmation = 'task' === $class ? ($_SERVER['HTTP_FOG_TASK_CONFIRMATION'] ?? null) : null;
+                if (null === $confirmation) {
+                    RouteTasking::cancel($class, $id);
+                } else {
+                    RouteTasking::cancelConfirmed((int)$id, (string)$confirmation);
+                }
 
                 return [HTTPResponseCodes::HTTP_NO_CONTENT, null, []];
             case 'serverInformation':
@@ -399,14 +422,15 @@ final class V2Handler extends FOGBase
      * first: a wait for the lock would show that a hidden object exists. The
      * caller loads the object again under the lock.
      *
-     * @param string $class The lowercased class.
-     * @param int    $id    The id.
+     * @param string $class  The lowercased class.
+     * @param int    $id     The id.
+     * @param bool   $toOpen as _load()
      *
      * @return string The lock name, for ETag::unlock().
      */
-    private static function _lock($class, $id)
+    private static function _lock($class, $id, bool $toOpen = false)
     {
-        self::_load($class, $id);
+        self::_load($class, $id, $toOpen);
 
         return ETag::lock(RouteRead::_classVars($class)['databaseTable'], $id);
     }
@@ -495,15 +519,17 @@ final class V2Handler extends FOGBase
     /**
      * Loads an object the caller may see, or refuses with 404.
      *
-     * @param string $class The lowercased class.
-     * @param int    $id    The id.
+     * @param string $class  The lowercased class.
+     * @param int    $id     The id.
+     * @param bool   $toOpen The request edits this object: see
+     *                       RouteTasking::_requireFound().
      *
      * @return object
      */
-    private static function _load($class, $id)
+    private static function _load($class, $id, bool $toOpen = false)
     {
         $entity = RouteRead::_newEntity($class, $id);
-        RouteTasking::_requireFound($entity);
+        RouteTasking::_requireFound($entity, $toOpen);
         self::_assertVisible($class, $entity, $id);
 
         return $entity;
@@ -582,11 +608,17 @@ final class V2Handler extends FOGBase
         $limit = self::_limit($query);
         $only = self::_fieldList($class, $query);
         $filter = self::_filter($class, $query['filter'] ?? []);
+        $enrollmentState = 'pending';
+        if ('agentenrollment' === $class) {
+            $enrollmentState = $filter['state']['in'][0]
+                ?? (('pending' === ($filter['state']['notIn'][0] ?? null)) ? 'denied' : 'pending');
+        }
         $scope->useV2List([
             'filter' => $filter,
             'sort' => self::_sort($class, $query),
             'cursor' => self::_text($query, 'cursor'),
             'bind' => self::cursorBind($filter, $only),
+            'enrollmentState' => $enrollmentState,
             'limit' => (int)$limit,
         ]);
         $tagged = V2Routes::hasTag($class) && (null === $only || in_array(V2Entity::TAG_FIELD, $only, true));
@@ -654,7 +686,7 @@ final class V2Handler extends FOGBase
         // Two writes of one object run one after the other: the body check,
         // the write and the answer are one step. The edit service takes the
         // same lock again for If-Match, which the database counts.
-        $lock = self::_lock($class, $id);
+        $lock = self::_lock($class, $id, true);
         try {
             return self::_updateLocked($scope, $class, $id, $replace);
         } finally {
@@ -674,7 +706,7 @@ final class V2Handler extends FOGBase
     private static function _updateLocked(ReadScope $scope, $class, $id, $replace)
     {
         $given = RouteRequest::_requestObject();
-        $before = self::_load($class, $id);
+        $before = self::_load($class, $id, true);
         // The tag in the body is a second place for If-Match (Google AIP-154).
         $conditional = '' !== RouteEntityWrite::_ifMatch();
         if (V2Routes::hasTag($class) && is_string($given->{V2Entity::TAG_FIELD} ?? null)) {

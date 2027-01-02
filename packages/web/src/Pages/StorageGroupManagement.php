@@ -774,8 +774,15 @@ class StorageGroupManagement extends FOGPage
             // node is asked while rows are locked (#4177).
             StoreClash::moveRefusal((int)$this->obj->get('id'), $posted['additems']);
         }
+        $master = isset($_POST['confirmmaster']) ? filter_input(INPUT_POST, 'master') : '';
+        // A blank choice clears the master. A post with no choice, or with one
+        // that is no node ID, is a mistake of its sender.
+        if (!is_string($master) || !preg_match('/^([1-9][0-9]*)?$/D', $master)) {
+            throw new \Exception(_('Choose a storage node. Nothing was changed.'));
+        }
+        $replaced = [];
         try {
-            self::$DB->retryTransaction(function () use ($posted): void {
+            self::$DB->retryTransaction(function () use ($posted, $master, &$replaced): void {
                 if (isset($_POST['confirmadd']) && !empty($posted['additems'])) {
                     $this->obj->addNode($posted['additems']);
                 }
@@ -783,14 +790,16 @@ class StorageGroupManagement extends FOGPage
                     $this->obj->removeNode($posted['remitems']);
                 }
                 if (isset($_POST['confirmmaster'])) {
-                    $this->obj->setMasterNode((string)filter_input(INPUT_POST, 'master'));
+                    $replaced = $this->obj->setMasterNode($master);
                 }
             });
-        } catch (\PDOException $e) {
+        } catch (\PDOException | ServerFault $e) {
             // The driver's text names the SQL, so it goes to the log.
             Problem::logInternal($e, 'storage group nodes');
             throw new ServerFault(_('Storage Group Update Failed'), 0, $e);
         }
+        // Nobody needs to hear that a blank choice cleared the master.
+        $this->editPostWarning = $this->_lostMastersText('' === $master ? [] : $replaced);
     }
     /**
      * Edit a storage group.
@@ -870,7 +879,41 @@ class StorageGroupManagement extends FOGPage
                 ]
             ]
         ];
+        echo $this->_twoMastersWarning();
         $this->renderEditTabs($tabData, $this->obj);
+    }
+    /**
+     * The warning of a group with two or more enabled master nodes (#4582).
+     *
+     * It names only the nodes that the user may see.
+     *
+     * @return string '' for a group with one master or none.
+     */
+    private function _twoMastersWarning(): string
+    {
+        $masters = self::$DB->query(
+            'SELECT `ngmID` AS `id`, `ngmMemberName` AS `name` FROM `nfsGroupMembers` '
+            . "WHERE `ngmGroupID` = :group AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' "
+            . 'ORDER BY `ngmMemberName` ASC',
+            [],
+            [':group' => (int)$this->obj->get('id')]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($masters) || count($masters) < 2) {
+            return '';
+        }
+        $names = [];
+        foreach ($masters as $node) {
+            if (Authorization::objectInScope('storagenode', (int)$node['id'])) {
+                $names[] = (string)$node['name'];
+            }
+        }
+        return '<div class="alert alert-warning storagegroup-two-masters" role="alert">'
+            . \Initiator::e(
+                ($names ? sprintf(_('Master nodes: %s.'), implode(', ', $names)) . ' ' : '')
+                . _('This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ.')
+                . ' ' . _('To choose it, use "Make master" on the Storage Nodes tab, or turn off "Storage Node Master" on the page of each other master node.')
+            )
+            . '</div>';
     }
     /**
      * Actually submit the changes.
@@ -924,8 +967,34 @@ class StorageGroupManagement extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Storage Group Update Failed'));
                 }
-            }
+            },
+            _('Storage Group Update Success')
         );
+    }
+    /**
+     * Says which nodes are not a master any more (#4582).
+     *
+     * @param string[] $replaced the masters that a new master replaced, node
+     *                           ID => name
+     *
+     * @return string '' when each node kept its role.
+     */
+    private function _lostMastersText(array $replaced): string
+    {
+        $moved = [];
+        foreach ($this->obj->getMadeNormal() as $id => $name) {
+            if (Authorization::objectInScope('storagenode', (int)$id)) {
+                $moved[] = $name;
+            }
+        }
+        $texts = array_filter([
+            $moved ? sprintf(
+                _('No longer a master node, because a moved node arrives as a normal node: %s.'),
+                implode(', ', $moved)
+            ) : '',
+            StorageNode::replacedMastersText($replaced)
+        ]);
+        return $texts ? implode("\n\n", array_merge([_('Storage Group updated!')], $texts)) : '';
     }
     /**
      * Presents the images list table.

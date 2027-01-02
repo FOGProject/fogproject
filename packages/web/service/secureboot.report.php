@@ -14,6 +14,7 @@
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Boot\SecureBootState;
+use FOG\Db\PDODB;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
 use FOG\Net\ReportToken;
@@ -94,11 +95,27 @@ $done = function ($msg) {
     exit;
 };
 
+// FOS completes no task after unknownhost and notasking. Most failed reads look
+// like no host or no task, and a scheduled task would then stay open and run
+// again at the next boot. After any other answer, FOS completes the task.
+$failedQueries = PDODB::$failedQueries;
+$noTask = function ($msg) use ($done, $failedQueries) {
+    $done($failedQueries !== PDODB::$failedQueries ? 'dberror' : $msg);
+};
+
 $mac = filter_input(INPUT_POST, 'mac') ?: '';
-FOGCore::getHostItem(false, false, true, false, false, $mac);
+try {
+    FOGCore::getHostItem(false, false, true, false, false, $mac);
+} catch (\Exception $e) {
+    // The MACs fit several hosts equally well (#4547). A scheduled task names
+    // its one host. An enrollment from the boot menu has no task, and FOS
+    // sends the MACs of all cards, so the answer is the one for no host.
+    FOGBase::logFault('FOG: Secure Boot report failed: ' . $e->getMessage());
+    $noTask('unknownhost');
+}
 $Host = FOGBase::$Host;
 if (!$Host || !$Host->isValid()) {
-    $done('unknownhost');
+    $noTask('unknownhost');
 }
 // The task checks are about the task that holds the token (#4576).
 ReportToken::selectTaskForPost($Host);
@@ -110,7 +127,7 @@ $Task = $Host->get('task');
 if (!$Task->isValid()
     || TaskType::ENROLL_SECUREBOOT != $Task->get('typeID')
 ) {
-    $done('notasking');
+    $noTask('notasking');
 }
 
 // The report token of the host's task (#2549). After the task check, so a

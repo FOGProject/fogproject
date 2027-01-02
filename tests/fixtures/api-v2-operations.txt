@@ -223,6 +223,7 @@ GET /task-types/{id} TaskType_Get
 GET /tasks Task_List
 GET /tasks/{id} Task_Get
 GET /tasks/{id}/bios-profile-result Task_GetBiosProfileResult
+GET /tasks/{id}/screen Task_GetScreen
 GET /user-groups UserGroup_List
 GET /user-groups/{id} UserGroup_Get
 GET /user-tracking-entries UserTrackingEntry_List
@@ -306,6 +307,7 @@ PATCH /tasks/{id} Task_Patch
 PATCH /user-groups/{id} UserGroup_Patch
 PATCH /users/{id} User_Patch
 PATCH /webhooks/{id} Webhook_Patch
+POST /agent-enrollments/{id}/actions/allow-again AgentEnrollment_AllowAgain
 POST /agent-enrollments/{id}/actions/approve AgentEnrollment_Approve
 POST /agent-enrollments/{id}/actions/deny AgentEnrollment_Deny
 POST /agent-tokens AgentToken_Create

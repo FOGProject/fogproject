@@ -18,6 +18,7 @@ use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
 use FOG\Items\HostFirmware;
+use FOG\TaskHandling\FosScreen;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\StoredSecret;
@@ -142,6 +143,11 @@ final class V2OpenAPI extends FOGBase
         'plugin' => [
             'icon' => 'The icon the plugin declares: Font Awesome classes, such as `fas fa-plug fa-fw`, or the '
                 . 'address of an image. It is null when there is none.',
+        ],
+        'regprofile' => [
+            'shutdown' => 'Shutdown after deployment. The computer powers off when the deploy task that this '
+                . 'profile makes is complete. It has no effect when `deploy` is off. The host and its later '
+                . 'tasks do not change.',
         ],
         'task' => [
             'imageId' => 'The image that was deployed, also when it uses the WIM file of another image.',
@@ -489,6 +495,9 @@ final class V2OpenAPI extends FOGBase
         } elseif ('POST' === $route['method']) {
             $parameters[] = 'IdempotencyKey';
         }
+        if ('cancel' === $op && 'task' === $class) {
+            $parameters[] = 'TaskConfirmation';
+        }
         $parameters = array_map(
             static function ($parameter) {
                 return ['$ref' => '#/components/parameters/' . $parameter];
@@ -606,6 +615,7 @@ final class V2OpenAPI extends FOGBase
             'startTask' => $name . 'TaskStart',
             'removeAgentSeat' => 'AgentSeatRemoval',
             'approve' => 'AgentEnrollmentApproval',
+            'allowAgain' => 'AgentEnrollmentReopening',
             'setFirmwareMinimum' => 'FirmwareMinimumChange',
             'saveBiosProfile' => 'BiosProfileChange',
             'saveBiosProfileRevision' => 'BiosProfileChange',
@@ -669,6 +679,7 @@ final class V2OpenAPI extends FOGBase
             'renameBiosProfile' => 'Changes the name without changing any saved revision.',
             'deleteBiosProfile' => 'Archives the profile and clears its model default if selected.',
             'getBiosProfileResult' => 'Returns the result recorded for this registered BIOS profile task.',
+            'getScreen' => 'Answers the last text screen that FOS sent for the task. A read of an active task counts as a person who looks, so FOS sends faster. The last screen of a task that ended is deleted 7 days after FOS sent it. A task with no screen answers 404, as a missing task does.',
             'getPools' => 'Answers each storage node of the image that the caller can see, with the storage pool that has the files now and the other storage pools of that node. `job` is the move that runs now. The server asks no storage node.',
             'list' => 'Answers one page of the objects that the caller can see, and `page.nextCursor` gives the next page.',
             'get' => 'Answers the object with its `etag`, or a 304 with no body when `If-None-Match` holds the current one.',
@@ -759,6 +770,7 @@ final class V2OpenAPI extends FOGBase
             'retryEngineChange' => 'Try the stopped imaging engine change of an image again.',
             'cancelEngineChange' => 'Cancel the imaging engine change of an image.',
             'getPools' => 'Get where the files of an image are, and where they can go.',
+            'getScreen' => 'Get the last screen of a task.',
             'moveToPool' => 'Move the files of an image to another storage pool.',
             'retryPoolMove' => 'Start the stopped move of an image again.',
             'cancelPoolMove' => 'Cancel the move of an image.',
@@ -766,6 +778,7 @@ final class V2OpenAPI extends FOGBase
             'rotateSecret' => 'Make a new signing secret for a webhook.',
             'approve' => 'Approve the sign-up of an agent.',
             'deny' => 'Deny the sign-up of an agent.',
+            'allowAgain' => 'Return a denied agent enrollment to Pending for manual approval.',
             'removeAgentSeat' => 'Remove the agent of one operating system from a host.',
             'getFirmwareMinimums' => 'List the firmware minimum versions for a hardware model.',
             'setFirmwareMinimum' => 'Set or remove the minimum version for one device GUID.',
@@ -873,6 +886,7 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'approve':
             case 'deny':
+            case 'allowAgain':
                 $out = ['200' => ['description' => 'The decision.', 'content' => $ref('AgentEnrollmentDecision')]];
                 array_push($errors, '400', '404', '409');
                 break;
@@ -979,6 +993,10 @@ final class V2OpenAPI extends FOGBase
                 $out = ['200' => ['description' => 'The change is canceled.', 'content' => $ref('ImageEngineCanceled')]];
                 array_push($errors, '400', '404', '409');
                 break;
+            case 'getScreen':
+                $out = ['200' => ['description' => 'The screen.', 'content' => $ref('TaskScreen')]];
+                $errors[] = '404';
+                break;
             case 'getPools':
                 $out = ['200' => ['description' => 'The storage nodes of the image, and the move.', 'content' => $ref('ImagePools')]];
                 array_push($errors, '404', '409');
@@ -1040,6 +1058,14 @@ final class V2OpenAPI extends FOGBase
                 'description' => $texts[$status],
                 'content' => ['application/problem+json' => ['schema' => ['$ref' => '#/components/schemas/Problem']]],
             ];
+        }
+        if ('startTask' === $op) {
+            $out['409']['description'] .= ' With `reportTaskConflicts: true`, a task conflict returns '
+                . '`task.active_conflict` without creating tasks. When visible, `conflicts` contains entries with '
+                . '`host`, `existingTask` and `actions`. `requestedTask` names the requested type. '
+                . '`otherConflicts: true` says that tasks which the caller cannot see are in the way too. '
+                . '`targetHostIds` is present when the caller can see the full authorized selection. '
+                . 'Confirm cancellation before sending any `actions.cancelConfirmation` on the exact-task cancel call.';
         }
         ksort($out);
         foreach (array_keys($out) as $status) {
@@ -1859,8 +1885,13 @@ final class V2OpenAPI extends FOGBase
                 . 'A multicast needs a capture manifest '
                 . 'for it, and always starts a new session. Omit for Current.',
             'imageID' => 'The image every host receives.',
-            'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task.',
+            'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task. '
+                . 'With `reportTaskConflicts: true` the request answers 400.',
             'splitByStorageGroup' => 'Multicast only: start one session for each storage group.',
+            'reportTaskConflicts' => 'Opt in to a task.active_conflict problem with authorized task details. '
+                . 'A conflict stops creation for the entire target set.'
+                . ('group' === $class ? ' It cannot go with `conflicts`: the request then answers 400.' : ''),
+            'targetHostIds' => 'With reportTaskConflicts enabled, use exactly these reachable group members.',
         ];
         $properties = [];
         foreach (V2Handler::taskFields($class) as $key => $types) {
@@ -1883,6 +1914,10 @@ final class V2OpenAPI extends FOGBase
             }
             if ('biosProfileRevisionID' === $key) {
                 $schema['format'] = 'int64';
+            }
+            if ('targetHostIds' === $key) {
+                $schema['items'] = ['type' => 'integer', 'minimum' => 1];
+                $schema['minItems'] = 1;
             }
             if (isset($texts[$key])) {
                 $schema['description'] = $texts[$key];
@@ -2041,6 +2076,28 @@ final class V2OpenAPI extends FOGBase
                 ],
                 ['tasks']
             ),
+            'TaskScreen' => self::_object(
+                [
+                    'rows' => ['type' => 'integer', 'minimum' => 1, 'maximum' => FosScreen::MAX_ROWS],
+                    'cols' => ['type' => 'integer', 'minimum' => 1, 'maximum' => FosScreen::MAX_COLS],
+                    'age' => ['type' => 'integer', 'minimum' => 0, 'description' => 'The seconds since FOS sent the screen.'],
+                    'ended' => ['type' => 'boolean', 'description' => 'True when the task ended, so this is its last screen.'],
+                    'lines' => [
+                        'type' => 'array',
+                        'description' => 'One list for each row. Each entry is a run of one color: the text, then the color as a VGA attribute from 0 to 127.',
+                        'items' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'array',
+                                'items' => ['oneOf' => [['type' => 'string'], ['type' => 'integer']]],
+                                'minItems' => 2,
+                                'maxItems' => 2,
+                            ],
+                        ],
+                    ],
+                ],
+                ['rows', 'cols', 'age', 'ended', 'lines']
+            ),
             'FirmwareMinimumChange' => self::_object([
                 'guid' => ['type' => 'string', 'format' => 'uuid'],
                 'version' => ['type' => 'string', 'nullable' => true, 'maxLength' => HostFirmware::MAX_VERSION],
@@ -2184,13 +2241,22 @@ final class V2OpenAPI extends FOGBase
                 ],
                 []
             ),
+            'AgentEnrollmentReopening' => self::_object(
+                [
+                    'decisionVersion' => [
+                        'type' => 'string',
+                        'description' => 'The decision version returned for this denied enrollment.',
+                    ],
+                ],
+                ['decisionVersion']
+            ),
             'AgentEnrollmentDecision' => self::_object(
                 [
                     'id' => ['type' => 'integer', 'description' => 'The id of the request.'],
                     'hostId' => ['type' => 'integer', 'nullable' => true, 'description' => 'The host of the agent.'],
                     'state' => [
                         'type' => 'string',
-                        'description' => '`issued` after an approval, or `denied`. GET /agent-enrollments shows the request no more.',
+                        'description' => '`issued` after approval, `denied` after denial, or `pending` after reopening.',
                     ],
                 ],
                 ['id', 'hostId', 'state']
@@ -2627,6 +2693,10 @@ final class V2OpenAPI extends FOGBase
             ),
             'IfMatch' => $header('If-Match', 'The `etag` field of the version to change, as it is in the body. Another version answers 412, and so does a weak tag. A web server can change the ETag header when it compresses an answer, so do not send that one.'),
             'IfNoneMatch' => $header('If-None-Match', 'The ETag a client holds. The same version answers 304.'),
+            'TaskConfirmation' => $header(
+                'FOG-Task-Confirmation',
+                'The cancelConfirmation from the reviewed task conflict. A changed task answers 409 and must be confirmed again.'
+            ),
         ];
     }
     /**

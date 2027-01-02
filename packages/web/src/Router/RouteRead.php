@@ -663,7 +663,7 @@ final class RouteRead extends FOGBase
             }
             // v2 also bounds the classes that name no owner in a column.
             if (null !== $v2List) {
-                $scopeWhere = RouteQuery::_andWhere($scopeWhere, V2Scope::where($classname));
+                $scopeWhere = RouteQuery::_andWhere($scopeWhere, V2Scope::where($classname, $v2List['enrollmentState'] ?? 'pending'));
                 $scopeWhere = RouteQuery::_andWhere($scopeWhere, $v2List['where'] ?? null);
             }
             $data = FOGManagerController::complex(
@@ -2245,7 +2245,7 @@ final class RouteRead extends FOGBase
             if ($class instanceof Host && $class->isMaintenanceOnly()) {
                 $class = new Host();
             }
-            RouteTasking::_requireFound($class);
+            RouteTasking::_requireFound($class, $ownerScope);
             // A row on another site's host or group reads as missing (#2719).
             if ($ownerScope) {
                 RouteQuery::_assertReadRowInScope(

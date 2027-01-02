@@ -807,7 +807,7 @@ $t->check(
 $t->check(
     'Host::createImagePackage() keeps the image, disk and firmware argument slots before the optional revisions',
     1 === preg_match(
-        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0,\s*\$diskSelect = false,\s*\$firmwareFirst = false,\s*\?int \$archiveGeneration = null,\s*\?int \$biosProfileRevisionID = null\s*\) \{/',
+        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0,\s*\$diskSelect = false,\s*\$firmwareFirst = false,\s*\?int \$archiveGeneration = null,\s*\?callable \$guard = null,\s*\?int \$biosProfileRevisionID = null\s*\) \{/',
         $hostSrc
     )
 );

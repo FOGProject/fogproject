@@ -666,6 +666,13 @@ $secrets = static function () use ($send, $note, $pdo) {
     $answered('the approval of no host', yield from $send('POST', '/agent-enrollments/{id}/actions/approve', 1), 409);
     $answered('a denial', yield from $send('POST', '/agent-enrollments/{id}/actions/deny', 1), 200);
     $answered('a second denial', yield from $send('POST', '/agent-enrollments/{id}/actions/deny', 1), 409);
+    $denied = yield from $send('GET', '/agent-enrollments', 0, '?filter[state]=denied');
+    $answered('the denied ones', $denied, 200);
+    $version = ['decisionVersion' => (string)(array_column((array)($denied['array']['data'] ?? []), 'decisionVersion', 'id')[1] ?? '')];
+    $reopen = '/agent-enrollments/{id}/actions/allow-again';
+    $answered('allow again', yield from $send('POST', $reopen, 1, '', $version), 200);
+    $answered('a denial once more', yield from $send('POST', '/agent-enrollments/{id}/actions/deny', 1), 200);
+    $answered('a stale version', yield from $send('POST', $reopen, 1, '', $version), 409);
     $pdo->prepare('INSERT INTO `hostAgents` (`haHostID`, `haOS`, `haFingerprint`) VALUES (1, ?, ?)')->execute(['cfwos', str_repeat('c', 64)]);
     $seat = '/hosts/{id}/actions/remove-agent-seat';
     $answered('the end of a seat', yield from $send('POST', $seat, 1, '', ['os' => 'cfwos']), 204);
@@ -785,7 +792,20 @@ $biosProfiles = (static function () use ($send, $note, $biosTaskID) {
         $note('BIOS profiles did not round-trip through the documented read and write operations');
     }
 })();
-$keepJobs = [$biosProfiles, $tasks(), $actions(), $secrets(), $firmwareMinimums, $logs];
+// The screen of a task is a read that no list has (#4012). The seed's row is no
+// screen, so give task 1 one.
+$screen = (static function () use ($send, $pdo, $note) {
+    $put = $pdo->prepare('REPLACE INTO `taskScreens` (`tscTaskID`, `tscRows`, `tscCols`, `tscData`, `tscTime`, `tscViewTime`) VALUES (1, 1, 2, ?, ?, 0)');
+    $put->bindValue(1, gzencode("o\x07k\x07"), \PDO::PARAM_LOB);
+    $put->bindValue(2, time(), \PDO::PARAM_INT);
+    $put->execute();
+    $r = yield from $send('GET', '/tasks/{id}/screen', 1);
+    if (200 !== $r['status'] || [[['ok', 7]]] !== ($r['array']['lines'] ?? null)) {
+        $note('the screen of a task answered ' . $r['status'] . ' ' . $r['body']);
+    }
+    yield from $send('GET', '/tasks/{id}/screen', 999999);
+})();
+$keepJobs = [$biosProfiles, $tasks(), $actions(), $secrets(), $firmwareMinimums, $logs, $screen];
 $writeJobs = [];
 foreach ($doc['paths'] as $template => $item) {
     // Before the writes, and beside the reads: none of these changes a row.

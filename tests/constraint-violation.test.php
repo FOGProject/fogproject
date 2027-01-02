@@ -269,8 +269,9 @@ try {
     $thrown = $e;
 }
 $t->check(
-    'an undescribable refusal still throws, carrying the raw text',
-    null !== $thrown && false !== strpos($thrown->getMessage(), 'SQLSTATE')
+    'an undescribable refusal still throws a sentence, not the text of the driver (#4556)',
+    null !== $thrown && false !== strpos($thrown->getMessage(), 'still refers to it')
+    && false === strpos($thrown->getMessage(), 'SQLSTATE')
 );
 $t->check(
     'and still carries 409 -- the status is about the refusal, not the words',

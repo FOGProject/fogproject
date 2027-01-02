@@ -298,6 +298,7 @@ class MenuPinDeployHost extends Host
         $diskSelect = false,
         $firmwareFirst = false,
         ?int $archiveGeneration = null,
+        ?callable $guard = null,
         ?int $biosProfileRevisionID = null
     ) {
         $this->calls[] = func_get_args();

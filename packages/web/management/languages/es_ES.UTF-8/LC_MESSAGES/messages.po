@@ -393,10 +393,6 @@ msgid "%1$s on %2$s: %3$s"
 msgstr "Impresora ya existe"
 
 #, php-format
-msgid "%1$s on %2$s: %3$s. Computers can still get the older copy from there."
-msgstr ""
-
-#, php-format
 msgid "%1$s on the storage node %2$s holds a kept copy of another image. Move that copy out first."
 msgstr ""
 
@@ -487,6 +483,10 @@ msgstr ""
 msgid "%1$s: a part of the folder on this node could not be read; no file that exists only on %2$s is deleted in this pass"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s: a storage group has more than one master node, so the primary group does not become the source again"
+msgstr "Nombre del grupo de almacenamiento"
+
 #, php-format
 msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
 msgstr ""
@@ -499,9 +499,21 @@ msgstr "No se pudo leer el archivo tmp."
 msgid "%1$s: not copied now, because FOG could not lock the item: %2$s"
 msgstr ""
 
+#, php-format
+msgid "%1$s: not copied to %2$s. A storage group has more than one master node (%3$s), and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy."
+msgstr ""
+
+#, php-format
+msgid "%1$s: not copying to %2$s now: could not check whether a capture is pending: %3$s"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s: not copying to %2$s: %3$s"
 msgstr "Impresora ya existe"
+
+#, php-format
+msgid "%1$s: nothing is deleted or copied in this pass: could not check whether a capture is pending: %2$s"
+msgstr ""
 
 #, php-format
 msgid "%1$s: nothing is deleted or copied in this pass: could not check whether the folder of another image is inside its folder: %2$s"
@@ -950,6 +962,12 @@ msgid "%d software"
 msgid_plural "%d software"
 msgstr[0] "Listar todo el software"
 msgstr[1] "Listar todo el software"
+
+#, fuzzy, php-format
+msgid "%d storage group has more than one master node"
+msgid_plural "%d storage groups have more than one master node"
+msgstr[0] "Nombre del grupo de almacenamiento"
+msgstr[1] "Nombre del grupo de almacenamiento"
 
 #, fuzzy, php-format
 msgid "%d storage node does not answer"
@@ -2361,6 +2379,9 @@ msgstr ""
 msgid "A scheduled task can only use the Auto multicast IP family"
 msgstr ""
 
+msgid "A scheduled task runs on every host of the group. To leave hosts out, start the task now."
+msgstr ""
+
 #, fuzzy
 msgid "A scheduled time is required"
 msgstr "Se requiere un nombre de imagen!"
@@ -2530,11 +2551,22 @@ msgid "A storage group exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
 #, fuzzy
+msgid "A storage group has more than one master node"
+msgstr "Nombre del grupo de almacenamiento"
+
+msgid "A storage group has more than one master node, and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy."
+msgstr ""
+
+#, fuzzy
 msgid "A storage node already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
 msgid "A storage node always belongs to exactly one storage group. Adding a node here MOVES it into this group from wherever it is now; a group with no nodes left is fine. To take a node out of this group, add it to the group it should be in instead."
 msgstr ""
+
+#, fuzzy
+msgid "A storage node could not be read from the database. The error log of the FOG server names it."
+msgstr "Nombre del grupo de almacenamiento"
 
 msgid "A storage node did not answer in time, so FOG could not check whether two storage groups use one image store, and it did not refuse the change. The Storage Pools tab of a storage node shows the state of its image stores."
 msgstr ""
@@ -2729,6 +2761,9 @@ msgid "A worked example of the first one, end to end:"
 msgstr ""
 
 msgid "A write that changes which machines match a model that holds images also needs hardwaremodel.edit and image.edit. For a model that holds bundles it needs hardwaremodel.edit and bundle.edit. The caller must also not be limited to sites. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
+msgid "A write that gives a storage group a second enabled master node answers `request.conflict`."
 msgstr ""
 
 msgid "A zero padded decimal string, or a JSON number on some PHP versions."
@@ -4265,6 +4300,14 @@ msgid "Another storage node already uses this address."
 msgstr "Una imagen ya existe con este nombre!"
 
 #, fuzzy
+msgid "Another storage node is the master node of this storage group, and a storage group can have only one."
+msgstr "No se pudo leer el archivo temporal"
+
+#, fuzzy
+msgid "Another storage node of this storage group is no longer a master node, because a storage group can have only one."
+msgstr "Nombre del grupo de almacenamiento"
+
+#, fuzzy
 msgid "Another update of the list runs now. Try again when it is done."
 msgstr "tipo de tarea no es válida"
 
@@ -4867,6 +4910,9 @@ msgid "Associations"
 msgstr "Asociación para la imagen"
 
 msgid "Assuming this is the intended host to resolve the MAC conflict"
+msgstr ""
+
+msgid "At least one host must stay in the task"
 msgstr ""
 
 #, php-format
@@ -5571,6 +5617,10 @@ msgid "Cancel queued snapins first"
 msgstr ""
 
 #, fuzzy
+msgid "Cancel selected tasks"
+msgstr "Eliminar seleccionado"
+
+#, fuzzy
 msgid "Cancel session"
 msgstr "Versión del sistema"
 
@@ -5600,6 +5650,9 @@ msgstr ""
 msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
 
+msgid "Cancel this queued task before it starts?"
+msgstr ""
+
 msgid "Cancel this task and create a new one."
 msgstr ""
 
@@ -5610,6 +5663,10 @@ msgstr "tarea Cancelado"
 #, fuzzy
 msgid "Canceled due to new tasking."
 msgstr "Cancelada debido a las nuevas tareas a la vez."
+
+#, php-format
+msgid "Canceled tasks: %d. Review the form and submit it again."
+msgstr ""
 
 #, fuzzy
 msgid "Cannot Run"
@@ -5656,6 +5713,9 @@ msgid "Cannot delete %1$s because a queued file deletion still refers to it. Wai
 msgstr ""
 
 msgid "Cannot delete the primary mac address, please reselect"
+msgstr ""
+
+msgid "Cannot delete this record because another record still refers to it. Reassign or remove it first."
 msgstr ""
 
 #, php-format
@@ -6204,6 +6264,10 @@ msgid "Choose a storage group."
 msgstr "Grupo de almacenamiento primaria"
 
 #, fuzzy
+msgid "Choose a storage node. Nothing was changed."
+msgstr "No se pudo leer el archivo temporal"
+
+#, fuzzy
 msgid "Choose a storage pool from the list."
 msgstr "No hay grupos en este servidor."
 
@@ -6726,6 +6790,10 @@ msgid "Confirm new pin"
 msgstr "Se produjo un error de carga desconocida. Código de retorno: "
 
 #, fuzzy
+msgid "Confirm one exact task to cancel."
+msgstr "Se produjo un error de carga desconocida. Código de retorno: "
+
+#, fuzzy
 msgid "Confirm pin"
 msgstr "tarea no válido"
 
@@ -6905,6 +6973,9 @@ msgid "Consecutive Dead"
 msgstr ""
 
 msgid "Contains"
+msgstr ""
+
+msgid "Continue"
 msgstr ""
 
 msgid "Converged"
@@ -8901,6 +8972,9 @@ msgstr ""
 msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to: inside \"shares\", a missing users, groups or roles clears that list, so send back the ids that the GET gave to keep them. A share with a user or group outside your sites always stays, and you cannot add one. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
 msgstr ""
 
+msgid "Elapsed / Left"
+msgstr ""
+
 #, fuzzy
 msgid "Email"
 msgstr "Diariamente"
@@ -9637,6 +9711,10 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
+#, php-format
+msgid "FOG cannot sign in to storage node %s over SSH. Correct the Node Service Account or its password on the page of that node."
+msgstr ""
+
 msgid "FOG cannot sign in to the storage node over SSH, so the capture cannot start. Check the storage account of the node."
 msgstr ""
 
@@ -9698,6 +9776,10 @@ msgstr ""
 msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "FOG cannot use the folder dev of storage node %s over SSH. Repair that folder."
+msgstr "Sesión con ese nombre ya existe"
+
 msgid "FOG cannot write .fog-store-id. Check the rights, and that it is no folder."
 msgstr ""
 
@@ -9715,6 +9797,10 @@ msgstr ""
 #, fuzzy
 msgid "FOG channel"
 msgstr "Núcleo"
+
+#, fuzzy
+msgid "FOG checks the storage nodes for another capture now. This computer asks again in a few seconds."
+msgstr "Grupo de almacenamiento primaria"
 
 msgid "FOG chooses the storage pool of a new image only. An edit cannot ask for it."
 msgstr ""
@@ -9843,6 +9929,13 @@ msgstr ""
 
 #, php-format
 msgid "FOG did not sign in to %s: it is another machine, and a storage node signs in only to itself."
+msgstr ""
+
+#, php-format
+msgid "FOG does not accept the SSH host key of storage node %s. Check that key on the page of that node."
+msgstr ""
+
+msgid "FOG does not check this image, because the storage group has more than one master node. Keep only one master node."
 msgstr ""
 
 #, fuzzy
@@ -10675,6 +10768,9 @@ msgstr "tamaño del archivo"
 #, fuzzy
 msgid "Filesystem"
 msgstr "Tipo de sistema"
+
+msgid "Fill in the settings that this check names on the page of the node, then run the check again."
+msgstr ""
 
 msgid "Fill the boxes:"
 msgstr ""
@@ -14372,6 +14468,14 @@ msgstr ""
 msgid "Leave it out when the web UI uses a public or corporate certificate the host already trusts."
 msgstr ""
 
+#, fuzzy
+msgid "Leave out all busy hosts"
+msgstr "habilitado"
+
+#, fuzzy
+msgid "Leave selected hosts out"
+msgstr "retirar"
+
 msgid "Leave them out"
 msgstr ""
 
@@ -15213,6 +15317,10 @@ msgstr "nodo de almacenamiento"
 msgid "Master node"
 msgstr "nodo de almacenamiento"
 
+#, fuzzy, php-format
+msgid "Master nodes: %s."
+msgstr "nodo de almacenamiento"
+
 msgid "Matches"
 msgstr ""
 
@@ -15847,6 +15955,12 @@ msgstr "impresora de red"
 msgid "New OS on a host that already has an agent"
 msgstr "Anfitriones en tareas"
 
+msgid "New captures do not replace older copies in these storage groups, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. Each storage group needs one master node. The page of each one says what to check first."
+msgstr ""
+
+msgid "New captures do not replace older copies in this storage group, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. The storage group needs one master node. Its page says what to check first."
+msgstr ""
+
 #, fuzzy
 msgid "New image"
 msgstr "Imagen"
@@ -16408,6 +16522,14 @@ msgstr "Imagen"
 #, fuzzy
 msgid "No logo file was uploaded."
 msgstr "Ningún archivo fue subido"
+
+#, php-format
+msgid "No longer a master node, because a moved node arrives as a normal node: %s."
+msgstr ""
+
+#, php-format
+msgid "No longer a master node, because a storage group can have only one: %s."
+msgstr ""
 
 #, fuzzy
 msgid "No longer in the export of this server"
@@ -17095,6 +17217,10 @@ msgstr "ID de inventario"
 msgid "Not checked, because they are disabled: %s. Old files can still be there. Delete them before you enable the node again."
 msgstr ""
 
+#, fuzzy
+msgid "Not checked: the storage group has more than one master node. Keep only the one that has the newest copy."
+msgstr "Nombre del grupo de almacenamiento"
+
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr ""
 
@@ -17770,6 +17896,10 @@ msgstr ""
 msgid "On reboot we will try to find a new node"
 msgstr ""
 
+#, php-format
+msgid "On storage node %1$s: %2$s. Computers can still get the older copy from there."
+msgstr ""
+
 #, fuzzy
 msgid "On the source server"
 msgstr "Imagen"
@@ -18037,6 +18167,10 @@ msgstr ""
 msgid "Open Plugins"
 msgstr "Nombre de la impresora"
 
+#, fuzzy
+msgid "Open Storage Groups"
+msgstr "Grupo de almacenamiento"
+
 msgid "Open VNC Connection To"
 msgstr ""
 
@@ -18257,6 +18391,9 @@ msgstr "No se encontró Clase FOGPage para este nodo"
 msgid "Other storage nodes are not shown"
 msgstr "No se pudo leer el archivo temporal"
 
+msgid "Other tasks that you cannot see are also in the way."
+msgstr ""
+
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
 
@@ -18465,7 +18602,14 @@ msgstr ""
 msgid "Pattern"
 msgstr ""
 
+#, fuzzy
+msgid "Pause"
+msgstr "Usuario"
+
 msgid "Pause Reload"
+msgstr ""
+
+msgid "Pause or continue the automatic refresh of all the task lists"
 msgstr ""
 
 #, fuzzy
@@ -19772,6 +19916,9 @@ msgstr ""
 msgid "Redirect URI"
 msgstr ""
 
+msgid "Reference"
+msgstr ""
+
 #, fuzzy
 msgid "Refresh"
 msgstr "Frecuencia de actualización predeterminado"
@@ -20153,6 +20300,9 @@ msgstr ""
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
 
+msgid "Remove this queued computer from its multicast session? The session can end if this is its last participant."
+msgstr ""
+
 #, fuzzy
 msgid "Remove {0} selected"
 msgstr "Remoto"
@@ -20392,6 +20542,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Requested By"
+msgstr "Creado"
+
+#, fuzzy
+msgid "Requested task"
 msgstr "Creado"
 
 msgid "Requested, awaiting a pull"
@@ -20686,6 +20840,10 @@ msgstr "Sin administración de la impresora"
 
 msgid "Retry incomplete hosts"
 msgstr ""
+
+#, fuzzy
+msgid "Retry task creation"
+msgstr "Lista de host"
 
 msgid "Retry? FOG deletes the files that are still in the folders confirmed at the start, also files that came back."
 msgstr ""
@@ -21887,8 +22045,20 @@ msgid "Select the secret and copy it by hand."
 msgstr ""
 
 #, fuzzy
+msgid "Select the task to cancel it."
+msgstr "se ha actualizado correctamente"
+
+#, fuzzy
+msgid "Select the tasks to cancel, or the hosts to leave out."
+msgstr "No se encontró Clase FOGPage para este nodo"
+
+#, fuzzy
 msgid "Select two or more hosts"
 msgstr "No se pudo crear la tarea"
+
+#, fuzzy
+msgid "Select valid host IDs."
+msgstr "Seleccione un tipo de cron"
 
 #, fuzzy
 msgid "Selectable on"
@@ -21912,6 +22082,12 @@ msgstr "retirar"
 #, fuzzy
 msgid "Selected tasks canceled!"
 msgstr "se ha actualizado correctamente"
+
+msgid "Selecting group hosts requires reportTaskConflicts."
+msgstr ""
+
+msgid "Selection updated. Review the form and submit it again."
+msgstr ""
 
 msgid "Self-signed"
 msgstr ""
@@ -21947,6 +22123,9 @@ msgstr "nodo de almacenamiento no válido"
 #, fuzzy
 msgid "Send automaticStoragePool or storagePoolId, not both."
 msgstr "nodo de almacenamiento no válido"
+
+msgid "Send conflicts or reportTaskConflicts, not both."
+msgstr ""
 
 msgid "Send one of these fields: imageId, multicastSessionId."
 msgstr ""
@@ -22585,6 +22764,10 @@ msgid "Shutdown after deploy changed for %d task."
 msgid_plural "Shutdown after deploy changed for %d tasks."
 msgstr[0] "Deben estar cifrados"
 msgstr[1] "Deben estar cifrados"
+
+#, fuzzy
+msgid "Shutdown after deployment"
+msgstr "Deben estar cifrados"
 
 #, fuzzy
 msgid "Shutdown all"
@@ -23814,6 +23997,10 @@ msgid "Storage group"
 msgstr "Grupo de almacenamiento"
 
 #, fuzzy, php-format
+msgid "Storage group %d"
+msgstr "Grupo de almacenamiento"
+
+#, fuzzy, php-format
 msgid "Storage group %s:"
 msgstr "Grupo de almacenamiento"
 
@@ -23821,9 +24008,23 @@ msgstr "Grupo de almacenamiento"
 msgid "Storage group:"
 msgstr "Grupo de almacenamiento"
 
+#. translators: %1$s is a storage node name, %2$d its ID, %3$s a
+#. list of setting names
+#, php-format
+msgid "Storage node %1$s (ID %2$d) cannot be used. These settings are empty or cannot be read: %3$s. Set them on the page of the node."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Storage node %s already uses this address."
 msgstr "Una imagen ya existe con este nombre!"
+
+#, fuzzy, php-format
+msgid "Storage node %s does not answer over SSH. Repair that node."
+msgstr "Método no existe"
+
+#, php-format
+msgid "Storage node %s is the master node of this storage group, and a storage group can have only one. Turn off \"Storage Node Master\" for that node first."
+msgstr ""
 
 #, fuzzy
 msgid "Storage node does not exist."
@@ -24239,6 +24440,10 @@ msgid "Task Cancel Success"
 msgstr "creado por el usuario"
 
 #, fuzzy
+msgid "Task Conflict"
+msgstr "tarea no válido"
+
+#, fuzzy
 msgid "Task History"
 msgstr "replicador de imagen"
 
@@ -24420,6 +24625,10 @@ msgstr "está protegido, no se permite la eliminación"
 msgid "Task not created as there are no associated Tasks"
 msgstr ""
 
+#, fuzzy
+msgid "Task not found"
+msgstr "Registro no encontrado, error: %s"
+
 msgid "Task sent to"
 msgstr ""
 
@@ -24469,6 +24678,10 @@ msgid "Tasking created for %d host"
 msgid_plural "Tasking created for %d hosts"
 msgstr[0] "Nombre de la tarea"
 msgstr[1] "Nombre de la tarea"
+
+#, fuzzy
+msgid "Tasking created for the hosts that were free"
+msgstr "Nombre de la tarea"
 
 msgid "Tasks"
 msgstr "Tareas"
@@ -24856,6 +25069,10 @@ msgstr "Ningún archivo fue subido"
 msgid "The HTTPS pairing is unavailable."
 msgstr "Nombre del grupo de almacenamiento"
 
+#, fuzzy
+msgid "The ID of the task that WinPE runs."
+msgstr "No hay grupos en este servidor."
+
 msgid "The ID token carries no subject"
 msgstr ""
 
@@ -24911,6 +25128,9 @@ msgid "The LDAP server or the link was removed."
 msgstr "tipo de tarea no es válida"
 
 msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr ""
+
+msgid "The MAC address by which WinPE asks for the task of this host."
 msgstr ""
 
 msgid "The MAC addresses, the serial numbers and the UUID of this computer do not name this host alone. Correct them on the hosts, and approve the request again."
@@ -25590,6 +25810,10 @@ msgid "The change that deletes the data of the image now. null when there is non
 msgstr ""
 
 #, fuzzy
+msgid "The change was not saved for every selected item."
+msgstr "La imagen no está habilitada"
+
+#, fuzzy
 msgid "The changed pool."
 msgstr "Imagen"
 
@@ -25634,6 +25858,9 @@ msgstr ""
 #, fuzzy
 msgid "The computer is not in Setup Mode"
 msgstr "Método no existe"
+
+msgid "The computer powers off when this deployment is complete. Later tasks of the host do not change."
+msgstr ""
 
 msgid "The computer reported no MAC address, so FOG has no host for it. Check its network adapter, and enroll the agent again with a new key."
 msgstr ""
@@ -26390,6 +26617,9 @@ msgstr "No se pudo leer el archivo temporal"
 msgid "The folder of the image cannot be moved."
 msgstr "No se pudo leer el archivo temporal"
 
+msgid "The folder of the image contains the folder of another image, so a capture would remove the files of that image. Change the image path to a folder of its own."
+msgstr ""
+
 #, fuzzy
 msgid "The folder of the image has a link or a special file."
 msgstr "No hay grupos en este servidor."
@@ -26402,6 +26632,12 @@ msgid "The folder of the image has no files in its storage pool."
 msgstr "está protegido, no se permite la eliminación"
 
 msgid "The folder of the image has no files, or it has a link, a special file or a name that FOG cannot move."
+msgstr ""
+
+msgid "The folder of the image is, holds or is part of the image store of a storage node, so a capture would remove files that this store needs. Change the image path to a folder of its own. Nothing was moved or deleted."
+msgstr ""
+
+msgid "The folder of the image is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture would remove the files of that image. Change the image path to a folder of its own. Nothing was moved or deleted."
 msgstr ""
 
 msgid "The folder or the file changed after Read file. Click Read file again, then select the index."
@@ -26503,6 +26739,9 @@ msgstr "Método no existe"
 #, fuzzy
 msgid "The hardware model was not set."
 msgstr "Método no existe"
+
+msgid "The hardware of this computer does not match the host of its network card. Boot it from the network, or register it."
+msgstr ""
 
 #, fuzzy
 msgid "The history could not be deleted."
@@ -26805,9 +27044,18 @@ msgstr "No se pudo leer el archivo temporal"
 msgid "The image OS does not exist."
 msgstr "Método no existe"
 
+msgid "The image already has a capture task on another host. That task must end or be canceled first."
+msgstr ""
+
 #, fuzzy
 msgid "The image assignment could not be saved."
 msgstr "No se pudo leer el archivo temporal"
+
+msgid "The image cannot be deployed now. FOG moves its files to another storage pool, and no other storage node that this deploy can use can serve it. Try again when the move is done."
+msgstr ""
+
+msgid "The image cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node that this deploy can use can serve it."
+msgstr ""
 
 #, fuzzy
 msgid "The image cannot move now, or it moves already. `error` says why. Nothing changed."
@@ -26874,6 +27122,13 @@ msgstr "No se pudo leer el archivo temporal"
 msgid "The image has no path or no image type."
 msgstr "No se encontró Clase FOGPage para este nodo"
 
+msgid "The image has no verified copy in the storage group that this deploy would use (policy Require Verified)"
+msgstr ""
+
+#, fuzzy
+msgid "The image has no verified copy on any storage node (policy Require Verified)"
+msgstr "está protegido, no se permite la eliminación"
+
 msgid "The image id as a string in a list, an empty string when the session has none. A single GET of a session that has an image replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
 
@@ -26897,6 +27152,16 @@ msgstr "está protegido, no se permite la eliminación"
 #, fuzzy
 msgid "The image is not enabled."
 msgstr "La imagen no está habilitada"
+
+#, fuzzy
+msgid "The image is not replicated to the storage group that this task would use"
+msgstr "Grupo de almacenamiento primaria"
+
+msgid "The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+msgid "The image is not verified on the storage node that this deploy would use; the deploy is refused (policy Require Verified)"
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The image name %s has a control character."
@@ -27062,12 +27327,27 @@ msgid "The image that was deployed, also when it uses the WIM file of another im
 msgstr "No se encontró Clase FOGPage para este nodo"
 
 #, fuzzy
+msgid "The image uses the WIM file of another image, so only a unicast deploy can use it."
+msgstr "No se encontró Clase FOGPage para este nodo"
+
+#, fuzzy
 msgid "The image verification schedule is due"
 msgstr "replicador de imagen"
 
 #, fuzzy
 msgid "The image verification schedule is not valid and is off"
 msgstr "La imagen no está habilitada"
+
+msgid "The image was not saved, because the storage node that has the upload cannot be used now. Repair that node, then capture this computer again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again. The fault log of the FOG server names the node and the reason."
+msgstr ""
+
+#, fuzzy
+msgid "The image was not saved."
+msgstr "La imagen no está habilitada"
+
+#, php-format
+msgid "The image was not saved. The upload is on storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Restart the computer to capture it again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again."
+msgstr ""
 
 msgid "The image was removed from this host on this server. Apply leaves it empty."
 msgstr ""
@@ -27492,6 +27772,10 @@ msgstr "Reiniciar"
 #, fuzzy
 msgid "The master node serves images over HTTPS."
 msgstr "Reiniciar"
+
+#, fuzzy
+msgid "The master nodes of the storage group could not be read."
+msgstr "Grupo de almacenamiento primaria"
 
 #, fuzzy
 msgid "The menu item to clone does not exist."
@@ -28496,6 +28780,9 @@ msgstr "tipo de tarea no es válida"
 msgid "The request was refused"
 msgstr "Ningún archivo fue subido"
 
+msgid "The requested task conflicts with existing work."
+msgstr ""
+
 #, fuzzy
 msgid "The requesting user was disabled or deleted."
 msgstr "Impresora ya existe"
@@ -28800,6 +29087,10 @@ msgstr "Ningún archivo fue subido"
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
 msgstr "No se ha definido de este alojamiento imagen"
+
+#, fuzzy
+msgid "The selected hosts are unavailable. Review the selection and try again."
+msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
@@ -29195,14 +29486,6 @@ msgstr ""
 msgid "The software package needs an enabled uninstall snapin."
 msgstr ""
 
-#, fuzzy
-msgid "The software package picker could not be loaded."
-msgstr "No se pudo leer el archivo temporal"
-
-#, fuzzy
-msgid "The software removal could not be scheduled."
-msgstr "No se pudo leer el archivo temporal"
-
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
@@ -29520,6 +29803,10 @@ msgstr "Método no existe"
 msgid "The storage folder uses the reserved NFS pool alias path."
 msgstr ""
 
+#, fuzzy
+msgid "The storage group has more than one master node, so FOG does not check a new capture. Keep only the master node that has the current copy."
+msgstr "Nombre del grupo de almacenamiento"
+
 msgid "The storage group needs a local master with a snapin directory."
 msgstr ""
 
@@ -29717,6 +30004,9 @@ msgstr "está protegido, no se permite la eliminación"
 msgid "The storage node mount table could not be read for the move."
 msgstr "No se pudo leer el archivo temporal"
 
+msgid "The storage node of this task cannot be used. An administrator finds the reason in the error log of the FOG server."
+msgstr ""
+
 #, fuzzy
 msgid "The storage node or its storage pools changed while FOG chose a storage pool. Try again."
 msgstr "Añadir fallidos SNAPin!"
@@ -29866,6 +30156,9 @@ msgstr "está protegido, no se permite la eliminación"
 
 #, php-format
 msgid "The task cannot run there, because the computer does not start FOS. Use the boot menu or the USB stick. For HTTPS netboot with a private CA, only the USB stick works, and only when this server has the folder %s. See \"HTTPS netboot with a certificate from a private CA\" below."
+msgstr ""
+
+msgid "The task changed. Refresh its details and confirm again."
 msgstr ""
 
 msgid "The task does not start: the FOG server could not read its database. This computer tries again at its next network boot."
@@ -30114,6 +30407,13 @@ msgstr ""
 msgid "The waiting copy of generation %1$d of image ID %2$d on %3$s is there again: its history entry is pending again"
 msgstr ""
 
+#, fuzzy
+msgid "The wake on lan requests could not be sent"
+msgstr "No se pudo leer el archivo temporal"
+
+msgid "The wake request did not go to every storage node, so a computer can stay off. An administrator finds the reason in the error log of the FOG server."
+msgstr ""
+
 msgid "The web address is the source server's FOG web root. FOG reads the key of its web certificate and shows its pin. You compare that pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source, then confirm it. Only then can you save a token. The storage group must have its master node on this machine."
 msgstr ""
 
@@ -30178,6 +30478,16 @@ msgid "Their value"
 msgstr ""
 
 msgid "Theme"
+msgstr ""
+
+msgid "Then capture this computer again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again."
+msgstr ""
+
+#, fuzzy
+msgid "Then the capture starts. A restart of this computer does not help."
+msgstr "Método no existe"
+
+msgid "Then the capture starts. Or restart the computer. If this message comes back, cancel the task and create it again."
 msgstr ""
 
 #, fuzzy
@@ -30492,6 +30802,12 @@ msgstr ""
 msgid "This computer has already joined the multicast session."
 msgstr "No se pudo crear la tarea"
 
+msgid "This computer is being imaged. Its disk may be unusable if the task is canceled."
+msgstr ""
+
+msgid "This computer is capturing an image. Stopping now can leave the capture incomplete."
+msgstr ""
+
 msgid "This computer is reserved for firmware maintenance. Register it when the reservation ends."
 msgstr ""
 
@@ -30507,8 +30823,15 @@ msgstr "General"
 msgid "This computer sent no valid network address."
 msgstr "Método no existe"
 
+msgid "This computer started with a storage node that cannot be used now. Restart the computer. If this message comes back, cancel the task and create it again. The fault log of the FOG server names the node and the reason."
+msgstr ""
+
 #, php-format
-msgid "This computer started with storage node %s, which cannot take the capture now. Restart the computer. If this message comes back, cancel the task and create it again."
+msgid "This computer started with storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Both are master nodes of the storage group. Restart the computer. If this message comes back, keep only one master node in the storage group."
+msgstr ""
+
+#, php-format
+msgid "This computer started with storage node %1$s, but the capture goes to storage node %2$s. Restart the computer. If this message comes back, cancel the task and create it again."
 msgstr ""
 
 msgid "This copy brings back access mappings. Restoring it needs the full administrator permission."
@@ -31542,6 +31865,12 @@ msgstr ""
 msgid "This software package is unavailable or disabled."
 msgstr ""
 
+msgid "This stops this computer’s multicast task. Its disk may be unusable. The session can end if this is its last participant."
+msgstr ""
+
+msgid "This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ."
+msgstr ""
+
 #, fuzzy
 msgid "This storage group is not associated. Nothing was changed."
 msgstr "No se pudo leer el archivo temporal"
@@ -31572,6 +31901,10 @@ msgstr ""
 #, fuzzy
 msgid "This storage node has no node key. Set one on the page of the storage node."
 msgstr "Nombre del grupo de almacenamiento"
+
+#, fuzzy
+msgid "This storage node is disabled, so it cannot become the master node. Enable it first. Nothing was changed."
+msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
 msgid "This storage node is disabled. FOG does not check its image stores."
@@ -31624,6 +31957,9 @@ msgstr ""
 msgid "This task deploys one edition of a WIM file. Its type cannot change to %s."
 msgstr ""
 
+msgid "This task involves firmware. Canceling cannot undo or safely interrupt firmware writes already in progress."
+msgstr ""
+
 msgid "This task is a Partclone image; it boots FOS, not WinPE."
 msgstr ""
 
@@ -31635,6 +31971,9 @@ msgid "This task is already forced to start."
 msgstr "Impresora ya existe"
 
 msgid "This task is not waiting to start."
+msgstr ""
+
+msgid "This task may already be running. Cancel it?"
 msgstr ""
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
@@ -31748,6 +32087,9 @@ msgid "To back up your FOG database yourself, run the command below in a termina
 msgstr ""
 
 msgid "To change the name, password, type, API fields or `disabled` of another account, the caller must hold every permission and site of that account. The sign-in source, and the name of an account that has one, need full access. A token with a scope list can change these fields of its own account only when the list covers the whole account. Otherwise the answer is 403 and nothing is written. No caller can disable their own account."
+msgstr ""
+
+msgid "To choose it, use \"Make master\" on the Storage Nodes tab, or turn off \"Storage Node Master\" on the page of each other master node."
 msgstr ""
 
 msgid "To give the account a FOG password again, use Return To Local Login on the General tab and then set a new password."
@@ -34548,6 +34890,15 @@ msgstr ""
 msgid "an unnamed image"
 msgstr "carpeta no válida"
 
+#. translators: this comes after a list of names.
+#. %d is how many more storage groups there are.
+#. Both forms are the same in English.
+#, fuzzy, php-format
+msgid "and %d more"
+msgid_plural "and %d more"
+msgstr[0] "Módulo"
+msgstr[1] "Módulo"
+
 msgid "another machine holds this address; clearing it"
 msgstr ""
 
@@ -37173,10 +37524,6 @@ msgstr ""
 #~ msgid "Manufacturer Delete Success"
 #~ msgstr "creado por el usuario"
 
-#, fuzzy, php-format
-#~ msgid "Master node: %s (%s)"
-#~ msgstr "nodo de almacenamiento"
-
 #, fuzzy
 #~ msgid "Membership"
 #~ msgstr "miembros"
@@ -37701,6 +38048,14 @@ msgstr ""
 #~ msgid "The snapin pick could not be saved."
 #~ msgstr "se ha actualizado correctamente"
 
+#, fuzzy
+#~ msgid "The software package picker could not be loaded."
+#~ msgstr "No se pudo leer el archivo temporal"
+
+#, fuzzy
+#~ msgid "The software removal could not be scheduled."
+#~ msgstr "No se pudo leer el archivo temporal"
+
 #, fuzzy, php-format
 #~ msgid "The upload is kept in %s. Nothing was moved or deleted."
 #~ msgstr "actualización de la impresora ha fallado!"
@@ -37840,10 +38195,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "Servicio de Actualización!"
-
-#, fuzzy
-#~ msgid "User not found"
-#~ msgstr "Registro no encontrado, error: %s"
 
 #, fuzzy
 #~ msgid "WIM (WinPE imaging unavailable)"

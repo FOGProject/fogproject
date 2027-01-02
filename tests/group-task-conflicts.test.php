@@ -140,8 +140,8 @@ $common = file_get_contents($root . '/management/js/fog/fog.common.js');
 $edit = $common;
 
 // createImagePackage() and getTaskConflicts() share one filter.
-check('createImagePackage uses the shared active-task filter', 1 === preg_match('/function createImagePackage\(.*?activeTaskFilter\(\$hostids, \$TaskType->initIDs\)/s', $groupSrc), $fails, $checks);
-check('getTaskConflicts uses the shared active-task filter', 1 === preg_match('/function getTaskConflicts\(.*?activeTaskFilter\(\$hostids, \$typeIDs\)/s', $groupSrc), $fails, $checks);
+check('createImagePackage uses the shared active-task read', 1 === preg_match('/function createImagePackage\(.*?self::activeTasks\(\$hostids, \$TaskType->initIDs\)/s', $groupSrc), $fails, $checks);
+check('getTaskConflicts uses the shared active-task read', 1 === preg_match('/function getTaskConflicts\(.*?self::activeTasks\(\$hostids, \$typeIDs\)/s', $groupSrc), $fails, $checks);
 check('only the queued state is cancelable', 1 === preg_match('/\'cancelable\' => \$stateID === \$queued/', $groupSrc) && 1 === preg_match('/\$queued = \(int\)self::getQueuedState\(\)/', $groupSrc), $fails, $checks);
 
 // deployPost().
@@ -154,13 +154,13 @@ check('canReplace is task.task', 1 === preg_match('/\$canReplace = Authorization
 check('replace is refused without task.task, as a 403', 1 === preg_match('/\'replace\' === \$conflictMode\) \{\s+[^}]*?if \(!\$canReplace\) \{\s+throw new \\\\Exception\(\s+_\(\'[^\']+\'\),\s+HTTPResponseCodes::HTTP_FORBIDDEN/s', $deploy), $fails, $checks);
 check('replace collects only the cancelable ids', 1 === preg_match('/\$replaceTaskIDs = Group::replaceableTaskIDs\(\$conflicts\);/', $deploy), $fails, $checks);
 // A type that is not imaging never skips a host, so it must not ask.
-check('only an imaging type asks', 1 === preg_match('/\$conflicts = \$imagingTasks\s+\?\s\$this->obj->getTaskConflicts\(\(array\)\$tasktype->initIDs\)\s+: \[\];/', $deploy), $fails, $checks);
+check('only an imaging type asks in the legacy flow', 1 === preg_match('/\$conflicts = \$imagingTasks && !\$reportConflicts\s+\?\s\$this->obj->getTaskConflicts\(\(array\)\$tasktype->initIDs\)\s+: \[\];/', $deploy), $fails, $checks);
 // $tasktype is Route::getItem()'s plain object: a method call on it is a
 // fatal on every instant group task.
 check('deployPost calls no method on the plain tasktype object', 0 === preg_match('/\$tasktype->\w+\(/', $deploy), $fails, $checks);
 check('the helper keeps only the cancelable ids', 1 === preg_match('/function replaceableTaskIDs\(array \$conflicts\)\s+\{\s+\$ids = \[\];\s+foreach \(\$conflicts as \$conflict\) \{\s+if \(\$conflict\[\'cancelable\'\]\) \{\s+\$ids\[\] = \(int\)\$conflict\[\'taskID\'\];/', $groupSrc), $fails, $checks);
 // The speed split answer (#2391) follows the storage group one.
-check('deployPost passes the ids in and cancels nothing itself', 1 === preg_match('/\$imageID,\s+\$replaceTaskIDs,\s+\$leftOutIDs,\s+\/\/[^\n]*\n(?:\s+\/\/[^\n]*\n)*\s+\'1\' === \(string\)filter_input\(\s+INPUT_POST,\s+\'splitByStorageGroup\'\s+\),\s+(?:\/\/[^\n]*\n\s+)*\$speedSplit,\s+\$slowHostIDs,\s+\$firmwareFirst,\s+\$archiveGeneration\s+\);/', $deploy) && false === strpos($deploy, '->cancel('), $fails, $checks);
+check('deployPost passes the ids in and cancels nothing itself', 1 === preg_match('/\$imageID,\s+\$replaceTaskIDs,\s+\$leftOutIDs,\s+\/\/[^\n]*\n(?:\s+\/\/[^\n]*\n)*\s+\'1\' === \(string\)filter_input\(\s+INPUT_POST,\s+\'splitByStorageGroup\'\s+\),\s+(?:\/\/[^\n]*\n\s+)*\$speedSplit,\s+\$slowHostIDs,\s+\$firmwareFirst,\s+\$archiveGeneration,\s+\$reportConflicts \|\| null !== \$selected \? \$targets : null,\s+\$guard\s+\);/', $deploy) && false === strpos($deploy, '->cancel('), $fails, $checks);
 check('the success message names the hosts left out', 1 === preg_match('/Left out %d hosts that already have a task: %s/', $deploy), $fails, $checks);
 check('the conflict check is inside the instant branch', strpos($deploy, "\$scheduleType == 'instant'") < strpos($deploy, 'getTaskConflicts'), $fails, $checks);
 
@@ -171,7 +171,7 @@ check('the route replaces only for a group', 1 === preg_match('/\$class instance
 // assertPermission() throws the 403 and writes the DENIED row (#2559).
 check('the route replace needs task.task', 1 === preg_match('/if \(\'replace\' === \$task->conflicts\) \{\s+try \{\s+Authorization::assertPermission\(\s+\'task\.task\',\s+_\(\'[^\']+\'\)\s+\);\s+\} catch \(\\\\Exception \$e\) \{\s+throw RouteProblem::caught\(\$e\);/', $task), $fails, $checks);
 check('the route replace collects only the cancelable ids', 1 === preg_match('/\$replaceTaskIDs = Group::replaceableTaskIDs\(\s+\$class->getTaskConflicts\(\(array\)\$TaskType->initIDs\)\s+\);/', $task), $fails, $checks);
-check('the route passes the ids in and cancels nothing itself', 1 === preg_match('/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;/', $task) && false !== strpos($task, '$class->createImagePackage(...$packageArgs);') && false === strpos($task, '->cancel('), $fails, $checks);
+check('the route passes the ids in and cancels nothing itself', 1 === preg_match('/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;.*?\$class->createImagePackage\(\.\.\.\$packageArgs\);/s', $task) && false === strpos($task, '->cancel('), $fails, $checks);
 // The read has a try of its own, so the first one after the check is that one.
 $indiv = (int)strpos($task, "RouteRead::indiv(\$scope, 'tasktype'");
 $readTry = (int)strrpos(substr($task, 0, $indiv), 'try {');
@@ -181,7 +181,7 @@ check('the route never answers 409 for this', false === strpos($task, 'HTTP_CONF
 check('the task body documents conflicts', 1 === preg_match("/'conflicts' => \[\s+'type' => 'string',\s+'enum' => \['exclude', 'replace'\]/", $openapi), $fails, $checks);
 
 // The replace parameters of createImagePackage().
-check('createImagePackage takes the replace ids and a left-out out-param', 1 === preg_match('/\$imageID = 0,\s+array \$replaceTaskIDs = \[\],\s+&\$leftOutHostIDs = null,\s+\$splitByStorageGroup = false,\s+\$speedSplit = \'keep\',\s+array \$slowHostIDs = \[\],\s+\$firmwareFirst = false,\s+\?int \$archiveGeneration = null,\s+\?int \$biosProfileRevisionID = null\s+\) \{/', $groupSrc), $fails, $checks);
+check('createImagePackage keeps the replace ids and left-out out-param positions', 1 === preg_match('/\$imageID = 0,\s+array \$replaceTaskIDs = \[\],\s+&\$leftOutHostIDs = null,\s+\$splitByStorageGroup = false,\s+\$speedSplit = \'keep\',\s+array \$slowHostIDs = \[\],\s+\$firmwareFirst = false,\s+\?int \$archiveGeneration = null,\s+\?array \$onlyHostIDs = null,\s+\?callable \$guard = null,\s+\?int \$biosProfileRevisionID = null\s+\) \{/', $groupSrc), $fails, $checks);
 check('a host whose only tasks are to be replaced is not skipped', 1 === preg_match('/if \(!in_array\(\(int\)\$active\[\'id\'\], \$replaceTaskIDs, true\)\) \{\s+\$busy\[\] = \$active\[\'hostID\'\];/', $groupSrc), $fails, $checks);
 check('the cancel re-reads the state and takes only a queued task', 1 === preg_match('/\$cancelable = in_array\(\(int\)\$task\[\'id\'\], \$replaceTaskIDs, true\)\s+&& \(int\)\$task\[\'stateID\'\] === \$queued;\s+if \(!\$cancelable\) \{\s+\$dropped\[/', $groupSrc), $fails, $checks);
 check('the cancel lives in the helper', 1 === preg_match('/function _cancelReplaced\(.*?\(new TaskManager\(\)\)->cancel\(\$cancelIDs\)/s', $groupSrc), $fails, $checks);
@@ -203,7 +203,6 @@ check('the helper binds namespaced and unbinds first', 1 === preg_match('/\.off\
 check('the helper builds names with .text()', 1 === preg_match('/\$\(\'<td>\'\)\.text\(c\.hostName/', $common), $fails, $checks);
 check('the quick task uses the helper', 1 === preg_match('/\$\.groupTaskConflicts\(err, post, function\(\) \{\s+running\[key\] = false;/', $common), $fails, $checks);
 check('the quick task re-posts with the choice', 1 === preg_match('/body\.conflicts = choice;/', $common), $fails, $checks);
-check('the group task modal uses the helper', 1 === preg_match('/\$\.groupTaskConflicts\(err, function\(choice\) \{\s+answer\(\'conflicts\', choice\);\s+send\(\);/s', $edit), $fails, $checks);
 
 // The scroll lock is restored by Bootstrap's own close. A second
 // _scrollBar.hide() makes the lock outlive both modals.

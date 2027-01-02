@@ -347,7 +347,8 @@ function ratchetExtraStates()
             'unchecked' => [
                 [
                     'isMaster' => 0, 'isEnabled' => 0, 'isGraphEnabled' => 0,
-                    'serveHttps' => 0, 'pullHttps' => 0
+                    'serveHttps' => 0, 'pullHttps' => 0,
+                    'replicationFallback' => 0
                 ],
                 'the General tab with every box unchecked and the other fields set'
             ]
@@ -2176,7 +2177,7 @@ foreach ($classes as $class => $model) {
         // Slice 4b.
         'Group' => ['name', 'description', 'order', 'expectedHosts', 'autoSpeedSplit'],
         'RegProfile' => ['name', 'slug', 'description', 'mask', 'imageID', 'productKey',
-            'deploy', 'enabled', 'manageMenu'],
+            'deploy', 'shutdown', 'enabled', 'manageMenu'],
         'Software' => ['name', 'description', 'backend', 'package', 'version', 'state',
             'source', 'args', 'timeout', 'returnCodes', 'isEnabled', 'stopSnapins', 'cache'],
         // Slice 4c. returnlocal is declared authsource, and the render needs

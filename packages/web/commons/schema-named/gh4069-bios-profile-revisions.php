@@ -44,7 +44,7 @@ return [
             . 'PRIMARY KEY (`hbrID`), KEY `hbrProfileID` (`hbrProfileID`) '
             . ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             static function () {
-                return \FOG\Db\SchemaReconciler::applyConstraints(46);
+                return \FOG\Db\SchemaReconciler::applyConstraints(48);
             },
         ];
     },

@@ -60,6 +60,8 @@ eval(
     . 'class ImageSource {'
     . '  public static $source = 2;'
     . '  public static $landing = false;'
+    . '  public static $shared = false;'
+    . '  public static function hasManyMasters($image) { return self::$shared; }'
     . '  public static function isSource($group, $image) { return $group === self::$source; }'
     . '  public static function isLanding($image) { return self::$landing; }'
     . '}'
@@ -143,6 +145,10 @@ $t->check(
     null === canBuildFor(1, 1) && false !== strpos(\FOGTest\Probe::$log, 'img7: images table is gone')
 );
 \FOGTest\Image::$throw = false;
+
+\FOGTest\ImageSource::$shared = true;
+$t->check('7: two masters in the source group: none builds (#4582)', false === canBuildFor(1, 1));
+\FOGTest\ImageSource::$shared = false;
 
 // An image whose engine was changed has no data to look at (#3690).
 \FOGTest\ImageVerificationManager::$cleared = [];

@@ -364,6 +364,8 @@ function siteWalkChild()
         ], JSON_INVALID_UTF8_SUBSTITUTE));
     });
     if ('route' === $request['kind']) {
+        // What the constructor of Route does.
+        Route::$apiRequest = isset($request['api']);
         // A direct call: a list answers in Route::$data, a wrapper returns.
         $answer = Route::{$request['method']}(...$request['args']);
         if ($printed && null === $answer) {

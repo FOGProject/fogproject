@@ -71,6 +71,7 @@ function init(mode, length, {server, local, failed, reset, tableOptions, group} 
     }
   });
   vm.runInContext(extract('function fogStripVolatileState(state) {', '\n}') + '\n' +
+    extract('function fogAddColumnsToState(state, added) {', '\n}') + '\n' +
     extract('function fogHostAssetColumns(table, opts) {', '\n}') + '\n' +
     extract('$.fn.registerTable = function(onSelect, opts) {', '\n};'), sandbox);
   assert.throws(() => $.fn.registerTable(null, tableOptions), caught => caught === initialized);

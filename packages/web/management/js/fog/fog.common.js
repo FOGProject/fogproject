@@ -1361,24 +1361,22 @@ $.apiCall = function(method, action, data, cb, processData, quiet) {
         if (myXHR.upload) {
           $('.filedisp')
             .after('<div class="form-control progressFileUp" id="progressFileUp">'
-              + '<div class="progress progress-md active">'
-              + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%">0.00%</div></div>'
+              + '<div class="fog-progress"><div class="progress progress-md active">'
+              + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%"></div></div>'
+              + '<span>0.00%</span></div>'
             );
           myXHR.upload.addEventListener('progress', function(e) {
             if (e.lengthComputable) {
               var max = e.total,
                 current = e.loaded,
                 percentComplete = (current * 100) / max;
-              $('#progressFileUp').html('<div class="progress progress-md active">'
+              $('#progressFileUp').html('<div class="fog-progress"><div class="progress progress-md active">'
                 + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="'
                 + percentComplete.toFixed(2)
                 + '" aria-valuemin="0" aria-valuemax="100" style="width:'
                 + percentComplete.toFixed(2)
-                + '%">'
-                + percentComplete.toFixed(2)
-                + '%'
-                + '</div>'
-                + '</div>');
+                + '%"></div></div>'
+                + '<span>' + percentComplete.toFixed(2) + '%</span></div>');
               if (percentComplete === 100) {
                 $('#progressFileUp').remove();
               }
@@ -1396,9 +1394,10 @@ $.apiCall = function(method, action, data, cb, processData, quiet) {
 // rows  - the rows, in order. The list itself does not change.
 // body  - body(row) returns the fields of the post for one row.
 // each  - each(row, reason, answer, status) runs after each answer. reason is ''
-//         for success, else the reason the server gave, or null when it gave
-//         none. answer is the body. status is the HTTP status: 200 for each
-//         success, 0 for no answer.
+//         for success, else the reason the server gave, with its reference
+//         when it has one (#4617), or null when it gave none. answer is the
+//         body. status is the HTTP status: 200 for each success, 0 for no
+//         answer.
 // done  - done(refused) runs once at the end, also after stop(). refused is a
 //         list of {row, reason}.
 // quiet - optional: true shows no message for each answer.
@@ -1417,7 +1416,7 @@ $.postInTurn = function(url, rows, body, each, done, quiet) {
     }
     var row = waiting.shift();
     $.apiCall('post', typeof url === 'function' ? url(row) : url, body(row), function(err, answer) {
-      var reason = err ? answer && answer.error || null : '';
+      var reason = err ? answer && answer.error && $.apiErrorText(answer) || null : '';
       if (err) {
         refused.push({row: row, reason: reason});
       }
@@ -1598,7 +1597,7 @@ $.fogRenderAgentVersions = function(box, headline, agents, t) {
 // 400 says "Assigned image is invalid". The mass edit modal fixed the same
 // race the same way ($.registerMassEdit).
 $.taskFormFailed = function(jqXHR, taskName) {
-  var reason = (jqXHR.responseJSON && jqXHR.responseJSON.error)
+  var reason = (jqXHR.responseJSON && $.apiErrorText(jqXHR.responseJSON))
     || jqXHR.statusText
     || 'Request failed';
   $('#task-modal .modal-dialog').setLoading(false);
@@ -1610,6 +1609,19 @@ $.taskFormFailed = function(jqXHR, taskName) {
     + '</div>'
   );
   $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+};
+// Create in the "Create new tasking" modal. The modal opens before its form
+// arrives, so Create stays off until then.
+//
+// handler - the click handler for the form that arrived: Create goes on.
+//      None, at each open: Create goes off, and the last form's handler with it.
+$.setTaskingSend = function(handler) {
+  var sendBtn = $('#tasking-send').off('click.fogTaskingSend');
+  $.resetTaskRetry(sendBtn);
+  if (handler) {
+    sendBtn.on('click.fogTaskingSend', handler);
+  }
+  sendBtn.prop('disabled', !handler);
 };
 // What a modal that opened above another must put back when it closes.
 //
@@ -1688,6 +1700,235 @@ $(document).off('change.scopeMatrix').on(
       .not('[data-locked]').prop('checked', this.checked);
   }
 );
+// The dialog for a new task that is refused over tasks in the way (#4015).
+// The task form stays open under it. Nothing here creates a task, except the
+// choices for all busy hosts that opts.resubmit() sends.
+//
+// xhr    the error $.apiCall passed to its callback.
+// form   the task form.
+// submit the button that posts it. It reads "Retry task creation" until
+//        $.resetTaskRetry().
+// opts   selectHosts(ids, note): optional, keeps these hosts in the form. The
+//        note says how many, and comes only after a choice of the user.
+//        resubmit(choice): optional. Posts again with `conflicts` set to
+//        'exclude' or 'replace'. The server says which of the two it takes.
+//
+// Returns false when xhr is not that refusal. Host and task names are admin
+// data: they only ever go in with .text().
+$.taskConflictActions = function(xhr, form, submit, opts) {
+  var problem = xhr && xhr.responseJSON;
+  if (!problem || xhr.status !== 409 || problem.code !== 'task.active_conflict') {
+    return false;
+  }
+  opts = opts || {};
+  var labels = problem.labels,
+    conflicts = problem.conflicts || [],
+    hosts = problem.targetHostIds || [],
+    canLeaveOut = !!opts.selectHosts && hosts.length > 0 && conflicts.length > 0,
+    canCancel = conflicts.some(function(c) { return c.actions.cancel; }),
+    canExcludeAll = !!opts.resubmit && !!problem.canExcludeAll,
+    canReplaceAll = !!opts.resubmit && !!problem.canReplaceAll;
+  if (submit.data('fogTaskLabel') === undefined) {
+    submit.data('fogTaskLabel', submit.text());
+  }
+  submit.text(labels.retry);
+  if (canLeaveOut) {
+    opts.selectHosts(hosts);
+  }
+  // With nothing to show or to choose, the message of the refusal is enough.
+  if (!conflicts.length && !canExcludeAll) {
+    return true;
+  }
+  var modal = $(
+    '<div class="modal fade" id="task-blocked-modal" tabindex="-1" aria-labelledby="task-blocked-title">'
+      + '<div class="modal-dialog modal-lg"><div class="modal-content">'
+      + '<div class="modal-header"><h4 class="modal-title" id="task-blocked-title"></h4></div>'
+      + '<div class="modal-body"></div><div class="modal-footer"></div>'
+      + '</div></div></div>'
+  ).appendTo('body');
+  modal.find('.modal-title').text(problem.title);
+  var body = modal.find('.modal-body'),
+    footer = modal.find('.modal-footer'),
+    list = $('<table id="task-blocked-table" class="display table table-bordered table-striped" data-fog-list>'),
+    actions = $('<div class="btn-actionbox clearfix">').attr('data-select-hint', labels.selectFirst),
+    busy = false,
+    rowActions;
+  function button(id, css, text, parent, click) {
+    return $('<button type="button">').attr('id', id).addClass('btn ' + css).text(text)
+      .appendTo(parent).on('click', click);
+  }
+  function selectHosts(ids) {
+    opts.selectHosts(ids, labels.kept.replace('%d', ids.length));
+    $.notifyFromAPI({title: problem.title, msg: labels.selection});
+    $.hideModal(modal);
+  }
+  $('<p>').text(problem.error).appendTo(body);
+  if (problem.requestedTask) {
+    $('<p>').text(labels.requested + ': ' + problem.requestedTask.typeLabel).appendTo(body);
+  }
+  if (problem.otherConflicts || !conflicts.length) {
+    $('<p id="task-blocked-others">').text(labels.others).appendTo(body);
+  }
+  function selected() {
+    return $.fn.dataTable.isDataTable(list)
+      ? list.DataTable().rows({selected: true, search: 'applied'}).nodes().toArray() : [];
+  }
+  function conflictOf(tr) {
+    return $(tr).data('conflict');
+  }
+  function keptHosts() {
+    var out = selected().map(function(tr) { return conflictOf(tr).host.id; });
+    return hosts.filter(function(id) { return out.indexOf(id) === -1; });
+  }
+  function setBusy(on) {
+    busy = on;
+    actions.add(footer).children('button').not('#task-blocked-cancel,#task-blocked-leave-out').prop('disabled', on);
+    rowActions.sync();
+  }
+  function cancelSelected() {
+    var rows = selected();
+    if (!window.confirm(rows.map(function(tr) {
+      var c = conflictOf(tr);
+      return c.host.name + ' · #' + c.existingTask.id + '\n' + c.actions.cancelWarning;
+    }).join('\n\n'))) {
+      return;
+    }
+    setBusy(true);
+    // One request for each task: a confirmation covers one task only.
+    $.postForRows({
+      url: '../management/index.php?node=task&sub=active',
+      rows: rows,
+      body: function(tr) {
+        return {
+          tasks: [conflictOf(tr).existingTask.id],
+          cancelconfirm: 1,
+          cancelConfirmation: conflictOf(tr).actions.cancelConfirmation
+        };
+      },
+      texts: $('#task-blocked-cancel', actions),
+      name: function(tr) {
+        return conflictOf(tr).host.name;
+      },
+      each: function(tr, reason) {
+        if (reason === '') {
+          list.DataTable().row(tr).remove().draw(false);
+        }
+      },
+      done: function(refused) {
+        // A refused task changed, so the list is old. A retry shows a new one.
+        if (refused.length || !list.DataTable().rows().count()) {
+          $.hideModal(modal);
+          return;
+        }
+        setBusy(false);
+        // The button that had the focus is off now. Without this, Esc is lost.
+        modal.trigger('focus');
+      }
+    });
+  }
+  if (conflicts.length) {
+    if (canCancel || canLeaveOut) {
+      $('<p>').text(canLeaveOut ? labels.pick : labels.pickCancel).appendTo(body);
+      list.attr('data-fog-select', '');
+    }
+    var head = $('<tr>').appendTo($('<thead>').appendTo(list)),
+      rows = $('<tbody>').appendTo(list);
+    [labels.host, labels.task, labels.type, labels.state, labels.created].forEach(function(text) {
+      $('<th>').text(text).appendTo(head);
+    });
+    conflicts.forEach(function(conflict) {
+      var task = conflict.existingTask;
+      $('<tr>').data('conflict', conflict).append(
+        $('<td>').text(conflict.host.name),
+        $('<td>').attr({'data-order': task.id, 'data-search': '#' + task.id}).append(
+          $('<a target="_blank" rel="noopener">').attr(
+            'href', '../management/index.php?node=task&sub=active&taskId=' + encodeURIComponent(task.id)
+          ).text('#' + task.id)
+        ),
+        $('<td>').text(task.typeLabel),
+        $('<td>').text(task.stateLabel),
+        $('<td>').attr('data-order', task.createdAt || '')
+          .text(task.createdAt ? new Date(task.createdAt).toLocaleString() : '')
+      ).appendTo(rows);
+    });
+    list.appendTo(body);
+  }
+  actions.appendTo(body);
+  var rowButtons = [];
+  if (canCancel) {
+    rowButtons.push({
+      button: button('task-blocked-cancel', 'btn-danger float-start', labels.cancel, actions, cancelSelected).attr({
+        'data-run-title': labels.cancel,
+        'data-run-done': labels.canceled,
+        'data-no-answer': labels.noAnswer
+      }),
+      takes: function(tr) { return conflictOf(tr).actions.cancel; }
+    });
+  }
+  if (canReplaceAll) {
+    button('task-blocked-replace-all', 'btn-warning float-start', labels.replaceAll, actions, function() {
+      opts.resubmit('replace');
+      $.hideModal(modal);
+    });
+  }
+  if (canLeaveOut) {
+    rowButtons.push({
+      button: button('task-blocked-leave-out', 'btn-secondary float-start', labels.leaveOut, actions, function() {
+        selectHosts(keptHosts());
+      }),
+      takes: function() { return keptHosts().length > 0; },
+      hint: labels.onlyHosts
+    });
+  }
+  button('task-blocked-close', 'btn-outline-secondary float-start', labels.close, footer, function() {
+    $.hideModal(modal);
+  });
+  if (canExcludeAll) {
+    button('task-blocked-exclude-all', 'btn-primary float-end', labels.excludeAll, footer, function() {
+      opts.resubmit('exclude');
+      $.hideModal(modal);
+    });
+  } else if (canLeaveOut) {
+    var free = hosts.filter(function(id) {
+      return !conflicts.some(function(c) { return c.host.id === id; });
+    });
+    button('task-blocked-exclude-all', 'btn-primary float-end', labels.excludeAll, footer, function() {
+      selectHosts(free);
+    }).prop('disabled', !free.length);
+  }
+  fogStartLists(body);
+  rowActions = $.registerRowActions(list, rowButtons, function() {
+    return busy;
+  });
+  // It opens above the task modal, as $.groupTaskConflicts() does.
+  modal.on('show.bs.modal', function() {
+    modal.css('z-index', 1065);
+  }).on('shown.bs.modal', function() {
+    $('.modal-backdrop').last().css('z-index', 1060);
+    // The columns got their widths while the dialog was hidden.
+    if ($.fn.dataTable.isDataTable(list)) {
+      list.DataTable().columns.adjust();
+    }
+  }).one('hidden.bs.modal', function() {
+    $.restoreModalBelow(modal);
+    if ($.fn.dataTable.isDataTable(list)) {
+      list.DataTable().destroy();
+    }
+    modal.remove();
+    if (form.is(':visible')) {
+      submit.trigger('focus');
+    }
+  }).modal('show');
+  return true;
+};
+// Gives the button of a task form its own text back. For a form that closes
+// and for the next form that loads.
+$.resetTaskRetry = function(submit) {
+  if (submit.data('fogTaskLabel') !== undefined) {
+    submit.text(submit.data('fogTaskLabel')).removeData('fogTaskLabel');
+  }
+};
+
 // A group task skips member hosts that already hold an active task. The
 // server answers such a post with 409 and the list of those hosts (#2213);
 // this shows the list and lets the admin choose.
@@ -2171,6 +2412,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
   // Show Modal loading
   $('.task-name').text('Loading...');
   $('#task-form-holder').html("Loading, please wait...");
+  $.setTaskingSend();
   $('#task-modal .modal-dialog').setLoading(true);
   taskModal.modal('show'); // NOTE: If you remove modal loading UI, you will need to put this after the HTML is added.
   // END: Show modal loading
@@ -2200,6 +2442,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         // END: Hide modal loading
 
         var groupDeployForm = '#group-deploy-form';
+        $('<input type="hidden" name="reportTaskConflicts" value="1">').appendTo(groupDeployForm);
         if (groupIDs) {
           $('<input type="hidden" name="groupIDs">').val(groupIDs)
             .appendTo($(groupDeployForm));
@@ -2207,8 +2450,13 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         $.bindMulticastGeneration($(groupDeployForm));
         Common.iCheck('#task-form-holder input');
         $.wireTaskSchedule($(groupDeployForm));
+        // The hosts kept in the conflict dialog are for a task that starts
+        // now. A schedule runs on the whole group.
+        $(groupDeployForm).on('change', 'input[name="scheduleType"]', function() {
+          $('input[name="targetHostIds"],#task-kept-hosts', $(groupDeployForm)).remove();
+        });
 
-        $('#tasking-send').on('click', function(e) {
+        $.setTaskingSend(function(e) {
           e.stopImmediatePropagation();
           // processForm hands the callback the jqXHR on a
           // failure. A 409 lists member hosts that already
@@ -2243,10 +2491,22 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
           var send = function() {
             $(groupDeployForm).processForm(function(err) {
               if (err) {
-                if ($.groupTaskConflicts(err, function(choice) {
-                  answer('conflicts', choice);
-                  send();
-                }, clearAnswers)) {
+                if ($.taskConflictActions(err, $(groupDeployForm), $('#tasking-send'), {
+                  selectHosts: function(ids, note) {
+                    answer('targetHostIds', JSON.stringify(ids));
+                    if (note) {
+                      // The form says that every host gets the task.
+                      $('#task-kept-hosts').remove();
+                      $('<div class="alert alert-info" id="task-kept-hosts">').text(note)
+                        .prependTo(groupDeployForm);
+                    }
+                  },
+                  resubmit: function(choice) {
+                    answer('conflicts', choice);
+                    send();
+                  }
+                })) {
+                  clearAnswers();
                   return;
                 }
                 if ($.groupTaskSplit(err, function() {
@@ -2277,6 +2537,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         taskModal.off('hide.bs.modal.fogGroupTaskForm').on('hide.bs.modal.fogGroupTaskForm', function(e) {
           $(groupDeployForm).remove();
           $('#task-form-holder').empty();
+          $.resetTaskRetry($('#tasking-send'));
         });
       },
       error: function(jqXHR, textStatus, errorThrown) {
@@ -3707,6 +3968,8 @@ function wireCreateModal(slug, opts) {
       return;
     }
     loaded = true;
+    // Off until the form is there. It stays off when the form does not load.
+    sendBtn.prop('disabled', true);
     holder.setLoading(true);
     $.get(
       '../management/index.php?node=' + createNode + '&sub=addModal',
@@ -3739,6 +4002,7 @@ function wireCreateModal(slug, opts) {
         if (typeof onForm === 'function') {
           onForm(holder.find('form'));
         }
+        sendBtn.prop('disabled', false);
         // Submit on Enter, matching the list page's create modal.
         holder.find(':input:not(textarea)').on('keypress', function(ev) {
           if (ev.which == 13) {
@@ -3750,11 +4014,11 @@ function wireCreateModal(slug, opts) {
         // caret in a field the user can actually see.
         holder.find(':input:visible:first').trigger('focus');
       }
-    ).fail(function() {
+    ).fail(function(jqXHR) {
       // Let them retry by closing and reopening.
       loaded = false;
       holder.setLoading(false);
-      $.notify('Error', 'Could not load the create form.', 'error');
+      $.notify('Error', $.apiErrorText(jqXHR.responseJSON || {}) || 'Could not load the create form.', 'error');
     });
   });
 
@@ -5787,7 +6051,7 @@ $.registerMassEdit = function(opts) {
           // "Loading, please wait..." indefinitely, with only a toast beside
           // it to say why. Writing the reason where the person is already
           // looking needs no race won, and is what they wanted anyway.
-          var reason = (jqXHR.responseJSON && jqXHR.responseJSON.error)
+          var reason = (jqXHR.responseJSON && $.apiErrorText(jqXHR.responseJSON))
             || jqXHR.statusText
             || 'Request failed';
           holder.html(
@@ -6088,12 +6352,25 @@ $(function() {
 // The error text of an answer. The text of an internal failure asks for a
 // reference (#4543). The server log has it without the URN prefix. A dialog
 // that shows the text itself uses this too.
+//
+// The API words that text for a program (#4556). In a problem document of a
+// server fault `detail` is the same text, and the page shows its own sentence
+// from the page shell. An answer of a page has that sentence already, maybe
+// after a text of its own ("4 hosts were deleted, but ..."), and stays.
 $.apiErrorText = function(res) {
-  if ((res.code === 'server.internal' || res.code === 'server.database')
-    && typeof res.instance === 'string' && res.instance) {
-    return res.error + '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+  var text = res.error,
+    own;
+  if (res.code !== 'server.internal' && res.code !== 'server.database') {
+    return text;
   }
-  return res.error;
+  own = $('#internalErrorText').val();
+  if (own && typeof text === 'string' && res.detail === text && text.indexOf(own) < 0) {
+    text = own;
+  }
+  if (typeof res.instance === 'string' && res.instance) {
+    text += '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+  }
+  return text;
 };
 
 $.notifyFromAPI = function(res, isError) {
@@ -8013,7 +8290,7 @@ if ($.fn.dataTable) {
 
     if (xhr) {
       if (xhr.responseJSON && xhr.responseJSON.error) {
-        detail = xhr.responseJSON.error;
+        detail = $.apiErrorText(xhr.responseJSON);
       } else if (xhr.responseText) {
         // Truncated for the toast only; the console below keeps all of it. An
         // HTML error page is worth showing the first line of -- it is usually
@@ -8352,6 +8629,46 @@ function fogHoldEarlyDraw(table) {
     return settings.bInitialised ? draw.apply(this, arguments) : this;
   };
   return table;
+}
+
+/**
+ * Puts new columns into a layout that was saved before a list had them.
+ *
+ * A saved layout holds its columns by position. Without this, a new column
+ * takes the place of the column that was there, and is hidden when that one was
+ * hidden. The rest of the layout stays.
+ *
+ * @param {object} state the saved layout
+ * @param {object} added {at, count, width}: the opts.addedColumns of
+ *                       registerTable(). width names the column whose text went
+ *                       to the new ones: its saved width is not right any more.
+ *
+ * @return {object} the same layout
+ */
+function fogAddColumnsToState(state, added) {
+  if (!added || !state || !state.columns || state.fogAddedColumns === added.count) {
+    return state;
+  }
+  var shift = function(index) {
+      return index < added.at ? index : index + added.count;
+    },
+    i;
+  if (state.fogColWidths) {
+    delete state.fogColWidths[added.width];
+  }
+  if (state.colReorder) {
+    state.colReorder = state.colReorder.map(shift);
+  }
+  (state.order || []).forEach(function(order) {
+    order[0] = shift(order[0]);
+  });
+  for (i = 0; i < added.count; i++) {
+    state.columns.splice(added.at + i, 0, {visible: true});
+    if (state.colReorder) {
+      state.colReorder.splice(added.at + i, 0, added.at + i);
+    }
+  }
+  return state;
 }
 
 // Build optional host asset columns from server-rendered headers. The server
@@ -9224,6 +9541,10 @@ $.fn.registerTable = function(onSelect, opts) {
       // Separate the configured default from DataTables' current length,
       // which can come from the length menu or Scroller's viewport size.
       data.fogPaging = {mode: pagingMode, pageLength: opts.pageLength};
+      // A layout with this number has the new columns (fogAddColumnsToState()).
+      if (opts.addedColumns) {
+        data.fogAddedColumns = opts.addedColumns.count;
+      }
       value = JSON.stringify(fogStripVolatileState(data));
       if (!key || window.fogLayoutsReset) {
         return;
@@ -9271,7 +9592,7 @@ $.fn.registerTable = function(onSelect, opts) {
           // -- or by localStorage before this shipped -- can carry a saved
           // search, and restoring one invisibly is the failure this whole
           // arrangement is written to avoid.
-          var state = fogStripVolatileState(JSON.parse(raw));
+          var state = fogAddColumnsToState(fogStripVolatileState(JSON.parse(raw)), opts.addedColumns);
           // Both preference sources can contain a length and position from
           // before an admin changed the default or scroll mode. Old layouts
           // without paging metadata also need to use the current defaults.
@@ -12277,7 +12598,7 @@ $(document)
       var res = req.responseJSON || {};
       $.notify(
         res.title || 'Error',
-        res.error || 'The page could not be loaded. Try again.',
+        $.apiErrorText(res) || 'The page could not be loaded. Try again.',
         'error'
       );
     });

@@ -68,6 +68,7 @@ function signInHost()
             $diskSelect = false,
             $firmwareFirst = false,
             ?int $archiveGeneration = null,
+            ?callable $guard = null,
             ?int $biosProfileRevisionID = null
         ) {
             echo 'CREATOR=' . $username . "\n";

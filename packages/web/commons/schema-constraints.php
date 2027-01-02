@@ -731,13 +731,13 @@ return [
     // Require explicit removal before deleting a model with minimums so the
     // policy removal can be authorized and audited.
     ['child' => 'hardwareModelFirmwareMinimums', 'column' => 'hfmModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 32],
-    ['child' => 'hardwareModelBiosProfiles', 'column' => 'hbpModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 46],
-    ['child' => 'hardwareModelBiosProfiles', 'column' => 'hbpDefaultModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 46],
-    ['child' => 'hardwareModelBiosProfileRevisions', 'column' => 'hbrProfileID', 'parent' => 'hardwareModelBiosProfiles', 'pcolumn' => 'hbpID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 46],
-    ['child' => 'biosProfileTasks', 'column' => 'bptTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
-    ['child' => 'biosProfileTasks', 'column' => 'bptRevisionID', 'parent' => 'hardwareModelBiosProfileRevisions', 'pcolumn' => 'hbrID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 46],
-    ['child' => 'biosProfileObservations', 'column' => 'bpoHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
-    ['child' => 'biosProfileObservations', 'column' => 'bpoModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 46],
+    ['child' => 'hardwareModelBiosProfiles', 'column' => 'hbpModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 48],
+    ['child' => 'hardwareModelBiosProfiles', 'column' => 'hbpDefaultModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 48],
+    ['child' => 'hardwareModelBiosProfileRevisions', 'column' => 'hbrProfileID', 'parent' => 'hardwareModelBiosProfiles', 'pcolumn' => 'hbpID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 48],
+    ['child' => 'biosProfileTasks', 'column' => 'bptTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 48],
+    ['child' => 'biosProfileTasks', 'column' => 'bptRevisionID', 'parent' => 'hardwareModelBiosProfileRevisions', 'pcolumn' => 'hbrID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 48],
+    ['child' => 'biosProfileObservations', 'column' => 'bpoHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 48],
+    ['child' => 'biosProfileObservations', 'column' => 'bpoModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 48],
     // Keep an active capture's store until the capture has finished.
     ['child' => 'tasks', 'column' => 'taskCapturePathID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 36],
     // The marked shares of a node, and the wish for each one
@@ -758,6 +758,11 @@ return [
     // Recently Deleted does not keep them: FOG reads the folder again. The
     // table is new, so there is nothing to sweep.
     ['child' => 'imageStorePlaces', 'column' => 'ispNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 42],
+    // The image store that this folder is proven to lead to
+    // (gh4248-image-store-records, #4248). SET NULL: a folder without a store
+    // record is a folder that FOG did not prove, and the next pass attaches it
+    // again. The column is new and NULL, so there is nothing to sweep.
+    ['child' => 'imageStorePlaces', 'column' => 'ispAttachedStoreID', 'parent' => 'imageStores', 'pcolumn' => 'istID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 46],
     // The last Sync now of a sync item on a storage node (gh3848-sync-now,
     // #3848). `work`, so Recently Deleted does not keep them: a restored item
     // or node must not start an old copy. A row with no source node does
@@ -787,4 +792,8 @@ return [
     // move. The table is new, so there is nothing to sweep.
     ['child' => 'imageMoveJobs', 'column' => 'imjImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 45],
     ['child' => 'imageMoveJobs', 'column' => 'imjNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 45],
+    // The last screen that FOS sent for a task (gh4012-task-screens, #4012).
+    // `work`, so Recently Deleted does not keep it. The table is new, so there
+    // is nothing to sweep.
+    ['child' => 'taskScreens', 'column' => 'tscTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
 ];

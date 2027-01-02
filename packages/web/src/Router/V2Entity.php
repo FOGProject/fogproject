@@ -133,6 +133,12 @@ final class V2Entity extends FOGBase
      * first one. NULL reads as ''.
      */
     const NAMED = [
+        'agentenrollment' => [
+            'state' => [
+                'pending' => ['pending'],
+                'denied' => ['denied'],
+            ],
+        ],
         'image' => [
             'format' => [
                 'partclone-gzip' => ['0', ''],
@@ -270,7 +276,11 @@ final class V2Entity extends FOGBase
      *
      * @var array<string, string[]>
      */
-    const ADDED = ['hardwaremodel' => ['ipxeDriver']];
+    const ADDED = [
+        'hardwaremodel' => ['ipxeDriver'],
+        'regprofile' => ['shutdown'],
+        'storagenode' => ['replicationIp', 'replicationFallback'],
+    ];
     /**
      * Fields that a create takes and that no answer has: class => v2 name => the
      * key of the write service and the schema. They are no secret, unlike a

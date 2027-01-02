@@ -200,6 +200,30 @@ $sourceC = 'unapproved';
 $t->check('no reachable positive source preserves the pending path', PeerApproval::request($fingerprint, 'linux') === null);
 $sourceC = 'approved';
 
+// Use a normal denial on another host, so the seat-removed reason cannot
+// independently block the peer approval under test.
+$pdo->exec("INSERT INTO hosts (hostID, hostName) VALUES (30,'reopen-host')");
+$pdo->exec("INSERT INTO hostMAC (hmHostID,hmMAC,hmPrimary,hmPending) VALUES (30,'02:00:00:41:71:05',1,0)");
+$thirdKey = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+openssl_csr_export(openssl_csr_new(['commonName' => 'reopen-host'], $thirdKey, ['digest_alg' => 'sha256']), $thirdCSR);
+$reopenRequest = ['csr_pem' => $thirdCSR, 'identity' => ['macs' => ['02:00:00:41:71:05']]] + $request;
+$pdo->exec('UPDATE remoteServers SET rsPeerApprovalPull=0');
+$t->check('the new host initially waits without peer approval', Enrollment::handle($reopenRequest, '192.0.2.20')[0] === 202);
+$reopenID = (int)$pdo->query('SELECT aeID FROM agentEnrollment WHERE aeHostID=30')->fetchColumn();
+$deniedRow = Enrollment::deny($reopenID, 'tester');
+Enrollment::allowAgain($reopenID, 'tester', Enrollment::decisionVersion($reopenID, (string)$deniedRow->get('decisionVersion')));
+$pdo->exec('UPDATE remoteServers SET rsPeerApprovalPull=1 WHERE rsID=4');
+$before = $calls;
+$t->check('the reopened key does not contact the peer', Enrollment::handle($reopenRequest, '192.0.2.20')[0] === 202 && $calls === $before);
+$fourthKey = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+openssl_csr_export(openssl_csr_new(['commonName' => 'reopen-host'], $fourthKey, ['digest_alg' => 'sha256']), $fourthCSR);
+$t->check('the reopened host and OS still block a different key with positive peer evidence', Enrollment::handle(
+    ['csr_pem' => $fourthCSR] + $reopenRequest,
+    '192.0.2.20'
+)[0] === 202 && $calls > $before && (int)$pdo->query('SELECT COUNT(*) FROM hostAgents WHERE haHostID=30')->fetchColumn() === 0);
+
+$pdo->exec('UPDATE remoteServers SET rsPeerApprovalPull=1 WHERE rsID IN (3,4)');
+
 // A disposable signer stands in for the installer's privileged helper.
 file_put_contents($scratch . '/sudo', "#!/bin/sh\n"
     . 'case "$4" in *[!0-9a-f]*|\'\') exit 2;; esac' . "\n"
@@ -251,6 +275,7 @@ $t->check('a different key cannot bypass the local host denial', Enrollment::han
     ['csr_pem' => $secondCSR] + $request,
     '192.0.2.20'
 )[0] === 202 && (int)$pdo->query('SELECT COUNT(*) FROM hostAgents WHERE haHostID=20')->fetchColumn() === 0);
+
 // RemoteServerManagement::_editPeerApproval is private: the edit route reaches it.
 $pdo->prepare(
     'INSERT INTO remoteServers (rsID,rsName,rsURL,rsPin,rsTokenCipher) VALUES (5,?,?,?,?)'

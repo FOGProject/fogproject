@@ -23,6 +23,8 @@
  *    are outside the caller's sites, no REST route that restores;
  *  - two at once: restore and the retention sweep, restore and purge, two
  *    restores;
+ *  - a database fault: a restore and a purge answer 500 with a reference, and
+ *    the server log has the cause under it (#4630);
  *  - fails open: a missing table (a null constraintSnapshot() is in
  *    tests/recycle-policy.test.php);
  *  - edge input: a name a live object now holds, a truncated snapshot, an
@@ -38,6 +40,7 @@
 use FOG\Base\FOGCore;
 use FOG\Items\User;
 use FOG\Pages\RecycleBinManagement;
+use FOG\Router\Problem;
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
@@ -500,6 +503,63 @@ $status('removed plugin: purge needs *', 403, $page('purge', 'remitems[]=' . $wi
 $status('removed plugin: an administrator purges it', 200, $page('purge', 'remitems[]=' . $widget));
 $t->check('removed plugin: the entry is gone and the purge audited',
     0 === $count('SELECT COUNT(*) FROM deletedObjects WHERE doID=' . $widget) && 1 === $audits('synthwidget.purged', 5));
+
+// --- A list that cannot be read (#4622) --------------------------------------
+$pdo->exec('RENAME TABLE `deletedObjects` TO `deletedObjectsAway`');
+$r = $page('list', '');
+$pdo->exec('RENAME TABLE `deletedObjectsAway` TO `deletedObjects`');
+$status('unreadable list: the answer is a 500', 500, $r);
+$t->check('unreadable list: the answer has the generic text, its code and a reference, and nothing else', [
+    'error' => Problem::genericText(),
+    'code' => 'server.internal',
+    'instance' => 'urn:fog:request:ID'
+] === json_decode($r['body'], true));
+// The body has a fixed text in place of the ID. The raw answer has the ID.
+$id = preg_match('/urn:fog:request:([0-9a-f]{32})/', $r['raw'], $match) ? $match[1] : 'no reference';
+$t->check(
+    "unreadable list: the reference $id finds the one log entry: " . $r['log'],
+    1 === substr_count($r['log'], ' recently deleted list: ')
+    && 1 === preg_match(
+        "/FOG API $id\\b.* recently deleted list: RuntimeException: Unable to read Recently Deleted\\./",
+        $r['log']
+    )
+);
+$status('unreadable list: it is back with its table', 200, $page('list', ''));
+
+// --- A restore and a purge that the database refuses (#4630) -----------------
+$pdo->exec("INSERT INTO os (osID,osName) VALUES (1013,'rt-os-fault')");
+$status('database fault: delete the os', 200, $api('os', 1013));
+$faulty = $entry('os', 1013);
+$pdo->exec('RENAME TABLE `os` TO `osAway`');
+$answers = ['restore' => $page('restore', 'remitems[]=' . $faulty)];
+$pdo->exec('RENAME TABLE `osAway` TO `os`');
+$pdo->exec("CREATE TRIGGER rt_no_purge BEFORE DELETE ON deletedObjects FOR EACH ROW"
+    . " SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'rt-refused-delete'");
+$answers['purge'] = $page('purge', 'remitems[]=' . $faulty);
+$pdo->exec('DROP TRIGGER rt_no_purge');
+foreach (['restore' => '\.os\b', 'purge' => 'rt-refused-delete'] as $action => $cause) {
+    $r = $answers[$action];
+    $status("$action with a database fault: the answer is a 500", 500, $r);
+    $t->check("$action with a database fault: the answer has the text of the page, its code and a reference, and nothing else", [
+        'error' => 'The recycle bin operation failed.',
+        'code' => 'server.internal',
+        'instance' => 'urn:fog:request:ID'
+    ] === json_decode($r['body'], true));
+    $id = preg_match('/urn:fog:request:([0-9a-f]{32})/', $r['raw'], $match) ? $match[1] : 'no reference';
+    $t->check(
+        "$action with a database fault: the reference $id finds the cause: " . $r['log'],
+        1 === preg_match("/FOG API $id\\b.* recycle bin: .*SQLSTATE.*$cause/", $r['log'])
+    );
+}
+$t->check('database fault: the entry stays in Recently Deleted', $faulty > 0 && $faulty === $entry('os', 1013));
+$status('database fault: the restore works again', 200, $page('restore', 'remitems[]=' . $faulty));
+$r = $page('restore', 'remitems[]=' . $faulty);
+$status('an entry that is gone: 404', 404, $r);
+$t->check(
+    'an entry that is gone: the refusal has no reference and writes no entry: ' . $r['log'],
+    ['error' => 'That item is no longer in Recently Deleted.'] === json_decode($r['body'], true)
+    && false === strpos($r['log'], 'FOG API')
+);
 
 // --- The script folder of a storage group (#4185) ---------------------------
 $work = sys_get_temp_dir() . '/recycle-bin-scripts-' . getmypid() . '-' . bin2hex(random_bytes(4));

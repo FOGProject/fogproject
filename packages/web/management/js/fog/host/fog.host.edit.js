@@ -700,6 +700,7 @@
         // Show Modal loading
         $('.task-name').text('Loading...');
         $('#task-form-holder').html("Loading, please wait...");
+        $.setTaskingSend();
         $('#task-modal .modal-dialog').setLoading(true);
         taskModal.modal('show'); // NOTE: If you remove modal loading UI, you will need to put this after the HTML is added.
         // END: Show modal loading
@@ -728,13 +729,15 @@
                     // END: Hide modal loading
 
                     var hostDeployForm = '#host-deploy-form';
+                    $('<input type="hidden" name="reportTaskConflicts" value="1">').appendTo(hostDeployForm);
                     Common.iCheck('#task-form-holder input');
                     $.wireTaskSchedule($(hostDeployForm));
 
-                    $('#tasking-send').on('click', function(e) {
+                    $.setTaskingSend(function(e) {
                         e.stopImmediatePropagation();
                         $(hostDeployForm).processForm(function(err) {
                             if (err) {
+                                $.taskConflictActions(err, $(hostDeployForm), $('#tasking-send'));
                                 return;
                             }
                             $.hideModal(taskModal);
@@ -743,6 +746,7 @@
                     taskModal.on('hidden.bs.modal', function(e) {
                         $(hostDeployForm).remove();
                         $('#task-form-holder').empty();
+                        $.resetTaskRetry($('#tasking-send'));
                     });
                 },
                 error: function(jqXHR, textStatus, errorThrown) {
@@ -1220,7 +1224,7 @@
                     } else {
                         // With no answer, the server is not asked again.
                         lines.slice(at, err.status === 0 ? undefined : at + 1).forEach(function(line) {
-                            showHint(line, data && data.error || confirmBtn.attr('data-no-answer'), true);
+                            showHint(line, data && data.error && $.apiErrorText(data) || confirmBtn.attr('data-no-answer'), true);
                         });
                     }
                     askFrom(err && err.status === 0 ? lines.length : at + 1);

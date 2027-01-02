@@ -613,6 +613,9 @@ $expected = [
     // The store ID of a folder of a node (gh4177-image-stores). `work` and
     // CASCADE.
     'imageStorePlaces.ispNodeID',
+    // The image store that a folder leads to (gh4248-image-store-records).
+    // `work` and SET NULL: the folder stays when the store record goes.
+    'imageStorePlaces.ispAttachedStoreID',
     // The last Sync now of an item on a node (gh3848-sync-now). `work`. The
     // row goes with the item and the node, and it loses a deleted source.
     'syncNow.snItemID',
@@ -626,6 +629,8 @@ $expected = [
     // (gh3128-current-move-jobs). `work` and CASCADE both ways.
     'imageMoveJobs.imjImageID',
     'imageMoveJobs.imjNodeID',
+    // The last screen of a task (gh4012-task-screens). `work` and CASCADE.
+    'taskScreens.tscTaskID',
     // Plugin groups, named for the plugin rather than numbered. Each
     // lands in that plugin's own repo, in an appended step of its
     // manager's schema(); see fog-plugins tests/foreign-keys.test.php,

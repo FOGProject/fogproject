@@ -93,6 +93,8 @@ class ProblemCode extends FOGBase
                 'idempotency.key_invalid' => [400, _('The Idempotency-Key header is not valid')],
                 'idempotency.key_reused' => [422, _('The Idempotency-Key was used for a different request')],
                 'idempotency.in_progress' => [409, _('The first request with this Idempotency-Key has no answer')],
+                'task.active_conflict' => [409, _('The requested task conflicts with existing work.')],
+                'task.confirmation_changed' => [409, _('The task changed. Refresh its details and confirm again.')],
                 'rate_limit.exceeded' => [429, _('Too many requests')],
                 'rate_limit.auth_failures' => [429, _('Too many failed sign-in attempts')],
                 'server.busy' => [503, _('The server is busy')],
@@ -144,6 +146,10 @@ class ProblemCode extends FOGBase
                 'storage_pool.invalid' => [400, _('The request for the storage pool is not valid')],
                 'storage_pool.not_found' => [404, _('Storage pool or storage node not found')],
                 'storage_pool.conflict' => [409, _('The storage pool cannot be used or changed now')],
+                // The image stores (#4248). not_found is also a store whose
+                // storage nodes the caller cannot see.
+                'image_store.invalid' => [400, _('The request for the image store is not valid')],
+                'image_store.not_found' => [404, _('Image store not found')],
             ];
         }
 

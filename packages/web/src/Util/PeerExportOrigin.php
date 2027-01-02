@@ -109,10 +109,11 @@ final class PeerExportOrigin extends FOGBase
         $scope = Authorization::scopedObjectWhere($type, $idColumn) ?? '1=1';
         $where = $idColumn . ' IN (' . implode(',', $ids) . ") AND ($scope)";
         return self::$DB->transaction(static function () use ($type, $ids, $table, $key, $origin, $where) {
-            $pdo = self::$DB->link();
-            $rows = $pdo->query(
+            // Not on link(): fetch() sees an error after the first row (#4671).
+            $rows = (array)self::$DB->query(
                 "SELECT `$key`, `$origin` FROM `$table` WHERE $where ORDER BY `$key` FOR UPDATE"
-            )->fetchAll(\PDO::FETCH_KEY_PAIR);
+            )->fetch(\PDO::FETCH_KEY_PAIR, 'fetch_all')->get();
+            $pdo = self::$DB->link();
             if (count($rows) !== count($ids)) {
                 throw new \RuntimeException(_('One or more records are unavailable.'), 403);
             }

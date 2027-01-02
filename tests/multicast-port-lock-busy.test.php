@@ -74,7 +74,7 @@ $t->check(
         '/catch \(\\\\Exception \$e\) \{.*?\$newSession instanceof MulticastSession && \$newSession->isValid\(\)\) \{\s*\$newSession->destroy\(\);/s',
         $create
     )
-    && false !== strpos($create, "_('Unable to create association'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);\n                    }\n                    \$newSession = null;")
+    && false !== strpos($create, "_('Unable to create association'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);\n                        }\n                        \$newSession = null;")
 );
 
 // The document, built for real.
@@ -116,10 +116,15 @@ class PortLockLink
         $this->got = $got;
     }
 
-    /** The database of FOGBase: withPortLock() only asks it for the link. */
+    /** The database of FOGBase: withPortLock() asks it for the link and its name. */
     public function link()
     {
         return $this;
+    }
+
+    public function dbName()
+    {
+        return 'fogtest';
     }
 
     public function prepare($sql)
