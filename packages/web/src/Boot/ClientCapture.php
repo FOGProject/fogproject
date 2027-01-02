@@ -13,6 +13,7 @@ use FOG\Items\StorageGroup;
 use FOG\Items\TaskType;
 use FOG\Items\User;
 use FOG\Router\Route;
+use FOG\Util\ImagingEngine;
 
 /** A boot menu confirmation and the native capture task it admits. */
 final class ClientCapture extends FOGBase
@@ -38,11 +39,22 @@ final class ClientCapture extends FOGBase
             && Authorization::objectInScope('host', (int)$host->get('id'), (int)$user->get('id'));
     }
 
-    public static function mayUseImage(Image $image, User $user): bool
+    /**
+     * Whether a person may capture a host into an image. The web page captures
+     * only into the image of the host, and to change that one takes host.edit.
+     * So an image of another computer takes it here too. An image that waits
+     * for its first data has nothing to lose.
+     */
+    public static function mayUseImage(Image $image, User $user, Host $host): bool
     {
         return $image->isValid() && (bool)$image->get('isEnabled') && !$image->get('protected')
             && in_array((string)$image->get('engine'), ['', 'partclone'], true)
-            && BootPin::imageInScope((int)$image->get('id'), (int)$user->get('id'));
+            // FOS finds the operating system on one source disk.
+            && 'mpa' !== $image->getImageType()->get('type')
+            && BootPin::imageInScope((int)$image->get('id'), (int)$user->get('id'))
+            && ((int)$host->get('imageID') === (int)$image->get('id')
+                || ImagingEngine::DATA_AWAITING === (int)$image->get('dataState')
+                || $user->can('host.edit'));
     }
 
     public static function draftImage(string $name, string $description, int $osID, int $groupID, User $user): Image
@@ -99,9 +111,18 @@ final class ClientCapture extends FOGBase
         ];
     }
 
+    /**
+     * What a waiting capture would replace, and how. Not the name, the
+     * description or the operating system: an edit of those does not stop a
+     * capture that waits (CaptureOSAdmission::authorize()).
+     */
     public static function fingerprint(Image $image): string
     {
-        return hash('sha256', json_encode(self::selection($image), JSON_THROW_ON_ERROR));
+        $target = array_intersect_key(
+            self::selection($image),
+            array_flip(['image', 'path', 'type', 'partitionType', 'format', 'generation', 'group'])
+        );
+        return hash('sha256', json_encode($target, JSON_THROW_ON_ERROR));
     }
 
     public static function prepare(Host $host, User $user, array $selection): string
@@ -176,7 +197,7 @@ final class ClientCapture extends FOGBase
             }
             if ($imageID > 0) {
                 $image = new Image($imageID);
-                if (!self::mayUseImage($image, $user) || self::selection($image) !== $selection) {
+                if (!self::mayUseImage($image, $user, $host) || self::selection($image) !== $selection) {
                     throw new \RuntimeException(_('The image changed or is no longer available. Select it again.'));
                 }
                 if ($action === 'confirm') {
@@ -209,7 +230,7 @@ final class ClientCapture extends FOGBase
                 }
                 $imageID = (int)$image->get('id');
                 Image::setPrimaryGroup($selection['group'], $imageID);
-                if (!self::mayUseImage(new Image($imageID), $user)) {
+                if (!self::mayUseImage(new Image($imageID), $user, $host)) {
                     throw new \RuntimeException(_('The new image is outside your site scope.'));
                 }
             }
@@ -218,9 +239,29 @@ final class ClientCapture extends FOGBase
                 throw new \RuntimeException(_('The capture task type or storage group is unavailable.'));
             }
             $host->createImagePackage(
-                $type, _('Capture Image'), false, false, false, false, $user->get('name'),
-                '', false, false, false, false, 0, 0, false, NodeAddress::FAMILY_AUTO,
-                0, 0, false, false, null, null, $imageID
+                $type,
+                _('Capture Image'),
+                false,
+                false,
+                false,
+                false,
+                $user->get('name'),
+                '',
+                false,
+                false,
+                false,
+                false,
+                0,
+                0,
+                false,
+                NodeAddress::FAMILY_AUTO,
+                0,
+                0,
+                false,
+                false,
+                null,
+                null,
+                $imageID
             );
             $task = $host->get('task');
             $taskID = (int)$task->get('id');

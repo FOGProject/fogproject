@@ -66,10 +66,11 @@ foreach ($manifest['tables'] as $entry) {
 }
 $pdo->exec("SET SESSION sql_mode = ''");
 foreach ([
-    "INSERT INTO users (uId,uName,uPass) VALUES (1,'technician','x'),(2,'other','x')",
-    "INSERT INTO roles (rID,rName) VALUES (1,'capture administrator'),(2,'capture technician')",
-    "INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'*'),(2,'host.task'),(2,'tasktype.2')",
-    "INSERT INTO roleUserAssoc (ruaRoleID,ruaUserID) VALUES (1,1),(2,2)",
+    "INSERT INTO users (uId,uName,uPass) VALUES (1,'technician','x'),(2,'other','x'),(3,'editor','x')",
+    "INSERT INTO roles (rID,rName) VALUES (1,'capture administrator'),(2,'capture technician'),(3,'capture editor')",
+    "INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'*'),(2,'host.task'),(2,'tasktype.2'),"
+        . "(3,'host.task'),(3,'tasktype.2'),(3,'host.edit')",
+    "INSERT INTO roleUserAssoc (ruaRoleID,ruaUserID) VALUES (1,1),(2,2),(3,3)",
     "INSERT INTO hosts (hostID,hostName,hostImage) VALUES (1,'capture-seat',1),(2,'second-seat',1)",
     "INSERT INTO hostMAC (hmHostID,hmMAC,hmPrimary) VALUES (1,'02:00:00:00:44:95',1),(2,'02:00:00:00:44:96',1)",
     "INSERT INTO nfsGroups (ngID,ngName) VALUES (1,'fixture')",
@@ -77,7 +78,7 @@ foreach ([
         . " ngmHostname,ngmRootPath,ngmFTPPath,ngmUser,ngmPass,ngmMaxClients)"
         . " VALUES (1,'fixture',1,1,1,'127.0.0.1','/images','/images','fixture','fixture',10)",
     "INSERT INTO os (osID,osName) VALUES (50,'Linux')",
-    "INSERT INTO imageTypes (imageTypeID,imageTypeName,imageTypeValue) VALUES (1,'Single Disk','n')",
+    "INSERT INTO imageTypes (imageTypeID,imageTypeName,imageTypeValue) VALUES (1,'Single Disk','n'),(3,'All Disks','mpa')",
     "INSERT INTO imagePartitionTypes (imagePartitionTypeID,imagePartitionTypeName,imagePartitionTypeValue)"
         . " VALUES (1,'Everything','all')",
     "INSERT INTO taskTypes (ttID,ttName,ttIcon,ttType,ttIsAccess) VALUES (2,'Capture','capture','up','host')",
@@ -87,7 +88,7 @@ foreach ([
         . " VALUES (1,'Assigned','Original','assigned',1,1,50),(2,'Selected','Keep this','selected',1,1,50)",
     "INSERT INTO imageGroupAssoc (igaImageID,igaStorageGroupID,igaPrimary) VALUES (1,1,1),(2,1,1)",
     "INSERT INTO sites (siteID,siteName) VALUES (10,'Site A'),(11,'Site B')",
-    "INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (10,1),(11,2)",
+    "INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (10,1),(11,2),(11,3)",
     "INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (10,1),(11,2)",
 ] as $sql) {
     $pdo->exec($sql);
@@ -95,6 +96,7 @@ foreach ([
 $user = new User(1);
 $host = new Host(1);
 $other = new User(2);
+$editor = new User(3);
 FogTestHarness::setStatic('FOGBase', 'FOGUser', $user);
 
 $refused = static function (callable $call): bool {
@@ -119,8 +121,25 @@ $checks->check('capture permission follows the site of the registered host',
 $checks->check('capture permission alone does not grant image creation',
     $refused(static fn () => ClientCapture::draftImage('Forbidden image', '', 50, 1, $other)));
 $pdo->exec('UPDATE images SET imageProtect = 1 WHERE imageID = 2');
-$checks->check('a protected image is unavailable to the menu', !ClientCapture::mayUseImage(new Image(2), $user));
-$pdo->exec('UPDATE images SET imageProtect = 0 WHERE imageID = 2');
+$checks->check('a protected image is unavailable to the menu', !ClientCapture::mayUseImage(new Image(2), $user, $host));
+$pdo->exec('UPDATE images SET imageProtect = 0, imageTypeID = 3 WHERE imageID = 2');
+$checks->check('an image of all disks is unavailable to the menu', !ClientCapture::mayUseImage(new Image(2), $user, $host));
+$pdo->exec('UPDATE images SET imageTypeID = 1 WHERE imageID = 2');
+$checks->check('without host.edit, only the image of the host can be replaced, as on the web page',
+    ClientCapture::mayUseImage(new Image(1), $other, new Host(2))
+    && !ClientCapture::mayUseImage(new Image(2), $other, new Host(2))
+    && ClientCapture::mayUseImage(new Image(2), $editor, new Host(2)));
+$pdo->exec('UPDATE images SET imageDataState = ' . ImagingEngine::DATA_AWAITING . ' WHERE imageID = 2');
+$checks->check('an image that waits for its first data needs no host.edit',
+    ClientCapture::mayUseImage(new Image(2), $other, new Host(2)));
+$pdo->exec('UPDATE images SET imageDataState = 0 WHERE imageID = 2');
+$before = ClientCapture::fingerprint(new Image(2));
+$pdo->exec("UPDATE images SET imageDesc = 'Edited', imageDetectOS = 1 WHERE imageID = 2");
+$checks->check('an edit of the description or the detection does not stop a capture that waits',
+    $before === ClientCapture::fingerprint(new Image(2)));
+$pdo->exec("UPDATE images SET imageDesc = 'Keep this', imageDetectOS = 0, imagePath = 'elsewhere' WHERE imageID = 2");
+$checks->check('a new folder does', $before !== ClientCapture::fingerprint(new Image(2)));
+$pdo->exec("UPDATE images SET imagePath = 'selected' WHERE imageID = 2");
 $token = ClientCapture::prepare($host, $user, $selection);
 $checks->check('another user cannot consume the confirmation',
     $refused(static fn () => ClientCapture::confirm($host, $other, $token, 'confirm')));
@@ -138,6 +157,9 @@ $checks->check('cancel removes an unconsumed confirmation',
 $token = ClientCapture::prepare($host, $user, $selection);
 ClientCapture::confirm($host, $user, $token, 'confirm');
 $pdo->exec('UPDATE images SET imageGeneration = 1 WHERE imageID = 2');
+$checks->check('the confirmation refuses an account without host.edit',
+    $refused(static fn () => ClientCapture::confirm(new Host(2), $other,
+        ClientCapture::prepare(new Host(2), $other, ClientCapture::selection(new Image(2))), 'confirm')));
 $checks->check('a changed generation requires confirmation again',
     $refused(static fn () => ClientCapture::confirm($host, $user, $token, 'overwrite'))
     && $count('tasks') === 0);
@@ -150,10 +172,10 @@ $checks->check('recapture makes one native task and preserves the assignment and
     && (int)$pdo->query('SELECT taskImageID FROM tasks')->fetchColumn() === 2
     && $pdo->query('SELECT imageDesc FROM images WHERE imageID = 2')->fetchColumn() === 'Keep this');
 $secondHost = new Host(2);
-$conflicting = ClientCapture::prepare($secondHost, $other, ClientCapture::selection(new Image(2)));
-ClientCapture::confirm($secondHost, $other, $conflicting, 'confirm');
+$conflicting = ClientCapture::prepare($secondHost, $editor, ClientCapture::selection(new Image(2)));
+ClientCapture::confirm($secondHost, $editor, $conflicting, 'confirm');
 $checks->check('a different host cannot recapture the image while a capture is active',
-    $refused(static fn () => ClientCapture::confirm($secondHost, $other, $conflicting, 'overwrite'))
+    $refused(static fn () => ClientCapture::confirm($secondHost, $editor, $conflicting, 'overwrite'))
     && $count('tasks') === 1);
 $checks->check('the receipt is retained after completion',
     $pdo->exec('UPDATE tasks SET taskStateID = ' . (int)TaskState::getCompleteState()) !== false

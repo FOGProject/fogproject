@@ -28,6 +28,8 @@
  * Exit status 0 = pass or skip, 1 = fail.
  */
 
+use FOG\Boot\ClientCapture;
+use FOG\Items\Image;
 use FOG\Items\Schema;
 use FOG\Items\Task;
 use FOG\TaskHandling\FosProgress;
@@ -443,6 +445,41 @@ $id = $add();
 $pdo->prepare('UPDATE tasks SET taskCaptureOS = ? WHERE taskID = ?')->execute(['{"boot":"earlier","admitted":true}', $id]);
 $landed = $checkout($id);
 $t->check("the decision of an earlier boot does not stop a plain capture ({$landed['body']})", '##' === trim($landed['body']));
+
+// A capture that a person started from the boot menu (#4495): always with a
+// decision, also for an image that has an operating system.
+$pdo->exec("INSERT INTO users (uId,uName,uPass) VALUES (900,'menu','x')");
+$pdo->exec("INSERT INTO roles (rID,rName) VALUES (900,'menu')");
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (900,'host.task'),(900,'tasktype.2')");
+$pdo->exec('INSERT INTO roleUserAssoc (ruaRoleID,ruaUserID) VALUES (900,900)');
+$menu = static function () use ($add, $pdo): int {
+    $id = $add();
+    $pdo->exec("UPDATE images SET imageOSID = 50 WHERE imageID = $id");
+    $pdo->exec("UPDATE hosts SET hostImage = $id WHERE hostID = $id");
+    $pdo->prepare('INSERT INTO clientCaptureRequests (ccToken,ccHost,ccUser,ccSelection,ccStage,ccExpires,ccTask)'
+        . " VALUES (?, ?, 900, ?, 1, '2026-01-02 00:00:00', ?)")
+        ->execute([hash('sha256', "menu$id"), $id, ClientCapture::fingerprint(new Image($id)), $id]);
+    return $id;
+};
+$id = $menu();
+$field = ['clientcapture' => $id];
+$report = ['captureos' => 'prepare', 'capturereport' => json_encode($detected)];
+$edited = ['capturetask' => $id] + $capture;
+$got = $request('checkin', $id, $report + $edited);
+$t->check("a menu capture without clientcapture is refused ({$got['body']})", 0 === strpos(trim($got['body']), '##@FAIL'));
+$got = $request('checkin', $id, $field);
+$t->check("a menu capture without a report is refused ({$got['body']})", 0 === strpos(trim($got['body']), '##@FAIL'));
+$got = $request('checkin', $id, ['fogreporttoken' => str_repeat('0', 64)] + $field + $report + $edited);
+$t->check("a menu capture of another boot is refused ({$got['body']})", 0 === strpos(trim($got['body']), '##@FAIL'));
+$got = $checkout($id);
+$t->check("a menu capture without a decision does not publish ({$got['body']})", '##' !== trim($got['body']) && 4 === $storedOS($id)[2]);
+$got = $request('checkin', $id, $field + $report + $edited);
+$t->check("a menu capture with its report goes on ({$got['body']})", '##@OS 50' === trim($got['body']));
+$pdo->exec("UPDATE images SET imageDesc = 'corrected' WHERE imageID = $id");
+$got = $request('checkin', $id, $field + ['captureos' => 'admit'] + $edited);
+$t->check("and an edit of the description does not stop it ({$got['body']})", '##@GO' === trim($got['body']));
+$got = $checkout($id, ['captureos' => 'checkout'] + $edited);
+$t->check("and it publishes ({$got['body']})", '##' === trim($got['body']) && 5 === $storedOS($id)[2]);
 
 $id = $sized('1500:');
 $pdo->exec('ALTER TABLE `tasks` DROP COLUMN `taskCapturedSize`');

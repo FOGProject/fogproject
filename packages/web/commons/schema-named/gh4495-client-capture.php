@@ -2,7 +2,7 @@
 
 return [
     'id' => 'gh4495-client-capture',
-    'requires' => ['gh2914-pxemenu-winpe'],
+    'requires' => ['gh2914-pxemenu-winpe', 'gh3052-menu-submenus'],
     'run' => function (): array {
         return [
             "CREATE TABLE IF NOT EXISTS `clientCaptureRequests` ("

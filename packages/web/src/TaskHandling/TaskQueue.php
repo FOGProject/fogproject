@@ -801,7 +801,7 @@ class TaskQueue extends TaskingElement
                         )
                         || !$owner->isValid()
                         || !ClientCapture::mayCapture(self::$Host, $owner)
-                        || !ClientCapture::mayUseImage($this->Image, $owner)
+                        || !ClientCapture::mayUseImage($this->Image, $owner, self::$Host)
                         || $receipt['fingerprint'] !== ClientCapture::fingerprint($this->Image)
                     ) {
                         echo '##@FAIL ' . _('The capture needs a compatible FOS boot and current capture authorization.');

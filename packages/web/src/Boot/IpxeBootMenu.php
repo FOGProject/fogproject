@@ -5530,7 +5530,7 @@ class IpxeBootMenu extends BootMenuBase
             }
             if ($action === 'existing') {
                 $image = new Image((int)self::requestParam('captureImage', 0));
-                if (!ClientCapture::mayUseImage($image, $user)) {
+                if (!ClientCapture::mayUseImage($image, $user, $host)) {
                     $this->_captureStop(_('That image is unavailable for capture.'));
                     return;
                 }
@@ -5576,7 +5576,7 @@ class IpxeBootMenu extends BootMenuBase
     {
         $lines = MenuBackground::current()->titleLines(self::_setSafe(_('Capture Image')));
         foreach ((array)Route::getList('image', ['isEnabled' => 1], 'AND', 'name') as $row) {
-            if (ClientCapture::mayUseImage(new Image((int)$row->id), $user)) {
+            if (ClientCapture::mayUseImage(new Image((int)$row->id), $user, self::$Host)) {
                 $lines[] = 'item ' . (int)$row->id . ' ' . self::_setSafe($row->name);
             }
         }
