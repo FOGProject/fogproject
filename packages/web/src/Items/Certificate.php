@@ -127,14 +127,16 @@ class Certificate extends FOGController
         if (strlen($bytes) > self::MAX_FILE_BYTES) {
             return self::_refused(self::_sizeText());
         }
-        $begin = '/-----BEGIN (?:X509 )?CERTIFICATE-----/';
-        $blocks = (int)preg_match_all($begin, $bytes);
-        if ($blocks > 1) {
-            return self::_refused(self::_manyText());
-        }
-        if (1 === $blocks) {
-            $found = preg_match('/-----BEGIN (?:X509 )?CERTIFICATE-----([^-]*)-----END /', $bytes, $m);
-            $der = self::_fromBase64($found ? $m[1] : '');
+        $block = '/-----BEGIN (?:X509 )?CERTIFICATE-----([^-]*)-----END /';
+        if (1 === preg_match($block, $bytes, $m)) {
+            // A block of any kind, or bytes that are no text, can hold another
+            // certificate. Text around the block is usual.
+            if (substr_count($bytes, '-----BEGIN ') > 1
+                || preg_match('/[\x00-\x08\x0e-\x1f]/', $bytes)
+            ) {
+                return self::_refused(self::_manyText());
+            }
+            $der = self::_fromBase64($m[1]);
         } elseif ("\x30" === substr($bytes, 0, 1)) {
             $der = $bytes;
         } else {
@@ -166,6 +168,16 @@ class Certificate extends FOGController
         if (null === $info) {
             return self::_refused(self::_noneText());
         }
+        // openssl also reads a looser form, which the agent refuses, and which
+        // gives one certificate two fingerprints. What it writes is strict.
+        $written = @openssl_x509_export(self::_pem($der), $pem) && preg_match($block, $pem, $m)
+            ? self::_fromBase64($m[1])
+            : '';
+        self::_forgetErrors();
+        if ('' === $written) {
+            return self::_refused(self::_noneText());
+        }
+        $der = $written;
         if ((int)$info['validTo_time_t'] <= time()) {
             return self::_refused(_('This certificate has ended. Upload the certificate that replaces it.'));
         }
@@ -181,7 +193,7 @@ class Certificate extends FOGController
             );
         }
         // The agent compares the two names of a root, and refuses this one.
-        if ($signedByItself && ($info['subject'] ?? null) !== ($info['issuer'] ?? null)) {
+        if ($signedByItself && !self::_sameNames($der)) {
             return self::_refused(
                 _('This certificate is signed by its own key, but it names another issuer. Computers do not trust it.')
             );
@@ -505,6 +517,36 @@ class Certificate extends FOGController
             $start += $count;
         }
         return ['tag' => ord($der[$at]), 'start' => $start, 'length' => $length];
+    }
+
+    /**
+     * Whether the issuer and the subject are the same bytes, as the agent
+     * compares them. The same text in another string type is another name.
+     *
+     * @param string $der the certificate
+     *
+     * @return bool
+     */
+    private static function _sameNames(string $der): bool
+    {
+        $outer = self::_element($der, 0);
+        $body = self::_element($der, $outer['start'] ?? 0);
+        $at = $body['start'] ?? 0;
+        $parts = [];
+        // The serial number, the algorithm, the issuer, the dates, the subject.
+        while (null !== $body && count($parts) < 5) {
+            $part = self::_element($der, $at);
+            if (null === $part) {
+                return false;
+            }
+            $end = $part['start'] + $part['length'];
+            // The version, which an old certificate does not have.
+            if (0xa0 !== $part['tag']) {
+                $parts[] = substr($der, $at, $end - $at);
+            }
+            $at = $end;
+        }
+        return 5 === count($parts) && $parts[2] === $parts[4];
     }
 
     /**

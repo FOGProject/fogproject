@@ -72,7 +72,19 @@ $same('the start', $info['validFrom_time_t'], $fields['validFrom']);
 $same('the end', $info['validTo_time_t'], $fields['validTo']);
 $same('the certificate, as DER in base64', base64_encode($sub['der']), $fields['der']);
 
+// The same certificate with a longer spelling of its length.
+$loose = "\x30\x83\x00" . substr($root['der'], 2);
+$same('a loose encoding is stored as the strict one', hash('sha256', $root['der']), Certificate::parse($loose)['sha256'] ?? null);
+
 // --- refused ----------------------------------------------------------------
+// The subject as a PrintableString, the issuer as a UTF8String, signed again.
+$text = "\x0c\x09Test Root";
+$mixed = substr_replace($root['der'], "\x13", (int)strrpos($root['der'], $text), 1);
+$body = substr($mixed, 4, 4 + unpack('n', substr($mixed, 6, 2))[1]);
+openssl_sign($body, $signature, $root['key'], OPENSSL_ALGO_SHA256);
+$mixed = substr($mixed, 0, -strlen($signature)) . $signature;
+$t->check('the two names differ only in the string type', 2 === substr_count($root['der'], $text));
+$t->check('a root with the same name in two string types', $refused($mixed, 'names another issuer'));
 $twoNames = certMake('Another name', $root, true, 400, ['key' => $root['key']]);
 $t->check('a root that names another issuer: the agent refuses it', $refused($twoNames['pem'], 'names another issuer'));
 openssl_pkey_export($root['key'], $keyPem, null, certConfig());
@@ -101,6 +113,11 @@ foreach ([$keyPem, $lockedPem, certDer($keyPem), $p12] as $secret) {
 $t->check('the refusal holds no part of the file', !$leaks);
 
 $many = 'more than one certificate';
+foreach (['TRUSTED CERTIFICATE', 'PKCS7'] as $type) {
+    $other = str_replace('CERTIFICATE', $type, $sub['pem']);
+    $t->check("a certificate and a $type block", $refused($root['pem'] . $other, $many));
+}
+$t->check('a certificate as PEM and another as DER', $refused($root['pem'] . $sub['der'], $many));
 $t->check('two certificates as PEM', $refused($root['pem'] . $sub['pem'], $many));
 $t->check('two certificates as DER', $refused($root['der'] . $sub['der'], $many));
 $t->check('an ended certificate', $refused(certMake('Old', null, true, 0)['pem'], 'has ended'));
