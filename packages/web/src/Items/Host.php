@@ -3142,15 +3142,6 @@ class Host extends FOGController
             if ($TaskType->isImagingTask && ($running = $this->_runningFosTask())) {
                 throw new DeployRefused(self::activeTaskMessage($running));
             }
-            // A capture must not silently cancel queued snapins (forum 18325).
-            // Refuse before the cancel block below, which would cancel them.
-            // The refusal writes nothing, so it can stay this early; the
-            // cancel itself waits until the task is certain (see below).
-            if ($TaskType->isCapture && !$cancelSnapins) {
-                self::assertNoQueuedSnapinsForCapture(
-                    [(int)$this->get('id')]
-                );
-            }
             // #2419: choosing the target disk at the client is for a
             // single-host unicast Deploy of a single-disk image. Refuse
             // before anything is written. Mode 1 only: the boot-menu mode 2
@@ -3369,6 +3360,10 @@ class Host extends FOGController
                 // same host stays "already has an active task".
                 if ($isCapture) {
                     $Image->assertCapturable();
+                    // Report an invalid capture before a queued snapin.
+                    if (!$cancelSnapins) {
+                        self::assertNoQueuedSnapinsForCapture([(int)$this->get('id')]);
+                    }
                     ImageSource::assertNoOtherCapture(
                         (int)$Image->get('id'),
                         (string)$Image->get('name'),

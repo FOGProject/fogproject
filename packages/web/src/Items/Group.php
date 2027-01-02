@@ -2105,9 +2105,6 @@ class Group extends FOGController
         // checks, so a refused task cancels nothing.
         $cancelFirst = $TaskType->isDeploy
             || ($TaskType->isCapture && $cancelSnapins);
-        if ($imagingTypes && $TaskType->isCapture && !$cancelSnapins) {
-            Host::assertNoQueuedSnapinsForCapture($hostids);
-        }
         $now = $this->niceDate();
         // insertBatch() returns [insertID, affectedRows], which is what this
         // method documents itself as returning. Only one of the three
@@ -2142,6 +2139,9 @@ class Group extends FOGController
                     $chosenImageID,
                     (bool)$firmwareFirst
                 );
+            }
+            if ($TaskType->isCapture && !$cancelSnapins) {
+                Host::assertNoQueuedSnapinsForCapture($hostids);
             }
             // The task of an edition names the image that holds the WIM file
             // (#3571). Its storage group and its verified copies are the ones
