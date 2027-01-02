@@ -787,4 +787,11 @@ return [
     // `work`, so Recently Deleted does not keep it. The table is new, so there
     // is nothing to sweep.
     ['child' => 'taskScreens', 'column' => 'tscTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
+    // Compliance assignments follow native target deletion. Revisions stay
+    // with the independent profile and never reference a host observation.
+    ['child' => 'hardwareComplianceGroups', 'column' => 'hcaTargetID', 'parent' => 'groups', 'pcolumn' => 'groupID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
+    ['child' => 'hardwareComplianceModels', 'column' => 'hcaTargetID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
+    ['child' => 'hardwareComplianceGroups', 'column' => 'hcaProfileID', 'parent' => 'hardwareComplianceProfiles', 'pcolumn' => 'hcpID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
+    ['child' => 'hardwareComplianceModels', 'column' => 'hcaProfileID', 'parent' => 'hardwareComplianceProfiles', 'pcolumn' => 'hcpID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
+    ['child' => 'hardwareComplianceRevisions', 'column' => 'hcrProfileID', 'parent' => 'hardwareComplianceProfiles', 'pcolumn' => 'hcpID', 'class' => 'satellite', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 47],
 ];

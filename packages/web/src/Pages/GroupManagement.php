@@ -1386,6 +1386,11 @@ class GroupManagement extends FOGPage
             . '" data-i18n="'
             . \Initiator::e((string)json_encode($i18n))
             . '">';
+        if (Authorization::can('host.view')) {
+            echo '<p><a class="btn btn-secondary" href="'
+                . \Initiator::e(\FOG\Reports\Hardware_Compliance::url(['group' => $groupID]))
+                . '">' . \Initiator::e(_('Hardware Compliance')) . '</a></p>';
+        }
         // 1. Stat tiles. Initial value is a dash; the script fills them in.
         // Cards, not small-box -- see renderStatTiles().
         echo self::renderStatTiles(

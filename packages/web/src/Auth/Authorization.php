@@ -187,6 +187,8 @@ class Authorization extends FOGBase
         // host data -- the same table the host's own Installed Software tab
         // reads, gated on host.view. Same reasoning.
         'installed_software' => 'host',
+        // Compliance uses the same host visibility as its inventory inputs.
+        'hardware_compliance' => 'host.view',
         'directory_membership' => 'host',
         // Disk Health reads `hostDiskHealth`, the table behind the host's
         // own Disk Health tab, gated on host.view (#2354). Same reasoning.

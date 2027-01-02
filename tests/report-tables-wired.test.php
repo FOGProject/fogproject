@@ -1,6 +1,6 @@
 <?php
 /**
- * Every core report table has a case in fog.report.file.js.
+ * Every core report table renders rows or has a case in fog.report.file.js.
  *
  * A report's PHP renders an empty table. The rows come only when
  * fog.report.file.js has a case for the report that points DataTables at
@@ -42,6 +42,14 @@ $t->check('the report JS is readable', '' !== $js);
 foreach (glob($web . '/src/Reports/*.php') ?: [] as $file) {
     $name = basename($file);
     $src = (string)file_get_contents($file);
+    if ('Hardware_Compliance.php' === $name) {
+        // The server paginates evaluated hosts and sends escaped rows with the page.
+        $t->check($name . ' renders an identified table with escaped server-rendered rows',
+            false !== strpos($src, '<table id="hardware-compliance-table"')
+            && false !== strpos($src, 'foreach (self::lines($host) as $line)')
+            && false !== strpos($src, "'<td>' . \\Initiator::e(\$cell) . '</td>'"));
+        continue;
+    }
     $hasTable = (bool)preg_match(
         "/render\(\s*\d+\s*,\s*'([a-z-]+-table)'/",
         $src,

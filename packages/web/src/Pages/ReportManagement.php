@@ -111,6 +111,7 @@ class ReportManagement extends FOGPage
     const AGGREGATIONS = [
         'audit report',
         'fleet report',
+        'hardware compliance',
         'hardware report',
         'imaging report',
         'performance report',
@@ -186,6 +187,7 @@ class ReportManagement extends FOGPage
             'disk health' => _('Disk Health'),
             'file deleter' => _('Files Deleted List'),
             'fleet report' => _('Fleet Report'),
+            'hardware compliance' => _('Hardware Compliance'),
             'hardware report' => _('Hardware Report'),
             'history report' => _('Full History'),
             'hosts and users' => _('User Logins'),
@@ -623,7 +625,7 @@ class ReportManagement extends FOGPage
      *
      * @return string escaped
      */
-    private static function _exactValue($value)
+    protected static function _exactValue($value)
     {
         return strtr(
             htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),

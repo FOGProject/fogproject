@@ -269,6 +269,12 @@ foreach ($map as $rel) {
  *   own schema() in the fog-plugins repo, not by a core step.
  */
 $expected = [
+    // Phase 1 hardware compliance policy relationships (#4670).
+    'hardwareComplianceGroups.hcaProfileID',
+    'hardwareComplianceGroups.hcaTargetID',
+    'hardwareComplianceModels.hcaProfileID',
+    'hardwareComplianceModels.hcaTargetID',
+    'hardwareComplianceRevisions.hcrProfileID',
     // Group 1
     'groupMembers.gmHostID',
     'groupMembers.gmGroupID',

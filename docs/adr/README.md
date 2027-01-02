@@ -92,3 +92,7 @@ Status is summarized here and stated in full in each file.
 | 0073 | [Client certificates are an assignment with a right of its own](0073-client-certificates-are-an-assignment-with-a-right-of-its-own.md) | proposed |
 | 0074 | [A plugin takes part in a FOS run through named points](0074-a-plugin-takes-part-in-a-fos-run-through-named-points.md) | proposed |
 | 0076 | [An image store is an object, and storage nodes are attached to it](0076-an-image-store-is-an-object-and-nodes-are-attached-to-it.md) | accepted |
+
+## Proposed drafts
+
+- [Hardware compliance profiles report against native inventory](draft-hardware-compliance-4670.md) ([#4670](https://github.com/FOGProject/fogproject/issues/4670))

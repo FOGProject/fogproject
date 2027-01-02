@@ -262,6 +262,9 @@ const TABLE = [
     // answers of a list, a write that worked and a refused write).
     'HardwareCatalogJson' => 'Util',
     'HardwareModelMatcher' => 'Util',
+    // Shared by report and profile administration, independent of dispatch.
+    'HardwareCompliance' => 'Util',
+    'HardwareComplianceRules' => 'Util',
     'HardwareModelAssignment' => 'Util',
     // WinPE boot media (#2914). The store is static and extends nothing; the
     // transport is its SFTP boundary (an interface and its one adapter). No

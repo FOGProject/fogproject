@@ -221,6 +221,10 @@ $storageRequired = [
     'hardwaremodelfirmwareminimums' => [
         'hfmmodelid' => true, 'hfmguid' => true, 'hfmversion' => true, 'hfmversionformat' => true,
     ],
+    // The compliance store always writes a named current revision and its full
+    // rule document. An implicit value would make an incomplete policy active.
+    'hardwarecomplianceprofiles' => ['hcpname' => true, 'hcprevision' => true],
+    'hardwarecompliancerevisions' => ['hcrrevision' => true, 'hcrrules' => true, 'hcrcreated' => true],
     // ImageArchiveManager::holdForDeployment() writes this internal row in
     // one INSERT. An archive, owner, resolved root and settings are required.
     'imagedeploysources' => [
