@@ -42,7 +42,9 @@ use FOG\Net\NodeIdentity;
 use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Idempotency;
+use FOG\Router\Problem;
 use FOG\Router\Route;
+use FOG\Router\RouteProblem;
 use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
 use FOG\TaskHandling\MaintenanceInventory;
@@ -52,6 +54,7 @@ use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
 use FOG\Util\WimEdition;
+use FOG\Webhook\EntityEvents;
 
 /**
  * The host object (main item FOG deals with
@@ -155,6 +158,9 @@ class Host extends FOGController
                 'SELECT hostID FROM hosts WHERE hostID IN (' . implode(',', $ids) . ') AND ' . $where
             )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         } catch (\Throwable $e) {
+            // The vote on the MACs decides without this filter, and it refuses
+            // a tie. The request can miss its regular host once, but it never
+            // gets a host that has none of its MACs.
             return $hostIDs;
         }
         return array_diff($hostIDs, is_array($rows) ? array_column($rows, 'hostID') : []) ?: $hostIDs;
@@ -1078,6 +1084,48 @@ class Host extends FOGController
         ];
     }
     /**
+     * Whether a MAC stays with the host that has it. See keepMacOwners().
+     *
+     * @var bool
+     */
+    private $_keepMacOwners = false;
+    /**
+     * The MACs the last write left out. See keptMacs().
+     *
+     * @var array
+     */
+    private $_keptMacs = [];
+    /**
+     * The rows that show that a request uses a host, besides the one that
+     * made it: table => [host column, key column]. See removeHalfMade().
+     */
+    private const USED_BY = [
+        'hostMAC' => ['hmHostID', 'hmMAC'],
+        'inventory' => ['iHostID', 'iID'],
+        'tasks' => ['taskHostID', 'taskID'],
+        'agentEnrollment' => ['aeHostID', 'aeID'],
+        'groupMembers' => ['gmHostID', 'gmGroupID']
+    ];
+    /**
+     * The rows of USED_BY that this object wrote: table => keys.
+     *
+     * @var array
+     */
+    private $_ownRows = [];
+    /**
+     * Whether removeHalfMade() left the host. See isKeptHalfMade().
+     *
+     * @var bool
+     */
+    private $_keptHalfMade = false;
+    /**
+     * What resolveStorageTarget() answers to one question, by _targetKey(), when
+     * it was asked before the rows were locked.
+     *
+     * @var array<string, array>
+     */
+    private $_storageTargets = [];
+    /**
      * Display val storage
      *
      * @var array
@@ -1339,10 +1387,19 @@ class Host extends FOGController
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.
+        $isNew = (int)$this->get('id') < 1;
         if (!parent::save()) {
             return false;
         }
-        if (array_key_exists('mac', $this->data)) {
+        if ($isNew) {
+            // Written below.
+            $this->_ownRows['groupMembers'] = (array)($this->data['groups'] ?? []);
+        }
+        if ($this->_keepMacOwners) {
+            if (!$this->_saveUnheldPrimary($isNew)) {
+                return false;
+            }
+        } elseif (array_key_exists('mac', $this->data)) {
             // A failed primary MAC write is a failed save, as the host row's
             // is above: a caller must not report a host with no primary MAC
             // as registered (#2968). The host row itself stays written.
@@ -1937,6 +1994,56 @@ class Host extends FOGController
      */
     protected function loadTask()
     {
+        $taskIDs = $this->activeTaskIDs();
+        $this->set('task', array_shift($taskIDs));
+    }
+    /**
+     * Makes one active task the current task of this host.
+     *
+     * A host can have two active tasks, and loadTask() takes the first one. A
+     * client that names its task works on that one, and everything that reads
+     * get('task') after this does too (#4576). The ID is compared with the
+     * IDs of this host only, so it reaches no task of another host.
+     *
+     * @param string $id the ID as the client posted it
+     *
+     * @return bool false when it is no active task of this host
+     */
+    public function useTask($id)
+    {
+        if (!in_array((string)$id, array_map('strval', $this->activeTaskIDs()), true)) {
+            return false;
+        }
+        $this->set('task', (int)$id);
+        return $this->get('task')->isValid();
+    }
+    /**
+     * Makes the active task that holds a report token the current task of this
+     * host (#4576). The token is the secret of one task, so it names the task.
+     *
+     * @param string $hash the sha256 of the token that the client posted
+     *
+     * @return bool false when no active task of this host holds it
+     */
+    public function useTaskOfReportHash($hash)
+    {
+        foreach ($this->activeTaskIDs() as $id) {
+            $stored = (string)(new Task($id))->get('reportTokenHash');
+            // An empty hash means that the task was given no token.
+            if ('' !== $stored && hash_equals($stored, (string)$hash)) {
+                return $this->useTask($id);
+            }
+        }
+        return false;
+    }
+    /**
+     * The active tasks of this host. A posted type of up or down leaves only
+     * the captures or the deploys.
+     *
+     * @return array
+     */
+    public function activeTaskIDs()
+    {
         $find['hostID'] = $this->get('id');
         $find['stateID'] = self::fastmerge(
             self::getQueuedStates(),
@@ -1958,13 +2065,46 @@ class Host extends FOGController
                 $find['typeID'] = TaskType::deployIDs();
             }
         }
-        $taskID = Route::getIds(
+        return (array)Route::getIds(
             'task',
             $find
         );
-        $taskID = array_shift($taskID);
-        $this->set('task', $taskID);
-        unset($find);
+    }
+    /**
+     * The task that runs on this host in FOS now (#4696).
+     *
+     * A cancel does not stop it: the computer goes on with the wipe or the
+     * firmware update. Every active task is read, because the running one can
+     * be the second one. A checked-in task still waits, for example for the
+     * firmware window. A snapin task and a Wake-up do not run in FOS.
+     *
+     * @return Task|null
+     */
+    private function _runningFosTask(): ?Task
+    {
+        $ids = self::runningFosTaskIDs([(int)$this->get('id')]);
+        return $ids ? new Task($ids[0]) : null;
+    }
+    /**
+     * The tasks that run on these hosts in FOS now, as _runningFosTask() says.
+     * TaskConflicts lists them too, so both follow one rule.
+     *
+     * @param int[] $hostIDs The hosts.
+     *
+     * @return int[]
+     */
+    public static function runningFosTaskIDs(array $hostIDs): array
+    {
+        // Not activeTaskIDs(): a `type` in the request narrows that list.
+        $ids = self::positiveIntIds((array)Route::getIds(
+            'task',
+            ['hostID' => $hostIDs, 'stateID' => self::getProgressState()]
+        ));
+        return array_values(array_filter($ids, static function (int $id): bool {
+            $Task = new Task($id);
+            return !$Task->isSnapinTasking()
+                && TaskType::WAKE_UP !== (int)$Task->get('typeID');
+        }));
     }
     /**
      * Loads the optimal storage node
@@ -2129,6 +2269,8 @@ class Host extends FOGController
                 '',
                 ['stateID' => self::getCancelledState()]
             );
+        // A canceled task here can be one that FOS ran (#4701).
+        (new TaskManager())->resetHostTokens($fileHosts);
         // The host keeps $MyTask, so its U-Boot file is written again.
         UbootTftpSync::removeMany($fileHosts);
     }
@@ -2173,7 +2315,7 @@ class Host extends FOGController
     public static function assertNoQueuedSnapinsForCapture(array $hostIDs)
     {
         if (count(self::queuedSnapinHosts($hostIDs)) > 0) {
-            throw new \Exception(
+            throw new DeployRefused(
                 _('Host has queued snapins. Let them finish, or cancel them, before a capture.')
             );
         }
@@ -2247,7 +2389,14 @@ class Host extends FOGController
                     ['stateID' => self::getCancelledState()]
                 );
         }
-        UbootTftpSync::removeMany($fileHosts);
+        // Over SSH: not while a caller's transaction holds the rows, and a
+        // rollback could not bring the files back.
+        $removeFiles = static function () use ($fileHosts): void {
+            UbootTftpSync::removeMany($fileHosts);
+        };
+        if (!PDODB::afterCommit($removeFiles)) {
+            $removeFiles();
+        }
     }
     /**
      * Creates the snapin tasking as needed
@@ -2423,6 +2572,38 @@ class Host extends FOGController
         ];
     }
     /**
+     * The question that a stored answer of resolveStorageTarget() belongs to.
+     *
+     * @param Image    $Image             As for resolveStorageTarget().
+     * @param object   $TaskType          As for resolveStorageTarget().
+     * @param bool     $masterNode        As for resolveStorageTarget().
+     * @param int|null $archiveGeneration As for resolveStorageTarget().
+     * @param bool     $archivedMulticast As for resolveStorageTarget().
+     *
+     * @return string
+     */
+    private static function _targetKey($Image, $TaskType, bool $masterNode, ?int $archiveGeneration, bool $archivedMulticast): string
+    {
+        return implode(':', [
+            (int)$Image->get('id'),
+            (int)$TaskType->id,
+            (int)$masterNode,
+            $archiveGeneration ?? 'current',
+            (int)$archivedMulticast
+        ]);
+    }
+    /**
+     * The addresses of a node, looked up once per request.
+     *
+     * @param StorageNode $node The node.
+     *
+     * @return string[]
+     */
+    private static function _addressesOf(StorageNode $node): array
+    {
+        return NetworkScopes::addressesByNode([['address' => self::canonicalIP($node->get('ip'))]])[0];
+    }
+    /**
      * The storage group and node an imaging task for this host is sent to.
      *
      * One rule for a single-host task and for each host of a group multicast
@@ -2451,7 +2632,8 @@ class Host extends FOGController
      * a new image has no association to find yet.
      *
      * This method reads and fires a hook. It does not check permissions and
-     * writes nothing.
+     * writes nothing to the database. A refusal that hides a name writes it
+     * to the fault log: see DeployPolicy::scopedText().
      *
      * @param Image  $Image      The image the task carries.
      * @param object $TaskType   The task type, as Route::getItem('tasktype')
@@ -2481,6 +2663,12 @@ class Host extends FOGController
      */
     public function resolveStorageTarget($Image, &$TaskType, $masterNode = false, ?int $archiveGeneration = null, bool $archivedMulticast = false)
     {
+        if ($this->_storageTargets) {
+            $key = self::_targetKey($Image, $TaskType, (bool)$masterNode, $archiveGeneration, $archivedMulticast);
+            if (isset($this->_storageTargets[$key])) {
+                return $this->_storageTargets[$key];
+            }
+        }
         $isCapture = $TaskType->isCapture;
         [$StorageNode, $StorageGroup] = $this->_listenerTarget($TaskType);
         $sourceNodes = null === $archiveGeneration ? null
@@ -2512,7 +2700,7 @@ class Host extends FOGController
         }
         if (!$StorageGroup->isValid()) {
             $message = _('The image storage group assigned is not valid');
-            throw null === $archiveGeneration ? new \Exception($message) : new DeployRefused($message);
+            throw new DeployRefused($message);
         }
         if ($hookGroup && !($isCapture || $archivedMulticast)) {
             $inGroup = Route::getIds(
@@ -2523,26 +2711,33 @@ class Host extends FOGController
                 ]
             );
             if (count($inGroup ?: []) < 1) {
-                $message = sprintf(
-                    '%s: %s -> %s',
-                    _('Image is not replicated to this storage group'),
-                    WimEdition::shownName((int)$Image->get('id'), (string)$Image->get('name')),
-                    $StorageGroup->get('name')
+                $message = DeployPolicy::scopedText(
+                    sprintf(
+                        '%s: %s -> %s',
+                        _('Image is not replicated to this storage group'),
+                        WimEdition::shownName((int)$Image->get('id'), (string)$Image->get('name')),
+                        $StorageGroup->get('name')
+                    ),
+                    _('The image is not replicated to the storage group that this task would use'),
+                    [
+                        'image' => WimEdition::shownID((int)$Image->get('id')),
+                        'storagegroup' => $StorageGroup->get('id')
+                    ]
                 );
-                throw null === $archiveGeneration ? new \Exception($message) : new DeployRefused($message);
+                throw new DeployRefused($message);
             }
         }
         if ($masterNode) {
             // The group's master serves the session, whichever node the hook
             // named. The message is the one the group deploy always gave.
-            $StorageNode = $StorageGroup->getMasterStorageNode();
+            $StorageNode = StorageGroup::masterNodeForTask($StorageGroup);
             if (!$StorageNode->isValid()) {
-                throw new \Exception(_('Unable to find master Storage Node'));
+                throw new DeployRefused(_('Unable to find master Storage Node'));
             }
             // Under Require Verified the session's master needs a verified
             // copy (#2429); the sender reads the image from it.
             if (!$isCapture && !$archivedMulticast) {
-                DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
+                DeployPolicy::assertSessionVerified($Image, $StorageNode);
             }
             return ['group' => $StorageGroup, 'node' => $StorageNode, 'limit' => $limit];
         }
@@ -2576,8 +2771,22 @@ class Host extends FOGController
             }
         } elseif (!$isCapture && null === $sourceNodes) {
             // A node a listener chose has not been through the pick above.
-            $StorageNode = StorageGroup::repick($StorageNode, (int)$Image->get('id'));
-            DeployPolicy::assertNodeVerified($Image, $StorageNode);
+            $picked = $StorageNode;
+            try {
+                $StorageNode = StorageGroup::repick($picked, (int)$Image->get('id'));
+            } catch (DeployRefused $e) {
+                throw new DeployRefused(
+                    DeployPolicy::scopedText(
+                        $e->getMessage(),
+                        _('The image has no verified copy in the storage group that this deploy would use (policy Require Verified)'),
+                        [
+                            'image' => WimEdition::shownID((int)$Image->get('id')),
+                            'storagegroup' => $picked->get('storagegroupID')
+                        ]
+                    )
+                );
+            }
+            DeployPolicy::assertTaskVerified($Image, $StorageNode);
         }
         if (null !== $sourceNodes && !self::_canServeArchive($StorageNode, $sourceNodes)) {
             if (!in_array((int)$StorageNode->get('id'), $sourceNodes, true)) {
@@ -2646,7 +2855,8 @@ class Host extends FOGController
      * @param Image  $Image    The image that holds the files.
      * @param object $TaskType The task type.
      *
-     * @throws DeployRefused code 400, and it names the host
+     * @throws DeployRefused code 400, and it names the host when the user may
+     *                       see it
      *
      * @return void
      */
@@ -2655,7 +2865,15 @@ class Host extends FOGController
         try {
             StoragePaths::assertDeployableFrom($Image, ...self::_deployLimit(...$this->_listenerTarget($TaskType)));
         } catch (DeployRefused $e) {
-            throw new DeployRefused(sprintf('%s: %s', $this->get('name'), $e->getMessage()), $e->getCode(), $e);
+            throw new DeployRefused(
+                DeployPolicy::scopedText(
+                    sprintf('%s: %s', $this->get('name'), $e->getMessage()),
+                    $e->getMessage(),
+                    ['host' => $this->get('id')]
+                ),
+                $e->getCode(),
+                $e
+            );
         }
     }
     /**
@@ -2771,6 +2989,11 @@ class Host extends FOGController
      *                                tasktype.30 permission.
      * @param int|null $archiveGeneration the archived generation a deploy
      *                                sends. Null is Current.
+     * @param callable|null $guard    runs the writes, which it gets as a
+     *                                callable, under its own locks. All that
+     *                                asks a node or a plugin comes before it,
+     *                                the Wake-on-LAN after it
+     *                                (TaskConflicts::admit()). Null: no lock.
      *
      * @return string
      */
@@ -2795,7 +3018,8 @@ class Host extends FOGController
         $taskImageID = 0,
         $diskSelect = false,
         $firmwareFirst = false,
-        ?int $archiveGeneration = null
+        ?int $archiveGeneration = null,
+        ?callable $guard = null
     ) {
         if ($this->isMaintenanceOnly()) {
             throw new DeployRefused(_('A temporary maintenance host cannot receive a regular task.'));
@@ -2824,10 +3048,6 @@ class Host extends FOGController
                     ->format('Y-m-d H:i:s');
         }
         $isBootMenu = 1 === preg_match('#/service/ipxe/boot.php#', (string)self::$scriptname);
-        // Read here, because a join by name finds its session below. Only the
-        // boot menu knows the session itself, or creates one on its own page.
-        $menuJoin = $sessionjoin instanceof MulticastSession
-            || ($sessionjoin && $isBootMenu);
         // A throw that sets this also has the code 500, or is a ServerFault,
         // for isRefusal().
         $serverFault = false;
@@ -2836,12 +3056,14 @@ class Host extends FOGController
         // The task this call saved, for the same reason.
         $newTask = null;
         $capturePoolID = null;
+        // A task that is not imaging has neither.
+        $StorageGroup = $StorageNode = null;
         try {
             if (null !== $archiveGeneration && (!$isUnicastDeploy || $archiveGeneration < 0)) {
                 throw new DeployRefused(_('Select an archived generation only for a unicast deploy'));
             }
             if (null !== $multicastGeneration
-                && ($multicastGeneration < 0 || !self::$DB->hasActiveTransaction() || $sessionjoin)
+                && ($multicastGeneration < 0 || (null === $guard && !self::$DB->hasActiveTransaction()) || $sessionjoin)
             ) {
                 throw new DeployRefused(_('Select a valid archive generation for a new multicast session'));
             }
@@ -2903,7 +3125,11 @@ class Host extends FOGController
                     );
                 }
             }
-            // A non-imaging active task (e.g. a queued snapin task) must not
+            // A task that runs in FOS is never replaced (#4696).
+            if ($TaskType->isImagingTask && ($running = $this->_runningFosTask())) {
+                throw new DeployRefused(self::activeTaskMessage($running));
+            }
+            // A non-imaging active task that waits, or a snapin task, must not
             // block a new imaging task. Cancel it and reset $Task so the host
             // is treated as having no active task, letting the imaging task be
             // created below. The decision is made here, but the cancel waits
@@ -3315,21 +3541,7 @@ class Host extends FOGController
                     if (null === $MulticastSession->archiveGeneration()) {
                         ImagingEngine::assertAllowed($MulticastSession->getImage(), true);
                     }
-                    // Joining a session that is already transmitting hands
-                    // this host a partial image while still counting it as
-                    // part of the session.
-                    if (!$MulticastSession->isJoinable()) {
-                        if ($sessionjoin) {
-                            throw new \Exception(
-                                _('That session has already started')
-                                . '. '
-                                . _('It can no longer be joined')
-                            );
-                        }
-                        // Not joining by name, so a fresh session is the
-                        // right answer rather than a partial image.
-                        $MulticastSession = null;
-                    }
+                    $MulticastSession = self::_openSession($MulticastSession, (bool)$sessionjoin);
                 }
                 unset($MultiSessJoin);
                 if ($archivedJoin && (!$MulticastSession || (int)$MulticastSession->get('id') !== (int)$sessionjoin->get('id'))) {
@@ -3369,286 +3581,347 @@ class Host extends FOGController
                         || (bool)$MulticastSession->get('shutdown');
                 }
             }
-            // A multicast task with no session to join gets a new one here,
-            // before anything below is written (#2892). The port is picked
-            // and the session saved under one lock, so no other session
-            // takes the port between the two. A busy lock then throws before
-            // any cancel or task row, so the caller's retry can succeed.
-            if ($TaskType->isMulticast
-                && !($MulticastSession instanceof MulticastSession
-                && $MulticastSession->isValid())
-            ) {
-                $MulticastSession = $newSession = MulticastSession::withPortLock(
-                    function () use (
-                        $taskName,
-                        $Image,
-                        $StorageNode,
-                        $sessExpected,
-                        $sessMaxwait,
-                        $shutdown,
-                        $family,
-                        $multicastGeneration,
-                        &$serverFault
-                    ) {
-                        $Session = (new MulticastSession())
-                            ->set('name', $taskName)
-                            ->set('port', MulticastSession::allocatePort())
-                            // $Image, not getImage(): the save() above loads
-                            // the host's stored image again, and the boot
-                            // menu joins with the session's image (#3431).
-                            ->set('logpath', $Image->get('path'))
-                            ->set('image', $Image->get('id'))
-                            ->set('interface', $StorageNode->get('interface'))
-                            // QUEUED, never NULL or 0. Same reason as
-                            // Group::createImagePackage()'s session: the
-                            // daemon selects on stateID IN getQueuedStates(),
-                            // and the NULL schema step 386 introduced matches
-                            // no IN list, so nothing ever started the sender.
-                            // Forum topic 18238.
-                            ->set('stateID', self::getQueuedState())
-                            ->set('starttime', self::niceDate()->format('Y-m-d H:i:s'))
-                            ->set('percent', 0)
-                            ->set('isDD', $Image->get('imageTypeID'))
-                            ->set('storagegroupID', $StorageNode->get('storagegroupID'))
-                            ->set('clients', -1)
-                            // sessclients is what makes a session joinable by
-                            // name and what udp-sender holds for; leaving it at
-                            // 0 is why sessions created from a booting machine
-                            // could never be joined by anyone else.
-                            ->set('sessclients', max(0, (int)$sessExpected))
-                            ->set(
-                                'maxwait',
-                                $sessMaxwait > 0
-                                ? (int)$sessMaxwait
-                                : self::getSetting('FOG_UDPCAST_MAXWAIT') * 60
-                            )
-                            ->set('shutdown', (int)$shutdown)
-                            ->set('family', (int)$family)
-                            ->set(
-                                'siteID',
-                                MulticastSession::siteForHosts(
-                                    [(int)$this->get('id')]
-                                )
-                            );
-                        if (null !== $multicastGeneration) {
-                            $Session->set('nodeID', $StorageNode->get('id'));
-                            $Session->saveArchived($StorageNode, $multicastGeneration);
-                        } elseif (!$Session->save()) {
-                            $serverFault = true;
-                            throw new \Exception(_('Failed to create multicast task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
-                        }
-                        return $Session;
-                    }
-                );
-            }
-            // A Deploy starts clean; a capture does only when asked to. Cancel
-            // the snapins an earlier task left queued, and drop the cached job
-            // so a Deploy with snapins opens a new job instead of appending to
-            // the canceled one (forum 18325). This is the last point before
-            // the task row is written, on purpose: a task refused by any check
-            // above (InTask, image, storage node, multicast session) must not
-            // have canceled anything. The same goes for the stale non-imaging
-            // task set aside above.
-            $cancelPrior = function () use (
-                $staleTask,
+            $write = function () use (
                 $TaskType,
+                $taskName,
+                $Image,
+                $StorageGroup,
+                $StorageNode,
+                &$MulticastSession,
+                &$newSession,
+                &$newTask,
+                &$Task,
+                &$serverFault,
+                &$assoc,
+                $sessExpected,
+                $sessMaxwait,
+                $shutdown,
+                $family,
+                $archiveGeneration,
+                $multicastGeneration,
+                $staleTask,
                 $cancelSnapins,
-                &$serverFault
+                $username,
+                $imagingTypes,
+                $passreset,
+                $debug,
+                $wol,
+                $bypassbitlocker,
+                $capturePoolID,
+                $chosenImageID,
+                $edition,
+                $diskSelectMode,
+                $firmwareFirst,
+                $deploySnapins,
+                $snapinAbortOnFailure,
+                $sessionjoin,
+                $guard
             ): void {
-                if ($staleTask && !$staleTask->cancel()) {
-                    $serverFault = true;
-                    throw new ServerFault(_('Unable to update task'));
-                }
-                if ($TaskType->isDeploy || ($TaskType->isCapture && $cancelSnapins)) {
-                    self::cancelQueuedSnapins([(int)$this->get('id')], $serverFault);
-                    $this->set('snapinjob', new SnapinJob());
-                }
-            };
-            if (null === $archiveGeneration) {
-                $cancelPrior();
-            }
-            $username = ($username ? $username : self::$FOGUser->get('name'));
-            if (!$Task->isValid()) {
-                $Task = $this->_createTasking(
-                    $taskName,
-                    $TaskType->id,
-                    $username,
-                    // A non-imaging task -- inventory, wake-up, a snapin-only
-                    // run -- is served by no storage group and no node, and
-                    // "none" is NULL now that taskNFSGroupID and
-                    // taskNFSMemberID are nullable and constrained (ADR
-                    // 0031). The 0 that used to stand for it is not a
-                    // nfsGroups row, so the INSERT is refused outright with
-                    // 1452 and the task cannot be created at all.
-                    $imagingTypes ? $StorageGroup->get('id') : null,
-                    $imagingTypes ? $StorageNode->get('id') : null,
-                    $imagingTypes,
-                    $shutdown,
-                    $passreset,
-                    $debug,
-                    $wol,
-                    $bypassbitlocker
-                );
-                if (null !== $capturePoolID) {
-                    $Task->pinCapturePool($capturePoolID);
-                }
-                // The task names the image it deploys: the picked one, else
-                // the host's own (#2213).
-                $Task->set(
-                    'imageID',
-                    $chosenImageID > 0 ? $chosenImageID : $this->get('imageID')
-                );
-                if ($edition['wimIndex'] > 0) {
-                    $Task->set('image', $edition['image']);
-                    foreach (array_keys(WimEdition::TASK_FIELDS) as $field) {
-                        $Task->set($field, $edition[$field]);
+                // The guard waited for its locks: the session can have started
+                // and another one can have taken the last place since then.
+                if (null !== $guard && $TaskType->isMulticast) {
+                    if ($MulticastSession instanceof MulticastSession && $MulticastSession->isValid()) {
+                        $MulticastSession = self::_openSession(
+                            new MulticastSession($MulticastSession->get('id')),
+                            (bool)$sessionjoin
+                        );
+                    }
+                    if (!($MulticastSession instanceof MulticastSession && $MulticastSession->isValid())) {
+                        MulticastSession::assertCapacity();
                     }
                 }
-                // #2419: the boot line carries diskselect=1 for mode 1, and
-                // diskselect=multi for mode 2 (#2640).
-                $Task->set('diskselect', $diskSelectMode);
-                // #2457: only a type 1 Deploy keeps a person's flag. #3147:
-                // the global setting can add it, also to an archived
-                // generation.
-                foreach (FirmwareApproval::flagsFor(
-                    (bool)$firmwareFirst,
-                    (int)$TaskType->id,
-                    (int)$Task->get('imageID'),
-                    (bool)$debug
-                ) as $key => $flag) {
-                    $Task->set($key, $flag);
+                // A multicast task with no session to join gets a new one here,
+                // before anything below is written (#2892). The port is picked
+                // and the session saved under one lock, so no other session
+                // takes the port between the two. A busy lock then throws before
+                // any cancel or task row, so the caller's retry can succeed.
+                if ($TaskType->isMulticast
+                    && !($MulticastSession instanceof MulticastSession
+                    && $MulticastSession->isValid())
+                ) {
+                    $MulticastSession = $newSession = MulticastSession::withPortLock(
+                        function () use (
+                            $taskName,
+                            $Image,
+                            $StorageNode,
+                            $sessExpected,
+                            $sessMaxwait,
+                            $shutdown,
+                            $family,
+                            $multicastGeneration,
+                            &$serverFault
+                        ) {
+                            $Session = (new MulticastSession())
+                                ->set('name', $taskName)
+                                ->set('port', MulticastSession::allocatePort())
+                                // $Image, not getImage(): the save() above loads
+                                // the host's stored image again, and the boot
+                                // menu joins with the session's image (#3431).
+                                ->set('logpath', $Image->get('path'))
+                                ->set('image', $Image->get('id'))
+                                ->set('interface', $StorageNode->get('interface'))
+                                // QUEUED, never NULL or 0. Same reason as
+                                // Group::createImagePackage()'s session: the
+                                // daemon selects on stateID IN getQueuedStates(),
+                                // and the NULL schema step 386 introduced matches
+                                // no IN list, so nothing ever started the sender.
+                                // Forum topic 18238.
+                                ->set('stateID', self::getQueuedState())
+                                ->set('starttime', self::niceDate()->format('Y-m-d H:i:s'))
+                                ->set('percent', 0)
+                                ->set('isDD', $Image->get('imageTypeID'))
+                                ->set('storagegroupID', $StorageNode->get('storagegroupID'))
+                                ->set('clients', -1)
+                                // sessclients is what makes a session joinable by
+                                // name and what udp-sender holds for; leaving it at
+                                // 0 is why sessions created from a booting machine
+                                // could never be joined by anyone else.
+                                ->set('sessclients', max(0, (int)$sessExpected))
+                                ->set(
+                                    'maxwait',
+                                    $sessMaxwait > 0
+                                    ? (int)$sessMaxwait
+                                    : self::getSetting('FOG_UDPCAST_MAXWAIT') * 60
+                                )
+                                ->set('shutdown', (int)$shutdown)
+                                ->set('family', (int)$family)
+                                ->set(
+                                    'siteID',
+                                    MulticastSession::siteForHosts(
+                                        [(int)$this->get('id')]
+                                    )
+                                );
+                            if (null !== $multicastGeneration) {
+                                $Session->set('nodeID', $StorageNode->get('id'));
+                                $Session->saveArchived($StorageNode, $multicastGeneration);
+                            } elseif (!$Session->save()) {
+                                $serverFault = true;
+                                throw new \Exception(_('Failed to create multicast task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
+                            }
+                            return $Session;
+                        }
+                    );
                 }
-                // Task::save() judges the engine of an archived session, so
-                // the task names its session before it is saved.
-                if ($MulticastSession && null !== $MulticastSession->archiveGeneration()) {
-                    $Task->set('multicastSessionID', $MulticastSession->get('id'));
+                // It can have started since the check above (#4696).
+                if ($staleTask && ($running = $this->_runningFosTask())) {
+                    throw new DeployRefused(self::activeTaskMessage($running));
                 }
-                if (null !== $archiveGeneration) {
-                    if (!isset($StorageNode) || !$StorageNode->isValid()) {
-                        throw new DeployRefused(_('No valid storage nodes found'));
+                // A Deploy starts clean; a capture does only when asked to. Cancel
+                // the snapins an earlier task left queued, and drop the cached job
+                // so a Deploy with snapins opens a new job instead of appending to
+                // the canceled one (forum 18325). This is the last point before
+                // the task row is written, on purpose: a task refused by any check
+                // above (InTask, image, storage node, multicast session) must not
+                // have canceled anything. The same goes for the stale non-imaging
+                // task set aside above.
+                $cancelPrior = function () use (
+                    $staleTask,
+                    $TaskType,
+                    $cancelSnapins,
+                    &$serverFault
+                ): void {
+                    if ($staleTask && !$staleTask->cancel()) {
+                        $serverFault = true;
+                        throw new ServerFault(_('Unable to update task'));
                     }
-                    $Task->set('archiveGeneration', $archiveGeneration);
-                    $archives = new ImageArchiveManager();
-                    $sourceImageID = (int)$Task->get('imageID');
-                    $sourceNodeID = (int)$StorageNode->get('id');
-                    self::$DB->transaction(function () use (
-                        $archives,
-                        $sourceImageID,
-                        $archiveGeneration,
-                        $sourceNodeID,
-                        $StorageNode,
-                        $Task,
-                        $Image,
-                        $cancelPrior,
-                        $diskSelectMode,
-                        &$serverFault
-                    ): void {
-                        self::lockRows([(int)$this->get('id')]);
-                        $archive = $archives->lockDeploymentArchive($sourceImageID, $archiveGeneration, $sourceNodeID);
-                        // Refuses an unavailable store before $cancelPrior(),
-                        // which removes TFTP files that a rollback cannot
-                        // bring back.
-                        ImageArchiveManager::deploymentStore($sourceNodeID, $archive);
-                        $legacy = ImageArchiveManager::captureSettings($Image);
-                        $settings = ImageArchiveManager::partcloneSettings($archive['iaCaptureSettings'], $legacy);
-                        if (null === $settings) {
-                            throw new DeployRefused(_('The archived generation does not support native unicast deployment'));
+                    if ($TaskType->isDeploy || ($TaskType->isCapture && $cancelSnapins)) {
+                        self::cancelQueuedSnapins([(int)$this->get('id')], $serverFault);
+                        $this->set('snapinjob', new SnapinJob());
+                    }
+                };
+                if (null === $archiveGeneration) {
+                    $cancelPrior();
+                }
+                $username = ($username ? $username : self::$FOGUser->get('name'));
+                if (!$Task->isValid()) {
+                    $Task = $this->_createTasking(
+                        $taskName,
+                        $TaskType->id,
+                        $username,
+                        // A non-imaging task -- inventory, wake-up, a snapin-only
+                        // run -- is served by no storage group and no node, and
+                        // "none" is NULL now that taskNFSGroupID and
+                        // taskNFSMemberID are nullable and constrained (ADR
+                        // 0031). The 0 that used to stand for it is not a
+                        // nfsGroups row, so the INSERT is refused outright with
+                        // 1452 and the task cannot be created at all.
+                        $imagingTypes ? $StorageGroup->get('id') : null,
+                        $imagingTypes ? $StorageNode->get('id') : null,
+                        $imagingTypes,
+                        $shutdown,
+                        $passreset,
+                        $debug,
+                        $wol,
+                        $bypassbitlocker
+                    );
+                    if (null !== $capturePoolID) {
+                        $Task->pinCapturePool($capturePoolID);
+                    }
+                    // The task names the image it deploys: the picked one, else
+                    // the host's own (#2213).
+                    $Task->set(
+                        'imageID',
+                        $chosenImageID > 0 ? $chosenImageID : $this->get('imageID')
+                    );
+                    if ($edition['wimIndex'] > 0) {
+                        $Task->set('image', $edition['image']);
+                        foreach (array_keys(WimEdition::TASK_FIELDS) as $field) {
+                            $Task->set($field, $edition[$field]);
                         }
-                        // FOS ignores the disk choice for a multiple-disk
-                        // image, so the type the boot line sends decides.
-                        $imageTypeID = (int)($settings['imageTypeID'] ?? $legacy['imageTypeID']);
-                        if (1 === $diskSelectMode
-                            && 'mpa' === (new ImageType($imageTypeID))->get('type')
-                        ) {
-                            throw new DeployRefused(
-                                _('Choosing the target disk at the client does not support a multiple-disk image')
-                            );
+                    }
+                    // #2419: the boot line carries diskselect=1 for mode 1, and
+                    // diskselect=multi for mode 2 (#2640).
+                    $Task->set('diskselect', $diskSelectMode);
+                    // #2457: only a type 1 Deploy keeps a person's flag. #3147:
+                    // the global setting can add it, also to an archived
+                    // generation.
+                    foreach (FirmwareApproval::flagsFor(
+                        (bool)$firmwareFirst,
+                        (int)$TaskType->id,
+                        (int)$Task->get('imageID'),
+                        (bool)$debug
+                    ) as $key => $flag) {
+                        $Task->set($key, $flag);
+                    }
+                    // Task::save() judges the engine of an archived session, so
+                    // the task names its session before it is saved.
+                    if ($MulticastSession && null !== $MulticastSession->archiveGeneration()) {
+                        $Task->set('multicastSessionID', $MulticastSession->get('id'));
+                    }
+                    if (null !== $archiveGeneration) {
+                        if (!isset($StorageNode) || !$StorageNode->isValid()) {
+                            throw new DeployRefused(_('No valid storage nodes found'));
                         }
-                        // The architecture of this generation (#3402).
-                        $this->_assertCanRunArch(ImageArchiveManager::settingsArchName($Image, $settings));
-                        // A deployment is checked against the manifest. The
-                        // main server records a missing one from the archive,
-                        // but takes none for an older generation from a
-                        // storage node, which has a key of its own (ADR 0059).
-                        // There the task could only fail later (#3525). The
-                        // main server has a key too (ADR 0063, D15), so a key
-                        // on a record of this machine is no storage node.
-                        if ('none' !== NodeIdentity::stateOf($sourceNodeID)['state']
-                            && !(new ImageManifestFileManager())->hasGeneration($sourceImageID, $archiveGeneration)
-                            && !array_filter(
-                                NetworkScopes::nodeAddresses(self::canonicalIP($StorageNode->get('ip'))),
-                                [FosTlsPin::class, 'ownsAddress']
-                            )
-                        ) {
-                            throw new DeployRefused(
-                                _('FOG has no recorded checksums for this archived generation on its storage node, so it cannot deploy it. Restore the generation as a new image, and deploy that image.')
-                            );
-                        }
-                        $cancelPrior();
-                        if (!$Task->save()) {
-                            $serverFault = true;
-                            throw new \Exception(_('Failed to create task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
-                        }
-                        $archives->holdForDeployment(
+                        $Task->set('archiveGeneration', $archiveGeneration);
+                        $archives = new ImageArchiveManager();
+                        $sourceImageID = (int)$Task->get('imageID');
+                        $sourceNodeID = (int)$StorageNode->get('id');
+                        self::$DB->transaction(function () use (
+                            $archives,
                             $sourceImageID,
                             $archiveGeneration,
                             $sourceNodeID,
-                            'task',
-                            (int)$Task->get('id'),
-                            null,
-                            $legacy
-                        );
-                    });
-                } elseif (!$Task->save()) {
-                    $serverFault = true;
-                    throw new \Exception(_('Failed to create task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
-                }
-                $newTask = $Task;
-                $this->set('task', $Task);
-                // Best-effort: a wget-less U-Boot board can only find its
-                // task over TFTP (see UbootTftpSync), and this is what
-                // closes the gap between queuing and the board being
-                // rebooted right after. Never allowed to fail the task
-                // itself -- UbootTftpSync::materialize() swallows its own
-                // errors, and Service/TaskScheduler.php's reconcile() picks
-                // up anything this misses.
-                if (!$deferArchiveBoot) {
-                    UbootTftpSync::materialize($this);
-                }
-            }
-            if ($TaskType->isSnapinTask) {
-                if ($deploySnapins === true) {
-                    $deploySnapins = -1;
-                }
-                $mac = $this->get('mac');
-                if ($deploySnapins) {
-                    $this->_createSnapinTasking(
-                        $deploySnapins,
-                        $snapinAbortOnFailure,
-                        $TaskType->isSnapinTasking,
-                        $Task
-                    );
-                }
-            }
-            if ($TaskType->isMulticast) {
-                if ($MulticastSession instanceof MulticastSession
-                    && $MulticastSession->isValid()
-                ) {
-                    $assoc = true;
-                }
-                if ($assoc) {
-                    $stat = (new MulticastSessionAssociation())
-                        ->set('msID', $MulticastSession->get('id'))
-                        ->set('taskID', $Task->get('id'))
-                        ->save();
-                    if (!$stat) {
+                            $StorageNode,
+                            $Task,
+                            $Image,
+                            $cancelPrior,
+                            $diskSelectMode,
+                            &$serverFault
+                        ): void {
+                            self::lockRows([(int)$this->get('id')]);
+                            $archive = $archives->lockDeploymentArchive($sourceImageID, $archiveGeneration, $sourceNodeID);
+                            // Refuses an unavailable store before $cancelPrior().
+                            ImageArchiveManager::deploymentStore($sourceNodeID, $archive);
+                            $legacy = ImageArchiveManager::captureSettings($Image);
+                            $settings = ImageArchiveManager::partcloneSettings($archive['iaCaptureSettings'], $legacy);
+                            if (null === $settings) {
+                                throw new DeployRefused(_('The archived generation does not support native unicast deployment'));
+                            }
+                            // FOS ignores the disk choice for a multiple-disk
+                            // image, so the type the boot line sends decides.
+                            $imageTypeID = (int)($settings['imageTypeID'] ?? $legacy['imageTypeID']);
+                            if (1 === $diskSelectMode
+                                && 'mpa' === (new ImageType($imageTypeID))->get('type')
+                            ) {
+                                throw new DeployRefused(
+                                    _('Choosing the target disk at the client does not support a multiple-disk image')
+                                );
+                            }
+                            // The architecture of this generation (#3402).
+                            $this->_assertCanRunArch(ImageArchiveManager::settingsArchName($Image, $settings));
+                            // A deployment is checked against the manifest. The
+                            // main server records a missing one from the archive,
+                            // but takes none for an older generation from a
+                            // storage node, which has a key of its own (ADR 0059).
+                            // There the task could only fail later (#3525). The
+                            // main server has a key too (ADR 0063, D15), so a key
+                            // on a record of this machine is no storage node.
+                            if ('none' !== NodeIdentity::stateOf($sourceNodeID)['state']
+                                && !(new ImageManifestFileManager())->hasGeneration($sourceImageID, $archiveGeneration)
+                                && !array_filter(
+                                    self::_addressesOf($StorageNode),
+                                    [FosTlsPin::class, 'ownsAddress']
+                                )
+                            ) {
+                                throw new DeployRefused(
+                                    _('FOG has no recorded checksums for this archived generation on its storage node, so it cannot deploy it. Restore the generation as a new image, and deploy that image.')
+                                );
+                            }
+                            $cancelPrior();
+                            if (!$Task->save()) {
+                                $serverFault = true;
+                                throw new \Exception(_('Failed to create task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
+                            }
+                            $archives->holdForDeployment(
+                                $sourceImageID,
+                                $archiveGeneration,
+                                $sourceNodeID,
+                                'task',
+                                (int)$Task->get('id'),
+                                null,
+                                $legacy
+                            );
+                        });
+                    } elseif (!$Task->save()) {
                         $serverFault = true;
-                        throw new \Exception(_('Unable to create association'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
+                        throw new \Exception(_('Failed to create task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                     }
-                    $newSession = null;
-                    // The lasting link to the session (#2259) is written by
-                    // MulticastSessionAssociation::save() on the task row.
+                    $newTask = $Task;
+                    $this->set('task', $Task);
                 }
+                if ($TaskType->isSnapinTask) {
+                    if ($deploySnapins === true) {
+                        $deploySnapins = -1;
+                    }
+                    $mac = $this->get('mac');
+                    if ($deploySnapins) {
+                        $this->_createSnapinTasking(
+                            $deploySnapins,
+                            $snapinAbortOnFailure,
+                            $TaskType->isSnapinTasking,
+                            $Task
+                        );
+                    }
+                }
+                if ($TaskType->isMulticast) {
+                    if ($MulticastSession instanceof MulticastSession
+                        && $MulticastSession->isValid()
+                    ) {
+                        $assoc = true;
+                    }
+                    if ($assoc) {
+                        $stat = (new MulticastSessionAssociation())
+                            ->set('msID', $MulticastSession->get('id'))
+                            ->set('taskID', $Task->get('id'))
+                            ->save();
+                        if (!$stat) {
+                            $serverFault = true;
+                            throw new \Exception(_('Unable to create association'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
+                        }
+                        $newSession = null;
+                        // The lasting link to the session (#2259) is written by
+                        // MulticastSessionAssociation::save() on the task row.
+                    }
+                }
+            };
+            if (null === $guard) {
+                $write();
+            } else {
+                if (null !== $archiveGeneration && $StorageNode instanceof StorageNode) {
+                    // A name can need DNS, so not first under the locks.
+                    self::_addressesOf($StorageNode);
+                }
+                $guard($write);
+            }
+            // Best-effort: a wget-less U-Boot board can only find its
+            // task over TFTP (see UbootTftpSync), and this is what
+            // closes the gap between queuing and the board being
+            // rebooted right after. Never allowed to fail the task
+            // itself -- UbootTftpSync::materialize() swallows its own
+            // errors, and Service/TaskScheduler.php's reconcile() picks
+            // up anything this misses.
+            if (null !== $newTask && !$deferArchiveBoot) {
+                UbootTftpSync::materialize($this);
             }
             if ($TaskType->id == 14) {
                 $Task
@@ -3660,13 +3933,14 @@ class Host extends FOGController
                 try {
                     $this->wakeOnLAN();
                 } catch (\Throwable $e) {
-                    // The host has its task, and it is awake: it asked for
-                    // this at the boot menu, by a join or a new session. Any
-                    // other caller still gets the error.
-                    if (!$menuJoin) {
+                    // A Wake-up is only the wake: end its row and report it.
+                    if ($TaskType->id == 14) {
+                        (new TaskManager())->failTaskRows($Task->get('id'));
                         throw $e;
                     }
-                    self::logFault($e->getMessage());
+                    // Any other task is made and stays queued (#4571). With
+                    // the task scheduler on, each pass wakes its host again.
+                    self::wakeFailed('Task ' . (int)$Task->get('id') . ' was created,', $e);
                 }
             }
             if ($TaskType->id == 14) {
@@ -3679,6 +3953,14 @@ class Host extends FOGController
                 }
             }
         } catch (\Exception $e) {
+            // The guard found a task in the way: its caller answers.
+            if (null !== $guard && $e instanceof RouteProblem) {
+                throw $e;
+            }
+            if (null !== $guard) {
+                // The guard rolled both back.
+                $newTask = $newSession = null;
+            }
             // A multicast task that did not get its session would sit queued,
             // refuse its host at check-in and block the next task (#3458).
             // Before the session goes: the cancel ends what it finds. A
@@ -3749,12 +4031,24 @@ class Host extends FOGController
             if ($busy && !headers_sent()) {
                 header('Retry-After: 1');
             }
+            // The API answers a server fault with its documented error body. The
+            // log then holds the cause with the reference of that body.
+            if (Route::$apiRequest && HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $errcode) {
+                if (Problem::genericText() !== $message) {
+                    Problem::logInternal($e, 'task create');
+                }
+                Route::sendResponse($errcode, Problem::internalBody('server.internal'));
+            }
             http_response_code($errcode);
+            // The generic text asks for a reference, and jsonSend() is not used
+            // here.
             $answer = (string)json_encode(
                 [
                     'error' => $message,
                     'title' => $title
-                ]
+                ] + (Problem::genericText() === $message
+                    ? ['code' => 'server.internal', 'instance' => Problem::instance()]
+                    : [])
             );
             // This answer does not pass Route::sendResponse(), which would do
             // both. An open transaction would take the stored answer with it.
@@ -3798,24 +4092,62 @@ class Host extends FOGController
      * lock. createImagePackage() leaves the boot file and the Wake-on-LAN to
      * this method, which does them after the commit.
      *
-     * @param callable $create Calls createImagePackage() on this host.
+     * @param callable $create Calls createImagePackage() on this host, with
+     *                         the guard that it gets, or null.
      * @param bool     $wol    Whether to wake the host.
+     * @param callable|null $guard The guard of createImagePackage(). It takes
+     *                         the locks around the writes only, so this
+     *                         method takes none.
      *
      * @return mixed What createImagePackage() returned.
      */
-    public function createArchivedMulticast(callable $create, bool $wol)
+    public function createArchivedMulticast(callable $create, bool $wol, ?callable $guard = null)
     {
-        $made = MulticastSession::withPortLock(
+        $made = null !== $guard ? $create($guard) : MulticastSession::withPortLock(
             fn () => self::$DB->transaction(function () use ($create) {
                 self::lockRows([(int)$this->get('id')]);
-                return $create();
+                return $create(null);
             })
         );
         UbootTftpSync::materialize($this);
         if ($wol) {
-            $this->wakeOnLAN();
+            try {
+                $this->wakeOnLAN();
+            } catch (\Throwable $e) {
+                // The task is made and stays queued, as in
+                // createImagePackage() (#4571).
+                self::wakeFailed('The archived multicast task was created,', $e);
+            }
         }
         return $made;
+    }
+
+    /**
+     * The session, when this host can still join it. Joining one that is already
+     * transmitting hands the host a partial image while still counting it as
+     * part of the session.
+     *
+     * @param MulticastSession $Session  The session.
+     * @param bool             $isByName Whether the caller named it. If not, a
+     *                                   new session is the right answer: null.
+     *
+     * @throws \Exception When the session of that name has started.
+     *
+     * @return MulticastSession|null
+     */
+    private static function _openSession(MulticastSession $Session, bool $isByName): ?MulticastSession
+    {
+        if ($Session->isJoinable()) {
+            return $Session;
+        }
+        if ($isByName) {
+            throw new \Exception(
+                _('That session has already started')
+                . '. '
+                . _('It can no longer be joined')
+            );
+        }
+        return null;
     }
 
     /**
@@ -3970,20 +4302,52 @@ class Host extends FOGController
      * @param int $generation The archived generation of that image.
      * @param object $taskType The native task-type record.
      * @param array $options The ordinary Web task options.
+     * @param callable|null $guard As for createImagePackage(). The storage
+     *                             node of each host is then chosen before it.
      */
-    public static function createArchivedBulkDeployments(array $hostIDs, int $imageID, int $generation, $taskType, array $options): void
-    {
+    public static function createArchivedBulkDeployments(
+        array $hostIDs,
+        int $imageID,
+        int $generation,
+        $taskType,
+        array $options,
+        ?callable $guard = null
+    ): void {
         if (!$hostIDs || $imageID < 1) {
             throw new \Exception(_('All selected hosts must be registered and still share the selected image'));
         }
         sort($hostIDs, SORT_NUMERIC);
-        $queued = self::$DB->transaction(static function () use ($hostIDs, $imageID, $generation, $taskType, $options): array {
+        $refused = static function (self $host, \Throwable $e): \RuntimeException {
+            $code = $e instanceof DeployRefused
+                ? HTTPResponseCodes::HTTP_BAD_REQUEST
+                : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            return new \RuntimeException(sprintf('%s: %s', $host->get('name'), $e->getMessage()), $code, $e);
+        };
+        $targets = [];
+        // One node holds a generation (the key iaImageGeneration), so each pick
+        // is right without the rows of this batch, which count for its load.
+        foreach ($guard ? $hostIDs : [] as $hostID) {
+            $host = new self($hostID);
+            // The listener gets the type by reference.
+            $type = $taskType;
+            try {
+                $targets[$hostID] = $host->resolveStorageTarget(new Image($imageID), $type, false, $generation);
+            } catch (\Throwable $e) {
+                throw $refused($host, $e);
+            }
+            self::_addressesOf($targets[$hostID]['node']);
+        }
+        $queued = [];
+        $create = static function () use ($hostIDs, $imageID, $generation, $taskType, $options, $targets, $refused, &$queued): void {
             self::lockRows($hostIDs);
-            $queued = [];
             foreach ($hostIDs as $hostID) {
                 $host = new self($hostID);
                 if (!$host->isValid() || $host->get('pending') || $imageID !== (int)$host->get('imageID')) {
                     throw new \Exception(_('All selected hosts must be registered and still share the selected image'));
+                }
+                if (isset($targets[$hostID])) {
+                    $key = self::_targetKey(new Image($imageID), $taskType, false, $generation, false);
+                    $host->_storageTargets = [$key => $targets[$hostID]];
                 }
                 // A refusal rolls back the whole batch; name the host that caused it.
                 try {
@@ -4011,23 +4375,24 @@ class Host extends FOGController
                         $generation
                     );
                 } catch (\Throwable $e) {
-                    $code = $e instanceof DeployRefused
-                        ? HTTPResponseCodes::HTTP_BAD_REQUEST
-                        : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-                    throw new \RuntimeException(sprintf('%s: %s', $host->get('name'), $e->getMessage()), $code, $e);
+                    throw $refused($host, $e);
                 }
                 $queued[] = $host;
             }
-            return $queued;
-        });
+        };
+        if (null === $guard) {
+            self::$DB->transaction($create);
+        } else {
+            $guard($create);
+        }
         // One SSH session for the batch, as a group task does.
         UbootTftpSync::materializeMany($hostIDs);
         foreach ($queued as $host) {
             if ($options['wol']) {
                 try {
                     $host->wakeOnLAN();
-                } catch (\Exception $error) {
-                    self::logFault($error->getMessage());
+                } catch (\Throwable $error) {
+                    self::wakeFailed('The archived deploy tasks were created,', $error);
                 }
             }
         }
@@ -4084,6 +4449,9 @@ class Host extends FOGController
         }
         $addArray = array_map([self::class, 'macToLower'], $addArray);
         $addArray = self::parseMacList($addArray);
+        if ($this->_keepMacOwners) {
+            return $this->_addUnheldMacs((array)$addArray, false);
+        }
         $insert_fields = ['hostID', 'mac'];
         $insert_values = [];
         foreach ((array)$addArray as &$mac) {
@@ -4109,6 +4477,9 @@ class Host extends FOGController
      * and the rest is stored. When the reservation is gone again, the write is
      * tried once more. Every other error is thrown as it is.
      *
+     * With keepMacOwners(), a MAC that a host has already is not in the answer
+     * either: see keptMacs().
+     *
      * @param array $macs    the MACs to add
      * @param bool  $pending whether an administrator must approve them
      *
@@ -4120,7 +4491,9 @@ class Host extends FOGController
         while (true) {
             try {
                 $pending ? $this->addPendMAC($macs) : $this->addMAC($macs);
-                return $macs;
+                return array_values(array_filter($macs, function ($mac): bool {
+                    return !in_array(self::macToLower($mac), $this->_keptMacs, true);
+                }));
             } catch (\RuntimeException $e) {
                 if (409 !== $e->getCode()) {
                     throw $e;
@@ -4157,7 +4530,7 @@ class Host extends FOGController
     public function assertMacsFree(array $macs, $field)
     {
         if (count($this->macsOwnedElsewhere($macs)) > 0) {
-            throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], [$field]);
+            throw DuplicateKey::hostMac($field);
         }
     }
     /**
@@ -4167,7 +4540,12 @@ class Host extends FOGController
      * A MAC this host already owns is not returned. The MACs come back
      * lower-cased, as parseMacList() normalizes them.
      *
+     * A failed read throws. An empty list would say that each MAC is free
+     * (#4508).
+     *
      * @param array $macs the MACs to check
+     *
+     * @throws \RuntimeException when the owners cannot be read
      *
      * @return array
      */
@@ -4194,6 +4572,11 @@ class Host extends FOGController
             )
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
+        if (self::$DB->error) {
+            throw new \RuntimeException(
+                _('FOG could not check which hosts have these MAC addresses. Please try again.')
+            );
+        }
         $owned = [];
         foreach ((array)$rows as $row) {
             if (is_array($row) && isset($row['hmMAC'])) {
@@ -4201,6 +4584,463 @@ class Host extends FOGController
             }
         }
         return array_values(array_unique($owned));
+    }
+    /**
+     * Makes this object leave a MAC with the host that has it (#4508).
+     *
+     * For each host that a registration writes, new or not, and for a new
+     * host of an admin. save(), addMAC() and addPendMAC() then write each MAC
+     * with a plain INSERT, so no check before the write is needed to protect
+     * a MAC. Without this mode they upsert, which moves a MAC that another
+     * host has.
+     *
+     * save() of a new host throws DuplicateKey when another host has its
+     * primary MAC, and removes the host it just made: see removeHalfMade().
+     * addMAC() and addPendMAC() leave a taken MAC out: see keptMacs().
+     *
+     * @return object
+     */
+    public function keepMacOwners()
+    {
+        $this->_keepMacOwners = true;
+        return $this;
+    }
+    /**
+     * The MACs the last addMAC() or addPendMAC() left out, because a host has
+     * them already. That host can be this one. Only with keepMacOwners().
+     *
+     * @return array
+     */
+    public function keptMacs()
+    {
+        return $this->_keptMacs;
+    }
+    /**
+     * Adds the other MACs of a new host of an admin: all of them, or a refusal.
+     *
+     * @param array         $macs    the MACs
+     * @param callable|null $fieldOf names the request field of a MAC; without
+     *                               it the refusal names `macs`
+     *
+     * @throws DuplicateKey when another host has one of them
+     * @throws \Exception   when a write fails
+     *
+     * @return object
+     */
+    public function addMacsOrRefuse(array $macs, ?callable $fieldOf = null)
+    {
+        $this->keepMacOwners()->addMAC($macs)->_refuseTakenMacs($fieldOf);
+        return $this;
+    }
+    /**
+     * addMacsOrRefuse() for an import: a MAC that a temporary maintenance host
+     * reserved after the check of the row (#3146) is left out, and does not
+     * refuse the row. A MAC that a regular host has does.
+     *
+     * @param array $macs the MACs
+     *
+     * @throws DuplicateKey when another regular host has one of them
+     * @throws \Exception   when a write fails
+     *
+     * @return bool whether a reserved MAC was left out
+     */
+    public function addUnreservedMacsOrRefuse(array $macs)
+    {
+        $added = $this->keepMacOwners()->addUnreservedMacs($macs);
+        $this->_refuseTakenMacs();
+        return count($added) + count($this->_keptMacs) < count($macs);
+    }
+    /**
+     * Refuses when the last write left a MAC with another host.
+     *
+     * @param callable|null $fieldOf names the request field of a MAC
+     *
+     * @throws DuplicateKey
+     *
+     * @return void
+     */
+    private function _refuseTakenMacs(?callable $fieldOf = null)
+    {
+        $taken = $this->_takenMacs();
+        if (count($taken) > 0) {
+            throw DuplicateKey::hostMac($fieldOf ? $fieldOf($taken[0]) : 'macs');
+        }
+    }
+    /**
+     * keptMacs() without the ones this host has: another host has these.
+     *
+     * Not a new read of the owners: a transaction does not see the row that
+     * another request stored after it began, but the INSERT meets it.
+     *
+     * @return array
+     */
+    private function _takenMacs()
+    {
+        if (count($this->_keptMacs) < 1) {
+            return [];
+        }
+        // Plain SQL: getMyMacs() is limited to the sites of the caller.
+        $mine = (array)self::$DB
+            ->query(
+                'SELECT `hmMAC` FROM `hostMAC` WHERE `hmHostID` = :id',
+                [],
+                [':id' => (int)$this->get('id')]
+            )
+            ->fetch(\PDO::FETCH_COLUMN, 'fetch_all')
+            ->get();
+        return array_values(
+            array_diff(
+                $this->_keptMacs,
+                array_map([self::class, 'macToLower'], $mine)
+            )
+        );
+    }
+    /**
+     * Removes a new host that could not be completed, unless another request
+     * uses it: that one found the host by its name or by a MAC, and its
+     * computer was told that it is registered (#4508).
+     *
+     * The host is locked first. A row that names a host needs that lock too
+     * (its foreign key), so none can come between the check and the delete.
+     * No deadlock: this holds nothing while it waits for the host, and then
+     * it touches only rows of its own. For the same reason it does not call
+     * destroy(), whose deletes can read the uncommitted row of a request that
+     * waits for this lock. The MACs go with the host: a MAC left behind would
+     * refuse the next registration. Once that is committed, _announceRemoved()
+     * does the rest of destroy(): the events, and the other rows of a server
+     * without the foreign keys.
+     *
+     * It does not name the host in the audit row of the request, which stays
+     * about what it was about.
+     *
+     * In a transaction, no other request sees the host, so there is nothing to
+     * check. It deletes the host all the same: the caller can go on and commit
+     * (an import in the transaction of a remote pull). The rest runs after the
+     * COMMIT, and not after a rollback: that host never was.
+     *
+     * The host does not go to Recently Deleted: nobody asked for its delete.
+     * An admin can delete it before this does. That delete made its own entry
+     * and sent its own events, so nothing is announced again.
+     *
+     * A failure is logged and not thrown, and keeps the host: a spare host
+     * does less harm than a lost one. In a transaction it is thrown, and the
+     * transaction cannot commit any more.
+     *
+     * @throws \Exception when the delete fails in a transaction
+     *
+     * @return bool whether the host is gone; its id is 0 then
+     */
+    public function removeHalfMade()
+    {
+        $id = (int)$this->get('id');
+        if ($id < 1) {
+            return true;
+        }
+        $inTransaction = self::$DB->hasActiveTransaction();
+        $used = '';
+        $gone = false;
+        $audience = [];
+        try {
+            self::$DB->retryTransaction(function () use ($id, $inTransaction, &$used, &$gone, &$audience) {
+                $gone = !$inTransaction && !$this->_lockRow($id);
+                $used = $inTransaction || $gone ? '' : $this->_usedBy($id);
+                if ('' !== $used) {
+                    return;
+                }
+                // Who gets host.deleted: read while the host has its sites.
+                $audience = $gone ? [] : EntityEvents::audienceBefore('host', [$id]);
+                foreach ($this->_ownRows['hostMAC'] ?? [] as $mac) {
+                    // Not when an admin moved it to another host by now.
+                    self::$DB->query(
+                        'DELETE FROM `hostMAC` WHERE `hmMAC` = :mac AND `hmHostID` = :id',
+                        [],
+                        [':mac' => $mac, ':id' => $id]
+                    );
+                }
+                self::$DB->query('DELETE FROM `hosts` WHERE `hostID` = :id', [], [':id' => $id]);
+            });
+        } catch (\Exception $e) {
+            if ($inTransaction) {
+                // The caller may catch this for one row and go on. It must not
+                // commit a host without its MACs.
+                throw self::$DB->loseTransaction($e->getMessage());
+            }
+            $used = $e->getMessage();
+        }
+        if ('' !== $used) {
+            $this->_keptHalfMade = true;
+            self::logFault(
+                sprintf('Host %d is not complete, and stays: %s', $id, $used)
+            );
+            return false;
+        }
+        $Gone = clone $this;
+        $this->set('id', 0);
+        if ($gone) {
+            return true;
+        }
+        $rest = static function ($committed) use ($Gone, $audience) {
+            if ($committed) {
+                $Gone->_announceRemoved($audience);
+            }
+        };
+        if (!PDODB::afterTransaction($rest)) {
+            $rest(true);
+        }
+        return true;
+    }
+    /**
+     * What destroy() does besides the delete of the row, for a host that
+     * removeHalfMade() deleted: the history line, the events, and the rows
+     * that a server without the foreign keys still has.
+     *
+     * A failure is logged: the host is gone, and that stands.
+     *
+     * @param array $audience EntityEvents::audienceBefore() of the host
+     *
+     * @return void
+     */
+    private function _announceRemoved(array $audience)
+    {
+        try {
+            self::logHistory(
+                sprintf('%s: %s', _('Removed a new host that could not be completed'), $this->get('name')),
+                [
+                    'type' => History::TYPE_DELETE,
+                    'subjectType' => 'host',
+                    'subjectID' => (int)$this->get('id'),
+                    'subjectLabel' => (string)$this->get('name')
+                ]
+            );
+            Route::hostRemoved($this, $audience);
+        } catch (\Exception $e) {
+            self::logFault($e->getMessage());
+        }
+    }
+    /**
+     * What a person reads about a host that removeHalfMade() left.
+     *
+     * True for both reasons: another request uses it, or the delete failed.
+     *
+     * @return string
+     */
+    public function keptHalfMadeText()
+    {
+        return _('The new host stays, because FOG could not remove it safely. Check it in the host list.');
+    }
+    /**
+     * Whether removeHalfMade() left the host.
+     *
+     * @return bool
+     */
+    public function isKeptHalfMade()
+    {
+        return $this->_keptHalfMade;
+    }
+    /**
+     * Notes a row of USED_BY that the request itself wrote for this host.
+     *
+     * @param string $table the table
+     * @param mixed  $key   the value of its key column
+     *
+     * @return void
+     */
+    public function noteOwnRow($table, $key)
+    {
+        $this->_ownRows[$table][] = (string)$key;
+    }
+    /**
+     * Locks the row of the host.
+     *
+     * @param int $id the host
+     *
+     * @return bool false when another request deleted it
+     */
+    private function _lockRow($id)
+    {
+        $rows = self::$DB
+            ->query('SELECT `hostID` FROM `hosts` WHERE `hostID` = :id FOR UPDATE', [], [':id' => $id])
+            ->fetch(\PDO::FETCH_COLUMN, 'fetch_all')
+            ->get();
+        return count((array)$rows) > 0;
+    }
+    /**
+     * Looks for a row that names the host and that this object did not write.
+     *
+     * After _lockRow(), the first read of the transaction, so these reads see
+     * each row that is stored by then.
+     *
+     * @param int $id the host
+     *
+     * @return string '' for none, else the table of the row, as a sentence
+     */
+    private function _usedBy($id)
+    {
+        foreach (self::USED_BY as $table => list($host, $key)) {
+            $keys = (array)self::$DB
+                ->query("SELECT `$key` FROM `$table` WHERE `$host` = :id", [], [':id' => $id])
+                ->fetch(\PDO::FETCH_COLUMN, 'fetch_all')
+                ->get();
+            // One spelling: hmMAC does not depend on case.
+            $own = array_map('strtolower', array_map('strval', $this->_ownRows[$table] ?? []));
+            if (count(array_diff(array_map('strtolower', array_map('strval', $keys)), $own)) > 0) {
+                return "another request stored a row for it in $table";
+            }
+        }
+        return '';
+    }
+    /**
+     * Stores one MAC on this new host, and never takes it from another one.
+     *
+     * Another request can find the new host by its name and store the MAC
+     * there first, for an admin to approve (#4508). That row is the one this
+     * request wants. As the primary MAC it becomes what this request stores,
+     * primary and approved. An additional MAC stays as it is.
+     *
+     * The row is locked while its owner is read. No deadlock: nothing else is
+     * locked, and the change does not touch a foreign key.
+     *
+     * @param mixed $mac     the MAC
+     * @param bool  $primary whether it is the primary MAC
+     *
+     * @throws DuplicateKey      when another host has the MAC
+     * @throws \RuntimeException 409 when a temporary maintenance host reserved
+     *                           it (#3146) or its lock does not come free, 503
+     *                           when that check fails
+     *
+     * @return bool false when the write failed
+     */
+    public function storeMac($mac, $primary)
+    {
+        try {
+            return $this->_insertMac($mac, ['primary' => $primary ? '1' : '0']);
+        } catch (DuplicateKey $e) {
+            if (self::$DB->hasActiveTransaction()) {
+                // No other request sees this host yet, so another one has it.
+                throw $e;
+            }
+            $duplicate = $e;
+        }
+        try {
+            $mine = self::$DB->retryTransaction(function () use ($mac, $primary) {
+                $owner = self::$DB
+                    ->query(
+                        'SELECT `hmHostID` FROM `hostMAC` WHERE `hmMAC` = :mac FOR UPDATE',
+                        [],
+                        [':mac' => (string)$mac]
+                    )
+                    ->fetch(\PDO::FETCH_COLUMN, 'fetch_all')
+                    ->get();
+                if ((int)(((array)$owner)[0] ?? 0) !== (int)$this->get('id')) {
+                    return false;
+                }
+                if ($primary) {
+                    self::$DB->query(
+                        "UPDATE `hostMAC` SET `hmPrimary` = '1', `hmPending` = '0' WHERE `hmMAC` = :mac",
+                        [],
+                        [':mac' => (string)$mac]
+                    );
+                }
+                return true;
+            });
+        } catch (\Exception $e) {
+            self::logFault($e->getMessage());
+            return false;
+        }
+        if (!$mine) {
+            throw $duplicate;
+        }
+        return true;
+    }
+    /**
+     * Stores one MAC on this host with a plain INSERT.
+     *
+     * @param mixed $mac    the MAC
+     * @param array $fields more fields of the row
+     *
+     * @throws DuplicateKey      when a host has the MAC, this one included
+     * @throws \RuntimeException as storeMac()
+     *
+     * @return bool false when the write failed
+     */
+    private function _insertMac($mac, array $fields)
+    {
+        $Row = (new MACAddressAssociation())
+            ->set('hostID', $this->get('id'))
+            ->set('mac', (string)$mac)
+            ->plainInsert();
+        foreach ($fields as $field => $value) {
+            $Row->set($field, $value);
+        }
+        $saved = (bool)$Row->save();
+        if ($saved) {
+            $this->noteOwnRow('hostMAC', $mac);
+        }
+        return $saved;
+    }
+    /**
+     * save()'s write of the primary MAC with keepMacOwners().
+     *
+     * @param bool $isNew whether this save made the host row
+     *
+     * @throws DuplicateKey      when another host has the MAC of a new host
+     * @throws \RuntimeException when the check for a reserved MAC fails (#3146)
+     *
+     * @return bool false when the write failed
+     */
+    private function _saveUnheldPrimary($isNew)
+    {
+        if (!array_key_exists('mac', $this->data)) {
+            return true;
+        }
+        if (!$isNew) {
+            try {
+                return $this->_insertMac($this->get('mac'), ['primary' => '1']);
+            } catch (DuplicateKey $e) {
+                // The row of this host, or a MAC that an admin just moved.
+                return true;
+            }
+        }
+        try {
+            $saved = $this->storeMac($this->get('mac'), true);
+        } catch (\Exception $e) {
+            $this->removeHalfMade();
+            throw $e;
+        }
+        if (!$saved) {
+            $this->removeHalfMade();
+        }
+        return $saved;
+    }
+    /**
+     * addMAC() and addPendMAC() with keepMacOwners().
+     *
+     * @param array $macs    the MACs, from parseMacList()
+     * @param bool  $pending whether an admin must approve them
+     *
+     * @throws \Exception when a write fails
+     *
+     * @return object
+     */
+    private function _addUnheldMacs(array $macs, $pending)
+    {
+        $this->_keptMacs = [];
+        foreach ($macs as $mac) {
+            if (in_array((string)$mac, $this->_ownRows['hostMAC'] ?? [], true)) {
+                // Stored by the first try of addUnreservedMacs().
+                continue;
+            }
+            try {
+                $saved = $this->_insertMac($mac, ['pending' => $pending ? '1' : '0']);
+            } catch (DuplicateKey $e) {
+                $this->_keptMacs[] = (string)$mac;
+                continue;
+            }
+            if (!$saved) {
+                throw new \Exception(_('A MAC address could not be stored.'));
+            }
+        }
+        return $this;
     }
     /**
      * Removes additional macs
@@ -4245,7 +5085,7 @@ class Host extends FOGController
         ) {
             // A DuplicateKey is an \Exception, so a caller that catches
             // \Exception still does. Route answers it as 409 (#2763).
-            throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], ['mac']);
+            throw DuplicateKey::hostMac('mac');
         }
         return $this->set('mac', $mac);
     }
@@ -4263,6 +5103,9 @@ class Host extends FOGController
         }
         $mac = array_map([self::class, 'macToLower'], $mac);
         $mac = self::parseMacList($mac);
+        if ($this->_keepMacOwners) {
+            return $this->_addUnheldMacs((array)$mac, true);
+        }
         $insert_fields = ['hostID', 'mac', 'pending'];
         $insert_values = [];
         foreach ((array)$mac as &$m) {

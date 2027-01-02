@@ -91,6 +91,8 @@ $pdo->exec(
     "INSERT INTO storageEpoch (seBoundary, seZone) VALUES ('2025-01-01 00:00:00', 'Europe/Berlin')"
 );
 FogTestHarness::setStatic('StorageEpoch', '_row', false);
+// An earlier read found no row, and that starts a pause.
+FogTestHarness::setStatic('FOGBase', '_nextRead', []);
 $queued = (int)MulticastSession::getQueuedState();
 $pdo->exec("INSERT INTO taskStates (tsID, tsName) VALUES ($queued, 'queued')");
 $pdo->exec("INSERT INTO multicastSessions (msID, msName, msState, msNFSGroupID) VALUES (1, 'parent', $queued, 1)");

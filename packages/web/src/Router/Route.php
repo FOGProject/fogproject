@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\FileDeleteQueue;
+use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\SnapinJob;
@@ -243,6 +244,7 @@ class Route extends FOGBase
         'agentrenew' => 'agent channel (/agent/v1), its own protocol',
         'agentresult' => 'agent channel (/agent/v1), its own protocol',
         'fostaskprogress' => 'FOS channel (/fos/v1), its own protocol',
+        'fostaskscreen' => 'FOS channel (/fos/v1), its own protocol',
     ];
     /**
      * The logical request path, with the webroot and no query: the path
@@ -2037,6 +2039,7 @@ class Route extends FOGBase
         // FOS imaging progress as numbers. Public in the router, gated by
         // the report token in the handler (FosProgress).
         self::_registerRoute($r, 'POST', '/fos/v1/task/progress', [__CLASS__, 'fosTaskProgress'], 'fostaskprogress');
+        self::_registerRoute($r, 'POST', '/fos/v1/task/screen', [__CLASS__, 'fosTaskScreen'], 'fostaskscreen');
         self::_registerRoute($r, 'GET', '/agent/enrollments', [__CLASS__, 'agentEnrollments'], 'agentenrollments');
         self::_registerRoute($r, 'POST', '/agent/enrollment/[i:id]/[*:action]', [__CLASS__, 'agentEnrollmentDecide'], 'agentenrollmentdecide');
         // Revokes one of a host's agent seats. The OS is in the JSON body,
@@ -2145,6 +2148,11 @@ class Route extends FOGBase
         self::_registerRoute($r, 'POST', '/storagenode/[i:id]/pools', [__CLASS__, 'storagePoolCreate'], 'storagepoolcreate');
         self::_registerRoute($r, 'PATCH', '/storagenode/[i:id]/pools/[i:poolID]', [__CLASS__, 'storagePoolUpdate'], 'storagepoolupdate');
         self::_registerRoute($r, 'DELETE', '/storagenode/[i:id]/pools/[i:poolID]', [__CLASS__, 'storagePoolDelete'], 'storagepooldelete');
+        // The image stores (#4248). Not a class in $validClasses: FOG makes and
+        // removes the stores, and a user can only name one.
+        self::_registerRoute($r, 'GET', '/imagestore', [__CLASS__, 'imageStoreList'], 'imagestores');
+        self::_registerRoute($r, 'GET', '/imagestore/[i:id]', [__CLASS__, 'imageStore'], 'imagestore');
+        self::_registerRoute($r, 'PATCH', '/imagestore/[i:id]', [__CLASS__, 'imageStoreRename'], 'imagestorerename');
         // Leases pushed by an external DHCP server (forum 18347). FOG never
         // connects to that server; a script there sends its leases. Its own
         // permission, network.leaseimport, so a script account needs nothing
@@ -3063,6 +3071,18 @@ class Route extends FOGBase
         self::_sendAgent([HTTPResponseCodes::HTTP_SUCCESS, $answer]);
     }
     /**
+     * The handler of RouteAgent::fosTaskScreen() (ADR 0066).
+     *
+     * @return void
+     */
+    public static function fosTaskScreen()
+    {
+        $answer = self::_handle(static function () {
+            return RouteAgent::fosTaskScreen();
+        });
+        self::_sendAgent([HTTPResponseCodes::HTTP_SUCCESS, $answer]);
+    }
+    /**
      * The handler of RouteAgent::agentPoll() (ADR 0066).
      *
      * @return void
@@ -3104,21 +3124,31 @@ class Route extends FOGBase
         self::_sendAgent(RouteAgent::agentRenew());
     }
     /**
-     * Forwards to RouteAgent::agentEnrollments().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::pendingEnrollments() (ADR 0066). The answer
+     * is made in blocks, as the rows are read, and it ends the request.
      *
      * @return void
      */
     public static function agentEnrollments()
     {
-        self::$data = RouteAgent::agentEnrollments();
+        $state = ApiVersion::typed() ? (self::queryParam('state') ?? 'pending') : 'pending';
+        if (!in_array($state, ['pending', 'denied'], true)) {
+            self::sendResponse(400, json_encode(['error' => _('Invalid enrollment state.')]));
+            return;
+        }
+        // Not printer(): it needs the whole list in memory, and none of its
+        // steps apply here (no secret fields, ?fields=, v1 shape, Link).
+        HTTPResponseCodes::breakHead(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            HTTPResponseCodes::spoolRows(RouteAgent::pendingEnrollments($state))
+        );
     }
     /**
      * Forwards to RouteAgent::agentEnrollmentDecide().
      * Route keeps this public entry point (ADR 0066).
      *
      * @param int    $id     the enrollment row
-     * @param string $action approve or deny
+     * @param string $action approve, deny, or allow-again on the versioned API
      * @return void
      */
     public static function agentEnrollmentDecide($id, $action)
@@ -3524,6 +3554,45 @@ class Route extends FOGBase
     {
         $body = self::_answer(static function () use ($id, $poolID) {
             return RouteStoragePools::delete((int)$id, (int)$poolID);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteImageStores::stores(). The three image store handlers
+     * use _answer(), as the pool handlers do.
+     *
+     * @return void
+     */
+    public static function imageStoreList()
+    {
+        $body = self::_answer(static function () {
+            return RouteImageStores::stores();
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteImageStores::store().
+     *
+     * @param int $id the image store
+     * @return void
+     */
+    public static function imageStore($id)
+    {
+        $body = self::_answer(static function () use ($id) {
+            return RouteImageStores::store((int)$id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteImageStores::rename().
+     *
+     * @param int $id the image store
+     * @return void
+     */
+    public static function imageStoreRename($id)
+    {
+        $body = self::_answer(static function () use ($id) {
+            return RouteImageStores::rename((int)$id);
         });
         self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }
@@ -5102,6 +5171,20 @@ class Route extends FOGBase
         return self::_handle(static function () use ($class, $whereItems, $operator, $orderby, $archiveTopLevel) {
             return RouteEntityDelete::deletemass($class, $whereItems, $operator, $orderby, $archiveTopLevel);
         });
+    }
+
+    /**
+     * Forwards to RouteEntityDelete::hostRemoved().
+     *
+     * @param Host  $Host     The host, with its id.
+     * @param array $audience EntityEvents::audienceBefore() of the host.
+     * @return void
+     *
+     * @route-split-forwarder
+     */
+    public static function hostRemoved(Host $Host, array $audience = [])
+    {
+        RouteEntityDelete::hostRemoved($Host, $audience);
     }
 
     /**

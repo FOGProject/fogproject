@@ -130,7 +130,10 @@ class Authorization extends FOGBase
         // default page has no permission of its own: SUB_OVERRIDES['bootpin']
         // keeps it on task.task, which is what the old bootpins sub
         // resolved to through GLOBAL_SUB_OVERRIDES.
-        'bootpins' => 'bootpin'
+        'bootpins' => 'bootpin',
+        // The image stores are what the storage nodes lead to, so they have no
+        // permission of their own (ADR 0076).
+        'imagestores' => 'storagenode'
     ];
     /**
      * Report class => registry node (or full permission), for reports whose
@@ -232,6 +235,8 @@ class Authorization extends FOGBase
         'task' => [
             'active' => ['GET' => 'task.view', 'POST' => 'task.task'],
             'activemulticast' => ['GET' => 'task.view', 'POST' => 'task.task'],
+            // The screen of FOS for one task (#4012): it shows, no more.
+            'fosscreen' => 'task.view',
             // The session page under Active Multicast Tasks (#2253). Without
             // this, the "multicast" prefix maps it to task.task, and a user
             // who may view the grid is refused the page its own link opens.
@@ -414,7 +419,10 @@ class Authorization extends FOGBase
         // storagenode.view. The same permission on both verbs: a GET does
         // nothing.
         'storagenode' => [
-            'switchshare' => 'nodeshare.switch'
+            'switchshare' => 'nodeshare.switch',
+            // The save of the Image Stores page, whose node is an alias of this
+            // one.
+            'rename' => 'storagenode.edit'
         ],
         // The WinPE Boot Media page (#2914). Uploading a file is create (a
         // new set) or edit (a replaced file), so the subs that write take
@@ -826,6 +834,8 @@ class Authorization extends FOGBase
         // FOS imaging progress: public in the router, gated by the report
         // token of the host's task in the handler (#2549).
         'fostaskprogress' => null,
+        // The screen of FOS (#4012): the same gate, in the handler.
+        'fostaskscreen' => null,
         'agentenrollments' => 'host.view',
         'agentenrollmentdecide' => 'host.edit',
         'agentseatremove' => 'host.edit',
@@ -891,6 +901,11 @@ class Authorization extends FOGBase
         'storagepoolcreate' => 'storagenode.edit',
         'storagepoolupdate' => 'storagenode.edit',
         'storagepooldelete' => 'storagenode.edit',
+        // The image stores (#4248). ImageStores also asks for storagenode.view
+        // in a rename.
+        'imagestores' => 'storagenode.view',
+        'imagestore' => 'storagenode.view',
+        'imagestorerename' => 'storagenode.edit',
         // Leases an external DHCP server pushes (forum 18347). Its own narrow
         // permission, so the account of a script on that server needs
         // nothing broader.
@@ -1232,11 +1247,30 @@ class Authorization extends FOGBase
      */
     private static $_registry = null;
     /**
+     * Whether $_registry was built while the task types could not be read, so
+     * its 'tasktype' entry is empty for the wrong reason (#4504).
+     *
+     * @var bool
+     */
+    private static $_registryLacksTypes = false;
+    /**
      * Memoized task types, ttID => ttName, or null before the first read.
      *
      * @var array|null
      */
     private static $_taskTypes = null;
+    /**
+     * When the last read of the task types failed, as hrtime(true), or null.
+     *
+     * @var int|null
+     */
+    private static $_taskTypesFailed = null;
+    /**
+     * The seconds after a failed read of the task types without a new one.
+     *
+     * @var int
+     */
+    private static $_taskTypesRetry = 5;
     /**
      * Page nodes already reported as unregistered this request, so the
      * diagnostic in resolvePagePermission() is logged once per node rather
@@ -1409,6 +1443,12 @@ class Authorization extends FOGBase
      */
     public static function registry()
     {
+        // Build it again once the task types can be read: a daemon would
+        // otherwise deny every task type until it restarts (#4504).
+        if (self::$_registryLacksTypes && null !== self::readTaskTypes()) {
+            self::$_registry = null;
+            self::$_registryLacksTypes = false;
+        }
         if (null !== self::$_registry) {
             return self::$_registry;
         }
@@ -1416,10 +1456,8 @@ class Authorization extends FOGBase
         // The task type actions are the ttIDs on this server, so they are
         // read here and not written into coreRegistry()'s literal. See the
         // 'tasktype' entry there.
-        $registry['tasktype'] = array_map(
-            'strval',
-            array_keys(self::taskTypeNames())
-        );
+        $types = self::readTaskTypes();
+        $registry['tasktype'] = array_map('strval', array_keys($types ?? []));
         // Memoized with the CORE registry BEFORE the event fires, and again
         // with the plugin-augmented one after. can() now consults this on
         // every call, and processEvent() reaches Route::getIds('hookevent'),
@@ -1457,6 +1495,7 @@ class Authorization extends FOGBase
                 unset($registry[$node]);
             }
         }
+        self::$_registryLacksTypes = null === $types;
         return self::$_registry = $registry;
     }
     /**
@@ -6040,37 +6079,68 @@ class Authorization extends FOGBase
         // The allowed-networks union is per-request state of the same kind.
         User::resetNetworkCache();
         self::$_registry = null;
+        self::$_registryLacksTypes = false;
         self::$_taskTypes = null;
+        self::$_taskTypesFailed = null;
     }
     /**
      * The task types on this server, ttID => current ttName.
      *
-     * Read directly rather than through Route: registry() calls this, and
-     * Route reaches code that asks permission questions. An unreadable
-     * table answers [], which denies every task type to every role,
-     * '*' included -- closed, not open.
+     * An unreadable table answers [], which denies every task type to every
+     * role, '*' included -- closed, not open. A caller that decides from the
+     * list what to store uses readTaskTypes() (#4504).
      *
      * @return array int ttID => string ttName, ordered by ttID
      */
     public static function taskTypeNames()
     {
+        return self::readTaskTypes() ?? [];
+    }
+    /**
+     * The task types, or null when they cannot be read.
+     *
+     * One call gives the list and says whether it is one. Do not ask twice: a
+     * second read can work where the first one failed.
+     *
+     * Read directly rather than through Route: registry() calls this, and
+     * Route reaches code that asks permission questions. A read that worked
+     * is kept for the request. A read that failed is not tried again for
+     * $_taskTypesRetry seconds: every permission check comes here, and each
+     * would otherwise wait for the same slow or locked table.
+     *
+     * @return array|null int ttID => string ttName
+     */
+    public static function readTaskTypes()
+    {
         if (null !== self::$_taskTypes) {
             return self::$_taskTypes;
         }
-        $names = [];
+        if (null !== self::$_taskTypesFailed
+            && hrtime(true) - self::$_taskTypesFailed < self::$_taskTypesRetry * 1e9
+        ) {
+            return null;
+        }
+        self::$_taskTypesFailed = null;
         try {
-            $rows = self::$DB
+            $query = self::$DB
                 ->query(
                     'SELECT `ttID`, `ttName` FROM `taskTypes` ORDER BY `ttID`'
                 )
-                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-                ->get();
-            // A failed query reads as no rows; see rolesHolding() (#2658).
-            foreach ($rows ?: [] as $row) {
-                $names[(int)$row['ttID']] = (string)$row['ttName'];
-            }
+                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+            $rows = $query->get();
         } catch (\Throwable $e) {
-            $names = [];
+            // Null is "not read". query() has logged a database fault.
+            self::$_taskTypesFailed = hrtime(true);
+            return null;
+        }
+        // query() and fetch() record an error and do not throw.
+        if (false !== $query->error || !is_array($rows)) {
+            self::$_taskTypesFailed = hrtime(true);
+            return null;
+        }
+        $names = [];
+        foreach ($rows as $row) {
+            $names[(int)$row['ttID']] = (string)$row['ttName'];
         }
         return self::$_taskTypes = $names;
     }

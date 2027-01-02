@@ -166,7 +166,7 @@ if ('cli' !== PHP_SAPI) {
         );
         eval(
             'use FOG\Base\FOGCore; use FOG\Items\Task; use FOG\Items\TaskType; '
-            . 'use FOG\TaskHandling\BootToken; ' . $body
+            . 'use FOG\TaskHandling\BootToken; use FOG\TaskHandling\TaskingElement; ' . $body
         );
         foreach ($seen as $one) {
             // save() of a loaded task is UPDATE ... SET <changed columns>

@@ -26,6 +26,7 @@ use FOG\Items\TaskType;
 use FOG\Managers\GroupPowerManagementManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
+use FOG\TaskHandling\FosScreen;
 use FOG\Util\FirmwareAfterDeploy;
 
 /**
@@ -185,7 +186,18 @@ class TaskScheduler extends FOGService
                             $macCount === 1 ? '' : 's'
                         )
                     );
-                    self::wakeUp($hostMACs);
+                    // A failed wake must not end the pass (#4571).
+                    try {
+                        self::wakeUp($hostMACs);
+                    } catch (\Throwable $e) {
+                        self::outall(
+                            sprintf(
+                                ' * %s: %s',
+                                _('The wake on lan requests could not be sent'),
+                                $e->getMessage()
+                            )
+                        );
+                    }
                 }
             }
             /*
@@ -632,6 +644,12 @@ class TaskScheduler extends FOGService
         // wish to turn a share off must still reach the node.
         $this->_startShareWorker();
         $this->_commonOutput();
+        // Not in it either: an old screen of an ended task is deleted (#4012).
+        try {
+            FosScreen::purge();
+        } catch (\Throwable $e) {
+            self::outall(' * ' . _('Could not delete the screens of ended tasks') . ': ' . $e->getMessage());
+        }
         parent::serviceRun();
     }
     /**

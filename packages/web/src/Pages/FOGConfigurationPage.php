@@ -21,6 +21,7 @@ use FOG\Base\FOGBase;
 use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
 use FOG\Db\Mysqldump;
+use FOG\Exception\ServerFault;
 use FOG\Exception\UploadException;
 use FOG\Items\Image;
 use FOG\Items\OAuthClient;
@@ -149,10 +150,25 @@ class FOGConfigurationPage extends FOGPage
         $StorageNodes = Route::getList('storagenode');
         ob_start();
         foreach ($StorageNodes as &$StorageNode) {
-            // getItem(), not indiv(): a node deleted between the list and the
-            // fetch answers null rather than ending the page mid-render.
-            $StorageNode = Route::getItem('storagenode', $StorageNode->id);
+            // A node deleted between the list and the fetch answers null. One
+            // that does not load gets a card that says why (#4571).
+            $name = $StorageNode->name;
+            $StorageNode = self::storageNodeItem($StorageNode->id, $why);
             if (!$StorageNode) {
+                if (null !== $why) {
+                    echo '<div class="card card-primary card-outline">';
+                    echo '<div class="card-header">';
+                    echo '<h4 class="card-title">';
+                    echo \Initiator::e($name);
+                    echo '</h4>';
+                    echo '</div>';
+                    echo '<div class="card-body">';
+                    echo '<div class="alert alert-warning">';
+                    echo \Initiator::e($why);
+                    echo '</div>';
+                    echo '</div>';
+                    echo '</div>';
+                }
                 continue;
             }
             $id = 'nodekernvers-' . (int)$StorageNode->id;
@@ -2613,14 +2629,14 @@ class FOGConfigurationPage extends FOGPage
     /**
      * Throws when the database refused the last statement. query() does not.
      *
-     * @throws \Exception
+     * @throws \PDOException
      *
      * @return void
      */
     private static function _throwMacListError()
     {
         if (self::$DB->error) {
-            throw new \Exception((string)self::$DB->error);
+            throw self::statementRefused();
         }
     }
     /**
@@ -4389,7 +4405,7 @@ class FOGConfigurationPage extends FOGPage
                 // save error, not a 500.
                 if (StoredSecret::isSecretSetting($name)) {
                     try {
-                        $set = StoredSecret::seal((string)$set);
+                        $set = StoredSecret::seal((string)$set, (string)$name);
                     } catch (\InvalidArgumentException $e) {
                         throw new \Exception($name . ' ' . $e->getMessage());
                     }
@@ -4446,9 +4462,13 @@ class FOGConfigurationPage extends FOGPage
                     'description',
                     'category'
                 ];
-                if (!$SettingMan->insertBatch($insert_fields, $items)) {
-                    $serverFault = true;
-                    throw new \Exception(_('Settings update failed!'));
+                // insertBatch() throws on a database error (#4640).
+                try {
+                    $SettingMan->insertBatch($insert_fields, $items);
+                } catch (\Exception $e) {
+                    $fault = self::pageWriteFault($e, _('Settings update failed!'), 'settings');
+                    $serverFault = $fault instanceof ServerFault;
+                    throw $fault;
                 }
                 // This saver writes globalSettings directly (insertBatch /
                 // Setting->save()) rather than through setSetting(), so

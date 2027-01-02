@@ -509,6 +509,8 @@ storagenode.serveHttps serveHttps
 storagenode.pullHttps pullHttps
 storagenode.acceptUpload acceptUpload
 storagenode.isExternal isExternal
+storagenode.replicationIP replicationIp
+storagenode.replicationFallback replicationFallback
 syncpath.id id
 syncpath.name name
 syncpath.path path
@@ -689,6 +691,7 @@ regprofile.manageMenu manageMenu
 regprofile.menuID menuId
 regprofile.createdTime createdTime
 regprofile.createdBy createdBy
+regprofile.shutdown shutdown
 setting.id id
 setting.name name
 setting.description description
@@ -804,4 +807,7 @@ agentenrollment.fingerprint fingerprint
 agentenrollment.identity identity
 agentenrollment.created created
 agentenrollment.updated updated
+agentenrollment.state state
+agentenrollment.decided decided
+agentenrollment.decisionVersion decisionVersion
 agentenrollment.conflictHosts conflictHosts

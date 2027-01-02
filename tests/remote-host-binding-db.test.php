@@ -99,6 +99,21 @@ $observed = $bind();
 $t->check('a comparison with observation rows shows the same evidence', $review['source'] === $observed['source'] && $observed['warning']);
 $snapshot['collections']['inventory'] = $observations('LOCAL-UUID', 'local-serial');
 $t->check('a comparison with observation rows does not warn when the hardware is the same', false === $bind()['warning']);
+// Each server can hold the plain or the HTML-escaped form of one serial (#4567).
+$stored = $pdo->prepare('UPDATE inventory SET iSysserial=? WHERE iHostID=11');
+foreach ([
+    'the source has the escaped form' => ['A&amp;1&lt;2&quot;', 'A&1<2"', false],
+    'this server has the escaped form' => ['A&1<2"', 'A&amp;1&lt;2&quot;', false],
+    'both have the escaped form' => ['A&amp;1', 'A&amp;1', false],
+    'only the case is different' => ['a&1', 'A&amp;1', false],
+    'the serials are different' => ['A&amp;1', 'A&2', true],
+    'this server has no serial' => ['A&amp;1', '', true],
+] as $what => [$sourceSerial, $localSerial, $warns]) {
+    $stored->execute([$localSerial]);
+    $snapshot['collections']['inventory'] = $observations('local-uuid', $sourceSerial);
+    $t->check("$what: " . ($warns ? 'a warning' : 'no warning'), $warns === $bind()['warning']);
+}
+$stored->execute(['local-serial']);
 $snapshot['collections']['inventory'] = $oldShape;
 $t->check('an unacknowledged mismatch cannot bind', $rejects(static fn() => $bind($review['review']), 409));
 $snapshot['collections']['host'][31]['name'] = 'renamed-source';

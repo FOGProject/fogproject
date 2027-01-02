@@ -28,9 +28,9 @@ use FOG\Webhook\Endpoints;
  * v1 lists every `site`. A `multicastsession` follows the v1 rule. A `history`
  * row must also name a subject that has a site.
  * A webhook belongs to a user and an image row to an image, which v1 checks in
- * the fixed routes of each. An agent enrollment names a host that v1 does not
- * check in its list. One SQL fragment decides for a list, its total, a
- * single read and a write, so they cannot disagree (ADR 0050).
+ * the fixed routes of each. An agent enrollment follows the v1 rule. One SQL
+ * fragment decides for a list, its total, a single read and a write, so they
+ * cannot disagree (ADR 0050).
  *
  * @category V2Scope
  * @package  FOGProject
@@ -49,10 +49,11 @@ class V2Scope extends FOGBase
      * The rows of a class the caller may see, as SQL.
      *
      * @param string $class The lowercased class.
+     * @param string $enrollmentState The enrollment view selected by the caller.
      *
      * @return string|null The WHERE fragment, or null for no boundary.
      */
-    public static function where($class)
+    public static function where($class, string $enrollmentState = AgentEnrollment::STATE_PENDING)
     {
         switch ($class) {
             case 'site':
@@ -91,9 +92,11 @@ class V2Scope extends FOGBase
             case 'imageverification':
                 return Authorization::scopedObjectWhere('image', '`imageVerifications`.`ivImageID`');
             case 'agentenrollment':
-                // Pending is all v2 shows.
+                $state = AgentEnrollment::STATE_DENIED === $enrollmentState
+                    ? AgentEnrollment::STATE_DENIED
+                    : AgentEnrollment::STATE_PENDING;
                 return RouteQuery::_andWhere(
-                    "`agentEnrollment`.`aeState` = '" . AgentEnrollment::STATE_PENDING . "'",
+                    "`agentEnrollment`.`aeState` = '" . $state . "'",
                     self::_enrollmentHost()
                 );
         }
@@ -196,16 +199,18 @@ class V2Scope extends FOGBase
         return RouteQuery::_rowsMatch($class, [(int)$id], $where);
     }
     /**
-     * The agent enrollments whose host the caller may see. A request that names
-     * no host is about no site, and only an approval can give it one.
+     * The agent enrollments the caller may see, by the rule of the v1 list
+     * and of the actions (RouteQuery::_enrollmentScopeWhere(), #4519).
      *
      * @return string|null
      */
     private static function _enrollmentHost()
     {
-        $host = Authorization::scopedObjectWhere('host', '`agentEnrollment`.`aeHostID`');
-
-        return null === $host ? null : "(COALESCE(`agentEnrollment`.`aeHostID`, 0) = 0 OR $host)";
+        return RouteQuery::_ownerScopeWhere(
+            'agentenrollment',
+            RouteRead::_classVars('agentenrollment'),
+            'agentEnrollment'
+        );
     }
     /**
      * The deliveries `d` of the webhooks of the caller, without the ones that

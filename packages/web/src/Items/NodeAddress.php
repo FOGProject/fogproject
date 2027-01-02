@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\StoragePaths;
 
@@ -286,6 +287,8 @@ class NodeAddress extends FOGController
             }
             if ($e instanceof \PDOException) {
                 self::logFault($e->getMessage());
+                // For the reference on a page's 500 (#4627).
+                Problem::noteFailedSave(self::faultText($e->getMessage()));
                 return false;
             }
             if (false === $saved) {

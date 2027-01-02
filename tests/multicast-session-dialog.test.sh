@@ -333,8 +333,8 @@ check('the edit page opens the form with its image',
 
 // ---------------------------------------------------------------- the tasks tab
 const task = newPage('http://localhost/fog/management/index.php?node=task&sub=activemulticast',
-  '<input type="hidden" id="task-initial-tab" value="multicast"/>'
-  + '<ul class="nav-tabs"><li><a class="nav-link active" href="#multicast">M</a></li></ul>'
+  '<input type="hidden" id="task-initial-tab" value="multicast" data-pause="Pause" data-continue="Continue"/>'
+  + '<ul class="nav-tabs"><li><a class="nav-link active" role="tab" href="#multicast">M</a></li></ul>'
   + '<div id="multicast" class="tab-pane active">'
   + '<table id="active-multicast-table"><thead><tr><th></th><th></th><th></th>'
   + '<th></th><th></th><th></th><th></th></tr></thead></table>'
@@ -344,20 +344,36 @@ const taskTable = {
   draw: function() { draws++; return this; },
   on: function() { return this; },
   search: function() { return this; },
-  ajax: {reload: function() {}},
+  ajax: {reload: function() { reloads++; }},
+  button: function(name) { return {text: function(text) { label = name + text; }}; },
   rows: function() { return {count: function() { return 0; }}; }
 };
+const ticks = [];
+task.w.setTimeout = function(fn, ms) { if (ms === 5000) { ticks.push(fn); } return 0; };
 task.$.fn.registerTable = function(onSel, opts) {
   columns = opts.columns;
+  pause = (opts.extraButtons || [])[0];
   return taskTable;
 };
-task.$.registerReloadToggle = function() {};
+let pause = null, label = '', reloads = 0;
+task.$.escapeHtml = function(text) { return String(text); };
 task.$.fn.dataTable = {render: {text: function() { return function(d) { return d; }; }}};
 task.run('fog/task/fog.task.list.js');
 check('the tab lists the image, the progress and the site',
   columns && columns.map(function(c) { return c.data; }).join()
     === 'name,imagename,clients,starttime,taskstatename,percent,sitename',
   columns && columns.map(function(c) { return c.data; }).join());
+// Pause is one state for all the lists, and a button in the toolbar of each.
+check('the list has Pause after its other buttons', pause && /fa-pause.* Pause$/.test(pause.text()));
+const poll = function() { reloads = 0; ticks.pop()(); return reloads; };
+check('the list refreshes on its own', poll() === 1);
+pause.action();
+check('the button says Continue then', /^taskPause:name.*fa-play.* Continue$/.test(label), label);
+check('a pause stops it', poll() === 0);
+reloads = 0;
+pause.action();
+check('a resume refreshes at once', reloads === 1, reloads);
+check('and goes on after that', poll() === 1);
 draws = 0;
 task.$('#task-session-create').trigger('click');
 check('the tab opens the form with no image chosen',

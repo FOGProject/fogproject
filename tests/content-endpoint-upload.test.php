@@ -603,13 +603,20 @@ if (!function_exists('pcntl_fork')) {
     @unlink($answer);
     $h = fopen($part, 'xb');
     ftruncate($h, 3 * 1073741824);
+    fclose($h);
     $pid = $worker(static function () use ($commit, $tok) {
         return $commit($tok['one'], 'cut.img', 3 * 1073741824, str_repeat('0', 64));
     }, $answer);
-    $t->check('an old commit reads its file', $until(static function () use ($h): bool {
-        return !flock($h, LOCK_EX | LOCK_NB) || !flock($h, LOCK_UN);
+    // Only look at the lock. To take it here, also for a moment, can make the
+    // commit answer 409 before it reads.
+    $t->check('an old commit reads its file', $until(static function () use ($pid): bool {
+        foreach ((array)@scandir("/proc/$pid/fdinfo") as $fd) {
+            if (false !== strpos((string)@file_get_contents("/proc/$pid/fdinfo/$fd"), 'FLOCK')) {
+                return true;
+            }
+        }
+        return false;
     }));
-    fclose($h);
     $reset($tok['one']);
     $put($tok['one'], 'cut.img', 0, 'NEW BOOT');
     pcntl_waitpid($pid, $status);

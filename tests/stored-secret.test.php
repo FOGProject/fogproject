@@ -172,4 +172,25 @@ $t->check(
 );
 $t->check('and 0 for any other column', 0 === StoredSecret::plainLimit('hosts', 'hostName'));
 
+// #4504: the key was there, and the value still did not encrypt.
+$newKey();
+$reset();
+StoredSecret::usable();
+unlink($keyFile);
+$log = FogTestHarness::errorLogOf(static function () {
+    StoredSecret::seal('hunter2', 'FOG_PROXY_PASSWORD');
+    StoredSecret::seal('hunter2', 'FOG_PROXY_PASSWORD');
+    StoredSecret::seal('hunter2');
+});
+$text = implode("\n", $log);
+$t->check('a value that did not encrypt is logged once, with its name: ' . $text, 1 === substr_count($text, 'A secret of FOG_PROXY_PASSWORD was not sealed'));
+$t->check('and without a name when the caller gives none', 1 === substr_count($text, 'A secret was not sealed'));
+$t->check('and never with the value', '' !== $text && false === strpos($text, 'hunter2'));
+$newKey();
+$reset();
+$log = FogTestHarness::errorLogOf(static function () {
+    StoredSecret::seal('hunter2', 'FOG_PROXY_PASSWORD');
+});
+$t->check('a value that is sealed writes no line', [] === $log);
+
 $t->finish();

@@ -564,6 +564,7 @@ regprofile	13	rpManageMenu	manageMenu	-	-
 regprofile	14	rpMenuID	menuID	-	-
 regprofile	15	rpCreatedTime	createdTime	f	-
 regprofile	16	rpCreatedBy	createdBy	-	-
+regprofile	17	rpShutdown	shutdown	-	-
 role	0	rID	id	-	-
 role	1	rID	DT_RowId	f	-
 role	2	rName	name	-	-
@@ -794,10 +795,12 @@ storagenode	29	ngmServeHttps	serveHttps	-	-
 storagenode	30	ngmPullHttps	pullHttps	-	-
 storagenode	31	ngmAcceptUpload	acceptUpload	-	-
 storagenode	32	ngmIsExternal	isExternal	-	-
-storagenode	33	ngID	storagegroupID	-	-
-storagenode	34	ngName	storagegroupName	-	-
-storagenode	35	ngmID	clientload	f:scope	storagenode
-storagenode	36	ngmID	location_url	f:scope	storagenode
+storagenode	33	ngmReplicationIP	replicationIP	-	-
+storagenode	34	ngmReplicationFallback	replicationFallback	-	-
+storagenode	35	ngID	storagegroupID	-	-
+storagenode	36	ngName	storagegroupName	-	-
+storagenode	37	ngmID	clientload	f:scope	storagenode
+storagenode	38	ngmID	location_url	f:scope	storagenode
 syncpath	0	spID	id	-	-
 syncpath	1	spID	DT_RowId	f	-
 syncpath	2	spName	name	-	-

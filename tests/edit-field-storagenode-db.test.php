@@ -26,9 +26,8 @@
  * the probe fails at once and the page reports a warning. A counting stand-in
  * replaces FOGSSH, and the test asserts that no SSH connect happened.
  *
- * Making a node the master also clears the master flag of its group's other
- * nodes. That is a write to the SIBLING row, not to the edited row, so the
- * edited row is checked on its own and the sibling write is asserted apart.
+ * No case here makes the edited node an enabled master of its group, so the
+ * sibling node keeps its row in each of them.
  *
  * The Addresses tab writes nodeAddresses rows, not the node: each of its
  * elements opts out, and none may change the node row.
@@ -156,6 +155,8 @@ const EFN_KEY = [
     'isGraphEnabled' => 'isGraphEnabled',
     'serveHttps' => 'serveHttps',
     'pullHttps' => 'pullHttps',
+    'replicationIP' => 'replicationIP',
+    'replicationFallback' => 'replicationFallback',
     'acceptUpload' => 'acceptUpload',
     'isExternal' => 'isExternal',
     'graphcolor' => 'graphcolor',
@@ -305,6 +306,7 @@ $known = [
         return (string)$otherPort;
     },
     'ftpport' => '2122',
+    'replicationIP' => '192.168.50.7',
     'graphcolor' => 'AABBCC',
     'interface' => 'eth1',
     'bandwidth' => function ($current) {
@@ -402,13 +404,12 @@ foreach ([true, false] as $checked) {
             // declared), so an opt-out here has no allowlisted column.
             $t->check("$label: an opt-out input on the General tab has no allowlist$shown", false);
         }
-        // The sibling node: only the master box, turned on, clears the
-        // group's other master. Nothing else touches it.
-        $wantSibling = ('isMaster' === $r['name'] && !$checked) ? ['ngmIsMasterNode'] : [];
+        // One changed element never makes the edited node an enabled master
+        // here, so no other node loses its flag (#4582). The test
+        // storage-group-one-master-pages-db covers the saves that do.
         $t->check(
-            "$label: the sibling node " . ($wantSibling ? 'loses its master flag, and only that' : 'is untouched')
-            . ($sib ? ' [' . implode(',', $sib) . ']' : ''),
-            $wantSibling === $sib
+            "$label: the sibling node is untouched" . ($sib ? ' [' . implode(',', $sib) . ']' : ''),
+            [] === $sib
         );
         $t->check(
             "$label writes no other table but the audit row" . ($other ? ' [' . implode(',', $other) . ']' : ''),
@@ -884,6 +885,14 @@ $real = FogTestHarness::getStatic('FOGBase', 'FOGURLRequests');
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $probe);
 list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed'] + $form));
 $t->check("limited user: a new address is a 403 and is not contacted [$status $error, {$probes()} probes]", 403 === $status && 0 === $probes());
+// The refusal is the same when another node uses the address (#4688).
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`)'
+    . " VALUES (77, 'othernode', 1, '192.0.2.77', '/images', '/images', 'u', 'p')"
+);
+list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.77', 'pass' => 'typed'] + $form));
+$t->check("limited user: the address of another node is a 403 that does not name it [$status $error]", 403 === $status && false === strpos($error, 'othernode'));
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 77');
 // A posted baseline that matches the posted address makes save() skip it. The
 // address is still not contacted. The stored one is.
 $base = efdBaseline(EfnPage::class, 'storagenode');
@@ -893,6 +902,14 @@ foreach (['ip' => '192.0.2.9', 'pass' => 'typed'] as $key => $value) {
 $probe->probes = 0;
 list($status) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed', 'fog_base' => json_encode($base)] + $form));
 $t->check("limited user: an address the save skips is not contacted [$status, {$probes()} probes]", 202 === $status && 0 === $probes());
+// The answer is the same when another node uses that address (#4688).
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`)'
+    . " VALUES (77, 'othernode', 1, '192.0.2.9', '/images', '/images', 'u', 'p')"
+);
+list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed', 'fog_base' => json_encode($base)] + $form));
+$t->check("limited user: a used address the save skips reads the same [$status $error]", 202 === $status && '192.0.2.9' !== efdRow($pdo, 'nfsGroupMembers', 'ngmID')['ngmHostname']);
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 77');
 efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost($form));
 $t->check("limited user: the stored node is contacted [{$probes()} probes]", $probes() > 0);
 $probe->probes = 0;
@@ -913,5 +930,122 @@ $status = $add();
 $t->check("full access: the same new node is contacted [$status, {$probes()} probes]", 403 !== $status && $probes() > 0);
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $real);
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+
+// 8. The replication address (ADR 0076).
+/**
+ * Post the General tab of node 1 as rendered, with changes, on a fresh fixture.
+ *
+ * @param \PDO     $pdo   the connection
+ * @param array    $extra fields that replace the rendered ones
+ * @param string[] $sql   statements to run on the fixture first
+ *
+ * @return array [status, error, the node row]
+ */
+function efnReplicationPost(\PDO $pdo, array $extra, array $sql = [])
+{
+    global $seedPort, $otherPort;
+    efnEnsureClosed($seedPort, $otherPort);
+    efnSeed($pdo, false, $seedPort);
+    foreach ($sql as $statement) {
+        $pdo->exec($statement);
+    }
+    $post = $extra + efdDefaults(efdElements(efnForms()['storagenode-general']));
+    list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost($post));
+    return [$status, $error, efdRow($pdo, 'nfsGroupMembers', 'ngmID')];
+}
+$stored = "UPDATE `nfsGroupMembers` SET `ngmReplicationIP` = '192.168.50.2', `ngmReplicationFallback` = 1 WHERE `ngmID` = 1";
+
+// (a) Saved, shown and cleared.
+list($status, $error, $row) = efnReplicationPost($pdo, ['replicationIP' => ' 192.168.50.7 ', 'replicationFallback' => 'on']);
+$t->check(
+    "replication: both fields save [$status $error]",
+    202 === $status && '192.168.50.7' === $row['ngmReplicationIP'] && 1 === (int)$row['ngmReplicationFallback']
+);
+$shown = efdParse(efdRender(EfnPage::class, 'storagenode'));
+$address = $shown->getElementById('replicationIP');
+$box = $shown->getElementById('replicationFallback');
+$t->check(
+    'replication: the page shows both',
+    null !== $address && '192.168.50.7' === $address->getAttribute('value') && null !== $box && $box->hasAttribute('checked')
+);
+list($status, $error, $row) = efnReplicationPost($pdo, ['replicationIP' => '', 'replicationFallback' => null], [$stored]);
+$t->check(
+    "replication: both fields clear [$status $error]",
+    202 === $status && '' === $row['ngmReplicationIP'] && 0 === (int)$row['ngmReplicationFallback']
+);
+list($status, $error, $row) = efnReplicationPost($pdo, ['replicationIP' => '2001:0DB8:0:0::0050']);
+$t->check(
+    "replication: an IPv6 address is stored in one spelling [$status $error {$row['ngmReplicationIP']}]",
+    202 === $status && '2001:db8::50' === $row['ngmReplicationIP']
+);
+
+// (b) Addresses that are refused, with the message of each. Node 2 has another
+// registered address, so it is another machine.
+$hostname = 'not a hostname';
+$own = 'registered with';
+$taken = 'Another storage node already uses this address.';
+$other = "UPDATE `nfsGroupMembers` SET `ngmHostname` = '192.0.2.50' WHERE `ngmID` = 2";
+$refused = [
+    'a hostname' => ['node.example.test', $hostname],
+    'a network' => ['192.168.50.0/24', $hostname],
+    'two addresses' => ['192.168.50.2, 192.168.50.3', $hostname],
+    'an address with a zone' => ['fe80::1%eth0', $hostname],
+    'an IPv4 loopback address' => ['127.0.0.9', ''],
+    'an IPv6 loopback address' => ['::1', ''],
+    'the unspecified address' => ['0.0.0.0', ''],
+    'a multicast address' => ['224.0.0.5', ''],
+    'an IPv4 link-local address' => ['169.254.1.1', ''],
+    'an IPv6 link-local address' => ['fe80::1', ''],
+    'the registered address of the node' => ['192.0.2.40', $own, ["UPDATE `nfsGroupMembers` SET `ngmHostname` = '192.0.2.40' WHERE `ngmID` = 1"]],
+    'the registered address of another node' => ['192.0.2.50', $taken, [$other]],
+    'the replication address of another node' => [
+        '192.168.50.9', $taken, [$other, "UPDATE `nfsGroupMembers` SET `ngmReplicationIP` = '192.168.50.9' WHERE `ngmID` = 2"]
+    ],
+    'an extra address of another node' => [
+        '2001:DB8::0077', $taken, [$other, "INSERT INTO `nodeAddresses` (`naStorageNodeID`, `naAddress`, `naFamily`) VALUES (2, '2001:db8::77', 6)"]
+    ],
+];
+foreach ($refused as $what => $case) {
+    EfnCountingSsh::$passwords = [];
+    list($status, $error, $row) = efnReplicationPost(
+        $pdo,
+        ['replicationIP' => $case[0], 'description' => 'must not be saved'],
+        array_merge([$stored], $case[2] ?? [])
+    );
+    $t->check(
+        "replication: $what is refused (400) [$status $error]",
+        400 === $status && '' !== $error && ('' === $case[1] || false !== strpos($error, $case[1]))
+    );
+    $t->check(
+        "replication: $what writes nothing and opens no SSH connection",
+        '192.168.50.2' === $row['ngmReplicationIP'] && 'original description' === $row['ngmMemberDescription']
+        && 0 === EfnCountingSsh::sent()
+    );
+}
+
+// (c) What is allowed: an extra address of this node, and an address of a
+// record with the same registered address, which is the same machine.
+list($status, $error, $row) = efnReplicationPost($pdo, ['replicationIP' => '2001:db8::10']);
+$t->check("replication: an extra address of this node saves [$status $error]", 202 === $status && '2001:db8::10' === $row['ngmReplicationIP']);
+list($status, $error, $row) = efnReplicationPost(
+    $pdo,
+    ['replicationIP' => '192.168.50.9'],
+    ["UPDATE `nfsGroupMembers` SET `ngmReplicationIP` = '192.168.50.9' WHERE `ngmID` = 2"]
+);
+$t->check("replication: two records of one machine share an address [$status $error]", 202 === $status && '192.168.50.9' === $row['ngmReplicationIP']);
+
+// (d) Only a changed address is checked. A stored one that is no longer valid,
+// or that another node took, does not stop a save of another field.
+foreach (['not-an-address' => [], '192.0.2.50' => [$other]] as $invalid => $sql) {
+    list($status, $error, $row) = efnReplicationPost(
+        $pdo,
+        ['description' => 'changed'],
+        array_merge(["UPDATE `nfsGroupMembers` SET `ngmReplicationIP` = '$invalid' WHERE `ngmID` = 1"], $sql)
+    );
+    $t->check(
+        "replication: a stored '$invalid' does not stop a save of the description [$status $error]",
+        202 === $status && 'changed' === $row['ngmMemberDescription'] && $invalid === $row['ngmReplicationIP']
+    );
+}
 
 $t->finish();

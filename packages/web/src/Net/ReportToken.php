@@ -14,6 +14,7 @@ namespace FOG\Net;
 
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
+use FOG\Items\Host;
 
 /**
  * Mints and checks the report token (#2549).
@@ -29,7 +30,8 @@ use FOG\Base\FOGCore;
  * hostinfo.php call replaces the hash, as ContentToken does: a new token
  * when FOS asks with report=1, '' when it does not. So only the latest boot
  * of the task can post. The token dies with the task, because refusal()
- * reads only the host's active task.
+ * reads only the active tasks of the host. When the host has two, the token
+ * says which one the post is about (#4576).
  *
  * The UPDATE goes through $io, so a test needs no database. The default $io
  * uses FOGBase::$DB.
@@ -89,12 +91,50 @@ class ReportToken extends FOGBase
         ];
     }
     /**
+     * Make the active task that holds this token the host's current task.
+     *
+     * A host can have two active tasks, and get('task') is the first one by
+     * name. Without a match the current task stays, so refusal() refuses the
+     * post for it, with the same reason as before. This decides nothing.
+     *
+     * @param object|null $Host the host the posted MAC resolved to
+     * @param string      $raw  the posted fogreporttoken, as sent
+     *
+     * @return void
+     */
+    public static function selectTask($Host, string $raw): void
+    {
+        if (!$Host instanceof Host
+            || !$Host->isValid()
+            || 1 !== preg_match('/\A[0-9a-f]{64}\z/', $raw)
+        ) {
+            return;
+        }
+        $hash = hash('sha256', $raw);
+        // One task is the usual case, and it needs no second lookup.
+        if (!hash_equals((string)$Host->get('task')->get('reportTokenHash'), $hash)) {
+            $Host->useTaskOfReportHash($hash);
+        }
+    }
+    /**
+     * selectTask() for the token this request posted. A service that checks
+     * the type or the state of the task before the token calls it first.
+     *
+     * @param object|null $Host the host the posted MAC resolved to
+     *
+     * @return void
+     */
+    public static function selectTaskForPost($Host): void
+    {
+        self::selectTask($Host, self::posted());
+    }
+    /**
      * Why a report post for this host is refused, or '' when it matches.
      *
      * A post matches only when the host is valid, the host has an active
      * task, the task holds a report token hash, the posted token is 64
-     * lowercase hex characters, and its sha256 equals the stored hash. No
-     * database: the hash comes from $Host->get('task').
+     * lowercase hex characters, and its sha256 equals the stored hash. After
+     * a match, $Host->get('task') is the task that holds the token.
      *
      * @param object|null $Host the host the posted MAC resolved to
      * @param string      $raw  the posted fogreporttoken, as sent
@@ -106,6 +146,7 @@ class ReportToken extends FOGBase
         if (!$Host || !$Host->isValid()) {
             return 'Unknown host';
         }
+        self::selectTask($Host, $raw);
         $Task = $Host->get('task');
         if (!$Task || !$Task->isValid()) {
             return 'No active task for this host';

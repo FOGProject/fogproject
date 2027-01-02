@@ -103,7 +103,7 @@ $setNode = static function (int $id, string $column, $value) use ($pdo): void {
 };
 $reset = static function () use ($pdo, $disk, $mark, $addNode, $faults): void {
     exec('chmod -R u+rwX ' . escapeshellarg($disk) . ' 2>/dev/null; rm -rf ' . escapeshellarg($disk));
-    foreach (['nfsGroupMembers', 'storageNodePaths', 'images', 'imageGroupAssoc', 'imageOnNode', 'imageStorePlaces'] as $table) {
+    foreach (['nfsGroupMembers', 'storageNodePaths', 'images', 'imageGroupAssoc', 'imageOnNode', 'imageStorePlaces', 'imageStores'] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
     // mount/images is a folder in some tests and a link in others.

@@ -1184,7 +1184,7 @@ namespace {
         $code = 'php' === $file->getExtension() && 'FOGFTP.php' !== $file->getFilename() ? (string)file_get_contents((string)$file) : '';
         // Each block that runs when a sign-in failed, up to its own brace.
         preg_match_all(
-            '/^( *)if \([^\n]*!(?:(?:self::\$FOGSSH|\$ssh|\$this)->connect\(|[^\n]*->sftpConnect\(|self::_connect(?:Sftp)?\(|\$open\))[^\n]*\{\n(.*?)^\1\}/ms',
+            '/^( *)if \([^\n]*!(?:(?:self::\$FOGSSH|\$ssh|\$this)->connect\(|[^\n]*->sftpConnect\(|self::_connect(?:Sftp)?\(|\$this->_openSession\(|\$open\))[^\n]*\{\n(.*?)^\1\}/ms',
             $code,
             $blocks
         );
@@ -1195,8 +1195,8 @@ namespace {
             }
         }
     }
-    // FOGPage 2, Snapin 3, and one in each of 12 other files.
-    $t->check("the search finds each caller: $shown", 17 === $shown);
+    // FOGPage 2, Snapin 4, and one in each of 12 other files.
+    $t->check("the search finds each caller: $shown", 18 === $shown);
 
     // ---- who else could write the table -----------------------------------------
     $named = trim((string)shell_exec('grep -rl nodeSshKnownKeys ' . escapeshellarg($web . 'src') . ' ' . escapeshellarg($web . 'service') . ' ' . escapeshellarg($web . 'lib')));

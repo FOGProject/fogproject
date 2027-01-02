@@ -88,6 +88,8 @@ try {
         (string)filter_input(INPUT_POST, 'mac')
     );
     $Host = FOGBase::$Host;
+    // The task checks are about the task that holds the token (#4576).
+    ReportToken::selectTaskForPost($Host);
 
     $rows = [];
     // A refusal is silent: no log line, no body. An undecodable body is

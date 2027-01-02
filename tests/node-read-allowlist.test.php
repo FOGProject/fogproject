@@ -324,7 +324,12 @@ foreach ($exemptList as $name => $why) {
         $fails[] = "EXEMPT $name has no reason";
     }
 }
-foreach (['nfsGroupMembers' => ['ngmPass', 'ngmKey'], 'hosts' => ['hostADPass', 'hostProductKey', 'hostSecToken', 'hostPubKey']] as $table => $cols) {
+// Read through reflection, so the list is a plain array to the analyzer.
+$listed = (array)(new \ReflectionClass(N::class))->getConstants()['TABLES'];
+if (!isset($listed['imageStorePlaces']) || isset($listed['imageStores'])) {
+    $fails[] = 'A node reads which folders are attached to one store, and not the stores (#4248)';
+}
+foreach (['imageStorePlaces' => ['ispStoreID'], 'nfsGroupMembers' => ['ngmPass', 'ngmKey'],'hosts' => ['hostADPass', 'hostProductKey', 'hostSecToken', 'hostPubKey']] as $table => $cols) {
     foreach ($cols as $col) {
         if (!N::masked($table, $col)) {
             $fails[] = "$table.$col is not masked";

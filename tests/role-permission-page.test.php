@@ -31,9 +31,16 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('role-permission-page');
 $db = FogTestHarness::fakeDb();
 // Task types 1, 2, 3 and 14. No type 9.
-$db->responder = static function ($sql) {
+/** @var bool $unread Whether the task types cannot be read. */
+$unread = false;
+$db->responder = static function ($sql) use ($db, &$unread) {
+    $db->error = false;
     if (false === strpos($sql, 'FROM `taskTypes`')) {
         return null;
+    }
+    if ($unread) {
+        $db->error = 'the read failed';
+        return false;
     }
     $rows = [];
     foreach ([1 => 'Deploy', 2 => 'Capture', 3 => 'Debug <b>', 14 => 'Wake-Up'] as $id => $name) {
@@ -107,6 +114,10 @@ if ('html' === ($argv[1] ?? '')) {
         $out[$name] = $draw('rolePermission', $held) . $draw('roleTaskType', $held);
     }
     $out['viewer'] = $draw('roleTaskType', ['tasktype.1'], ['role.view']);
+    // The task types cannot be read (#4504).
+    $unread = true;
+    Authorization::resetCache();
+    $out['unread'] = $draw('rolePermission', ['tasktype.*']) . $draw('roleTaskType', ['tasktype.*']);
     echo json_encode($out);
     FogTestHarness::markVerdict();
     exit(0);

@@ -48,7 +48,7 @@ class GroupPowerManagementManager extends FOGManagerController
      * runs this every tick against a table that is usually empty.
      *
      * @return array GroupPowerManagement objects, ascending by id
-     * @throws \RuntimeException when the query failed
+     * @throws \PDOException when the query failed
      */
     public function wakeGrants()
     {
@@ -57,14 +57,8 @@ class GroupPowerManagementManager extends FOGManagerController
             . "WHERE `gpmAction` = 'wol' ORDER BY `gpmID`"
         );
         if (false !== $res->error) {
-            throw new \RuntimeException(
-                sprintf(
-                    'Group power-management read failed: %s',
-                    // Without PDODB's debug tail: TaskScheduler writes this
-                    // message to its service log through outall().
-                    self::stripQueryDebug((string)$res->error)
-                )
-            );
+            // TaskScheduler writes this message to its service log.
+            throw self::statementRefused('Group power-management read failed: ');
         }
         $rows = (array)$res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $grants = [];

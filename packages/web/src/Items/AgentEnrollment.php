@@ -62,7 +62,8 @@ class AgentEnrollment extends FOGController
         'updated' => 'aeUpdated',
         'decided' => 'aeDecided',
         'decidedBy' => 'aeDecidedBy',
-        'decidedVia' => 'aeDecidedVia'
+        'decidedVia' => 'aeDecidedVia',
+        'decisionVersion' => 'aeDecisionVersion'
     ];
     /**
      * The required fields.

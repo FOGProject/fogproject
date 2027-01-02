@@ -94,6 +94,7 @@ final class StoreIdPass extends FOGBase
                 }
             }
             self::_readAgain($new);
+            StoreAttachments::run();
         } finally {
             // The queue runs next. A store that got its ID can be a folder of
             // another node too, and that answer is an old one.

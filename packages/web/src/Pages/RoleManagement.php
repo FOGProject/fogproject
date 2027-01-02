@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGPage;
+use FOG\Exception\ServerFault;
 use FOG\Items\Role;
 use FOG\Items\UserGroup;
 use FOG\Managers\RoleManager;
@@ -857,7 +858,12 @@ class RoleManagement extends FOGPage
         $perms = (array)$this->obj->get('permissions');
         $hasStar = in_array('*', $perms, true);
         $hasAll = $hasStar || in_array('tasktype.*', $perms, true);
-        $names = Authorization::taskTypeNames();
+        // Without the list, each grant looks like one of a removed type, and
+        // the script would post an empty list after its first save. So the
+        // tab then shows what it has and cannot be saved (#4504).
+        $names = Authorization::readTaskTypes();
+        $unreadable = null === $names;
+        $names = $names ?? [];
         $types = array_keys($names);
         foreach ($this->_taskTypeGrants() as $perm) {
             $typeID = (int)substr($perm, strlen('tasktype.'));
@@ -898,6 +904,11 @@ class RoleManagement extends FOGPage
                 . 'its type here, and the host, group or image Task '
                 . 'permission on the Permissions tab.')
             . '</p>';
+        if ($unreadable) {
+            echo '<div class="alert alert-warning" role="alert">'
+                . _('The task types could not be read, so they cannot be changed now. The role keeps the ones it has. Load the page again.')
+                . '</div>';
+        }
         if ($hasStar) {
             echo '<p class="text-muted">'
                 . _('This role has full access, so it can start every task '
@@ -916,7 +927,7 @@ class RoleManagement extends FOGPage
             false,
             -1,
             -1,
-            ($hasAll ? 'checked' : '') . ($hasStar ? ' disabled' : '')
+            ($hasAll ? 'checked' : '') . ($hasStar || $unreadable ? ' disabled' : '')
                 . self::fogNoField()
         );
         echo self::makeLabel(
@@ -925,7 +936,7 @@ class RoleManagement extends FOGPage
             _('All task types, including types added later')
         );
         echo '</div>';
-        echo '<p class="mb-0" id="role-tasktype-state" role="status"'
+        echo '<p class="mb-0' . ($unreadable ? ' d-none' : '') . '" id="role-tasktype-state" role="status"'
             . self::dataAttributes($state) . '>'
             . \Initiator::e(
                 strtr(
@@ -957,11 +968,13 @@ class RoleManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '<div class="card-footer">';
-        echo self::makeButton(
-            'tasktype-send',
-            _('Update'),
-            'btn btn-primary float-end'
-        );
+        if (!$unreadable) {
+            echo self::makeButton(
+                'tasktype-send',
+                _('Update'),
+                'btn btn-primary float-end'
+            );
+        }
         echo '</div>';
         echo '</div>';
         echo '</form>';
@@ -990,7 +1003,7 @@ class RoleManagement extends FOGPage
             echo '<td>'
                 . (
                     null === $name
-                    ? '<em>' . _('Removed task type') . '</em>'
+                    ? ($unreadable ? '#' . (int)$typeID : '<em>' . _('Removed task type') . '</em>')
                     : \Initiator::e($name)
                 )
                 . '</td>';
@@ -1004,7 +1017,7 @@ class RoleManagement extends FOGPage
         echo '</table>';
         // No buttons, and so no ticks: with full access every type is
         // allowed, and the post refuses a user who may not edit the role.
-        if (!$hasStar && self::mayPost('role', 'edit')) {
+        if (!$hasStar && !$unreadable && self::mayPost('role', 'edit')) {
             echo self::actionBox(
                 self::makeActionGroup(
                     [
@@ -1023,6 +1036,8 @@ class RoleManagement extends FOGPage
      *
      * Replaces the role's tasktype grants and nothing else. A full access
      * role is left alone: '*' already grants every type.
+     *
+     * @throws ServerFault when the task types cannot be read
      *
      * @return void
      */
@@ -1047,7 +1062,14 @@ class RoleManagement extends FOGPage
                 INPUT_POST,
                 ['tasktype' => ['flags' => FILTER_REQUIRE_ARRAY]]
             );
-            $valid = Authorization::taskTypeNames();
+            // With no list, every posted type would read as removed, and the
+            // save would clear the grants of the role (#4504).
+            $valid = Authorization::readTaskTypes();
+            if (null === $valid) {
+                throw new ServerFault(
+                    _('The task types could not be read, so nothing was saved. Try again.')
+                );
+            }
             foreach ((array)($posted['tasktype'] ?? []) as $perm) {
                 $typeID = (int)substr((string)$perm, strlen('tasktype.'));
                 // Only a type on this server. A box for a removed type

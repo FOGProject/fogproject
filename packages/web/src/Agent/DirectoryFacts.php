@@ -97,8 +97,8 @@ class DirectoryFacts extends FOGBase
      *
      * Upsert: one row per host, replaced in place. Reached only when the
      * server's hash for the block moved, so every call here is a real
-     * change in what the machine says about itself -- which is why the
-     * audit line is unconditional.
+     * change in what the machine says about itself -- which is why every
+     * save that worked writes the audit line.
      *
      * @param Host  $Host  the host the certificate bound
      * @param array $block the reported membership
@@ -149,7 +149,11 @@ class DirectoryFacts extends FOGBase
             self::niceDate()->setTimezone(self::storageTimeZone())
                 ->format('Y-m-d H:i:s')
         );
-        $Directory->save();
+        if (!$Directory->save()) {
+            // save() logged it. State::facts() asks again when a query
+            // failed (#4554).
+            return;
+        }
 
         // One renderable line, naming what the machine now says rather than
         // which fields moved: unlike an inventory row, this is three facts

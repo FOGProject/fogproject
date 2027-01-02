@@ -67,7 +67,8 @@ function signInHost()
             $taskImageID = 0,
             $diskSelect = false,
             $firmwareFirst = false,
-            ?int $archiveGeneration = null
+            ?int $archiveGeneration = null,
+            ?callable $guard = null
         ) {
             echo 'CREATOR=' . $username . "\n";
             return 'created';

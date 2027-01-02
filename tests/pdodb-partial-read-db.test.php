@@ -113,8 +113,10 @@ $t->check(
 );
 
 foreach ([1 => 'at its first row', 2 => 'after its first row', 3 => 'at its last row'] as $n => $when) {
+    $failed = PDODB::$failedQueries;
     $rows = $all($failsAt($n));
     $t->check("a read that fails $when gives no rows", !$rows);
+    $t->check('and is counted once', 1 === PDODB::$failedQueries - $failed);
     $t->check('and sets error', is_string($db->error) && '' !== $db->error);
     $t->check('and errorCode', 1242 === (int)$db->errorCode);
     $t->check('and lastErrorInfo', 1242 === (int)($db->lastErrorInfo[1] ?? 0));
@@ -126,6 +128,26 @@ foreach ([1 => 'at its first row', 2 => 'after its first row', 3 => 'at its last
         false === strpos($stripped, 'Error Code') && false === strpos($stripped, 'SELECT')
     );
 }
+// The time stamp of the log line can read the storage epoch through this same
+// object, when that read is due. It must not clear the error (#4586). The read
+// is made due after sqlerror(), whose own log line would take it.
+$due = new class () extends PDODB {
+    public function sqlerror()
+    {
+        $text = parent::sqlerror();
+        $next = FogTestHarness::getStatic('FOGBase', '_nextRead');
+        $next['storageEpoch'] = 0;
+        FogTestHarness::setStatic('FOGBase', '_nextRead', $next);
+        return $text;
+    }
+};
+FogTestHarness::setStatic('FOGBase', 'DB', $due);
+FogTestHarness::setStatic('DatabaseManager', 'DB', $due);
+$rows = $due->query($failsAt(2))->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+$t->check('a log line that reads the storage epoch leaves no rows', !$rows);
+$t->check('and keeps the error', !empty($due->error) && 1242 === (int)$due->errorCode);
+FogTestHarness::setStatic('FOGBase', 'DB', $db);
+FogTestHarness::setStatic('DatabaseManager', 'DB', $db);
 $t->check('the next good read clears error', 3 === count($all('SELECT `n` FROM `t`')) && false === $db->error);
 
 $db->query($failsAt(1))->fetch();

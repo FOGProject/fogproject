@@ -93,7 +93,7 @@ $harness = "namespace FOGTest;\n"
     . str_replace(
         // The capture point: publish $find to the fake Route, which is
         // called on the very next line of the real body.
-        "        \$myStorageNode = Route::getItem('storagenode', \$myStorageNodeID);",
+        "        \$myStorageNode = self::storageNodeItem(\$myStorageNodeID, \$why);",
         "        \$GLOBALS['capturedFind'] = \$find;\n"
         . "        \$myStorageNode = Route::getItem('storagenode', \$myStorageNodeID);",
         str_replace('protected function', 'public function', $method)
@@ -103,7 +103,7 @@ $harness = "namespace FOGTest;\n"
 if (false === strpos($harness, "\$GLOBALS['capturedFind'] = \$find;")) {
     fwrite(
         STDERR,
-        "FAIL: the Route::getItem() capture point was not found in the "
+        "FAIL: the storageNodeItem() capture point was not found in the "
         . "lifted method -- the harness would assert nothing.\n"
     );
     exit(1);

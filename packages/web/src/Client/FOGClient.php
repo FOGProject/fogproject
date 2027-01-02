@@ -14,6 +14,7 @@
 namespace FOG\Client;
 
 use FOG\Base\FOGBase;
+use FOG\Base\FOGPage;
 use FOG\Items\Host;
 use FOG\Managers\HostManager;
 use FOG\Router\Route;
@@ -195,10 +196,13 @@ abstract class FOGClient extends FOGBase
                 echo $this->send;
                 exit;
             }
+            // Any other message is the answer of a module, or a refusal.
+            $message = $e instanceof \PDOException
+                ? FOGPage::errorSentence($e)
+                : $e->getMessage();
             if (!self::$json) {
-                return print $e->getMessage();
+                return print $message;
             }
-            $message = $e->getMessage();
             $msg = preg_replace('/^#!?/', '', $message);
             $message = json_encode(
                 ['error' => $msg]

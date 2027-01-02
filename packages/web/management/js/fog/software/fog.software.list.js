@@ -66,6 +66,8 @@
                 },
                 targets: 5
             }
-        ]
+        ],
+        // The node is 'software' (#4518).
+        noun: 'software item'
     });
 })(jQuery);

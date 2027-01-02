@@ -13,6 +13,8 @@
  *    Retry-After, before its generic 500 branch.
  *  - Host::createImagePackage() answers 503 with Retry-After for it.
  *  - The OpenAPI document says so on the host and group task routes only.
+ *  - A lock that the database could not give for another reason answers the
+ *    same, and the log has the cause (#4501).
  *
  * Usage: php tests/multicast-port-lock-busy.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -72,7 +74,7 @@ $t->check(
         '/catch \(\\\\Exception \$e\) \{.*?\$newSession instanceof MulticastSession && \$newSession->isValid\(\)\) \{\s*\$newSession->destroy\(\);/s',
         $create
     )
-    && false !== strpos($create, "_('Unable to create association'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);\n                    }\n                    \$newSession = null;")
+    && false !== strpos($create, "_('Unable to create association'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);\n                        }\n                        \$newSession = null;")
 );
 
 // The document, built for real.
@@ -97,5 +99,78 @@ $t->check(
     'no other class documents it, and at least one other class was read',
     '' !== $other && false === strpos($other, 'port lock')
 );
+
+/**
+ * The raw connection, for the two questions of withPortLock(). GET_LOCK()
+ * answers $got, or throws when $got is an exception.
+ */
+class PortLockLink
+{
+    /** @var mixed */
+    public $got;
+    /** @var string */
+    private $_sql = '';
+
+    public function __construct($got)
+    {
+        $this->got = $got;
+    }
+
+    /** The database of FOGBase: withPortLock() asks it for the link and its name. */
+    public function link()
+    {
+        return $this;
+    }
+
+    public function dbName()
+    {
+        return 'fogtest';
+    }
+
+    public function prepare($sql)
+    {
+        $this->_sql = $sql;
+        return $this;
+    }
+
+    public function execute($params)
+    {
+        if ($this->got instanceof \Throwable) {
+            throw $this->got;
+        }
+        return true;
+    }
+
+    public function fetchColumn()
+    {
+        return false !== strpos($this->_sql, 'GET_LOCK') ? $this->got : '0';
+    }
+
+    public function closeCursor()
+    {
+        return true;
+    }
+}
+// Another request holds the lock, or the database fails. Both answer busy, and
+// only the failure is logged.
+foreach ([
+    'the lock is held' => ['0', []],
+    'the database fails' => [new \PDOException('the test breaks the link'), ['Multicast port lock: the test breaks the link']]
+] as $what => list($got, $due)) {
+    FogTestHarness::setStatic('FOGBase', 'DB', new PortLockLink($got));
+    $code = null;
+    $ran = false;
+    $lines = FogTestHarness::errorLogOf(static function () use (&$code, &$ran) {
+        try {
+            \FOG\Items\MulticastSession::withPortLock(static function () use (&$ran) {
+                $ran = true;
+            });
+        } catch (\Exception $e) {
+            $code = $e->getCode();
+        }
+    });
+    $t->check("$what: the answer is busy and the work does not run", \FOG\Items\MulticastSession::PORT_LOCK_BUSY === $code && !$ran);
+    $t->check("$what: the log lines [" . implode(' | ', $lines) . ']', $due === $lines);
+}
 
 $t->finish();

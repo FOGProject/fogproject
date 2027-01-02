@@ -356,7 +356,7 @@ class Setting extends FOGController
     {
         $where = ['name' => DebugSshKeys::SETTING];
         if (null !== $ids) {
-            // An empty id list would drop the id filter and match any row.
+            // No id names no row, so the query is not needed.
             if (count($ids) < 1) {
                 return null;
             }

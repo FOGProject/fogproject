@@ -626,7 +626,7 @@ $cases['pendingAgentsAjax approve: bounded, one enrollment out of scope, refused
     bcsPage(2, 'host', 'pendingAgentsAjax', ['approvepending' => 1], ['pending' => [1, 2]]), true, [], $all('agent', [1, 2]),
 ];
 $cases['pendingAgentsAjax approve: bounded, in-scope enrollment gets past the scope check'] = [
-    bcsPage(2, 'host', 'pendingAgentsAjax', ['approvepending' => 1], ['pending' => [1]]), 'past', [], $all('agent', [2]),
+    bcsPage(2, 'host', 'pendingAgentsAjax', ['approvepending' => 1], ['pending' => [1], 'hosts' => [1 => 1]]), 'past', [], $all('agent', [2]),
 ];
 $cases['pendingAgentsAjax deny: bounded, in-scope enrollment is denied'] = [
     bcsPage(2, 'host', 'pendingAgentsAjax', [], ['pending' => [1]]), false, $all('agent', [1]), $all('agent', [2]),

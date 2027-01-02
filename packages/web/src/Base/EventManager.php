@@ -371,10 +371,17 @@ class EventManager extends FOGBase
         // the only name a listener answers to -- a core hook under src/Hooks
         // is FOG\Hooks\<Class> and nothing else.
         $className = self::classFromDiscoveredFile($file);
-        if (!class_exists($className)) {
+        try {
+            if (!class_exists($className)) {
+                return false;
+            }
+            $defaults = (new \ReflectionClass($className))->getDefaultProperties();
+        } catch (\Throwable $e) {
+            // A parse error or a missing parent. Only core files come here, and
+            // a fault in one must not end every page (#4614).
+            self::logSkippedListener($className, $e);
             return false;
         }
-        $defaults = (new \ReflectionClass($className))->getDefaultProperties();
         return !empty($defaults['active']);
     }
     /**
