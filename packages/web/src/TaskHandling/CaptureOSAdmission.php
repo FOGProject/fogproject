@@ -71,20 +71,15 @@ final class CaptureOSAdmission extends FOGBase
                 if (is_array($stored) && $row['taskReportTokenHash'] !== ($stored['boot'] ?? null)) {
                     $stored = null;
                 }
-                // Until the capture starts, a change of the image needs a
-                // new decision, and a new report gives it. After the start,
-                // the files exist, and an edit of the image must not lose
-                // them.
-                if (is_array($stored) && true !== ($stored['admitted'] ?? false) && null !== $document
-                    && ($binding['auto'] !== ($stored['auto'] ?? null)
-                    || $binding['configuredOS'] !== ($stored['configuredOS'] ?? null))
-                ) {
-                    $stored = null;
-                }
                 if (is_array($stored)) {
-                    if (true === ($stored['admitted'] ?? false)) {
-                        unset($binding['auto'], $binding['configuredOS']);
+                    // An edit of the image does not stop a capture that
+                    // waits or runs: the operating system that a person
+                    // picks stays at the checkout. But an image with none
+                    // needs a decision that found one.
+                    if ($binding['auto'] && true !== ($stored['auto'] ?? false)) {
+                        return null;
                     }
+                    unset($binding['auto'], $binding['configuredOS']);
                     foreach ($binding as $key => $value) {
                         if ($value !== ($stored[$key] ?? null)) {
                             return null;
@@ -118,9 +113,10 @@ final class CaptureOSAdmission extends FOGBase
     }
 
     /**
-     * Whether the running boot of a task has a decision. Its checkout must
-     * then prove the disk, also when it does not say that it has one. The
-     * decision of an earlier boot does not count.
+     * Whether the running boot of a task started its capture with a decision.
+     * Its checkout must then prove the disk, also when it does not say that it
+     * has one. The decision of an earlier boot does not count, and neither
+     * does one whose answer never reached FOS.
      */
     public static function isBound(int $taskID): bool
     {
@@ -131,7 +127,7 @@ final class CaptureOSAdmission extends FOGBase
         $row = $query->fetch(\PDO::FETCH_ASSOC);
         $query->closeCursor();
         $stored = $row ? json_decode((string)$row['taskCaptureOS'], true) : null;
-        return is_array($stored) && '' !== (string)$row['taskReportTokenHash']
+        return is_array($stored) && true === ($stored['admitted'] ?? false) && '' !== (string)$row['taskReportTokenHash']
             && $row['taskReportTokenHash'] === ($stored['boot'] ?? null);
     }
 

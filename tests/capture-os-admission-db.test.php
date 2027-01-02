@@ -70,8 +70,8 @@ $t->check('a previously detected image retains its OS during recapture',
 $t->check('an unresolved web probe still refuses a recapture with detection enabled',
     null === CaptureOSAdmission::authorize(new Task(5), new Image(1), $token, '/dev/vda', '81', $unclear));
 $db->exec('UPDATE images SET imageDetectOS = 0, imageOSID = 9 WHERE imageID = 1');
-$t->check('an image policy change invalidates the admitted automatic choice',
-    null === CaptureOSAdmission::authorize($task, $image, $token, '/dev/vda', '81', null));
+$t->check('an edit of the image does not stop an automatic capture that waits',
+    $accepted === CaptureOSAdmission::authorize($task, $image, $token, '/dev/vda', '81', null));
 $manual = CaptureOSAdmission::authorize(new Task(2), new Image(1), $token, '/dev/vda', '81', $json);
 $t->check('a manual image keeps the configured OS', 9 === ($manual['osID'] ?? null));
 $t->check('a manual image gets separate detection facts', 50 === ($manual['detected']['osID'] ?? null));
@@ -95,13 +95,16 @@ $t->check('a restarted computer can capture again',
     50 === ($again['osID'] ?? null) && false === ($again['admitted'] ?? null));
 // A person edits the image before and after the capture starts.
 $db->exec('UPDATE images SET imageDetectOS = 0, imageOSID = 9 WHERE imageID = 1');
-$t->check('an edit before the capture starts asks for a new decision',
-    null === CaptureOSAdmission::authorize(new Task(6), new Image(1), $second, '/dev/vda', '9', null, true));
-$t->check('a new report in the same boot gives that decision',
-    9 === (CaptureOSAdmission::authorize(new Task(6), new Image(1), $second, '/dev/vda', '9', $json)['osID'] ?? null));
+$t->check('a decision that FOS did not use yet does not bind the checkout', !CaptureOSAdmission::isBound(6));
+$t->check('an edit before the capture starts does not stop it',
+    true === (CaptureOSAdmission::authorize(new Task(6), new Image(1), $second, '/dev/vda', '9', null, true)['admitted'] ?? null));
+$t->check('a capture that started is bound', CaptureOSAdmission::isBound(6));
+$db->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID, taskImageID, taskReportTokenHash)"
+    . " VALUES (7, 'task-7', 1, 1, 2, 1, '" . hash('sha256', $token) . "')");
+CaptureOSAdmission::authorize(new Task(7), new Image(1), $token, '/dev/vda', '81', $json);
 $db->exec('UPDATE images SET imageDetectOS = 1, imageOSID = NULL WHERE imageID = 1');
-CaptureOSAdmission::authorize(new Task(6), new Image(1), $second, '/dev/vda', '9', $json);
-CaptureOSAdmission::authorize(new Task(6), new Image(1), $second, '/dev/vda', '9', null, true);
+$t->check('a decision for a set system does not serve an image that has none',
+    null === CaptureOSAdmission::authorize(new Task(7), new Image(1), $token, '/dev/vda', '81', null, true));
 $db->exec('UPDATE images SET imageDetectOS = 0, imageOSID = 9 WHERE imageID = 1');
 $t->check('an edit after the capture starts does not refuse its checkout',
     true === (CaptureOSAdmission::authorize(new Task(6), new Image(1), $second, '/dev/vda', '9', null)['admitted'] ?? null));
