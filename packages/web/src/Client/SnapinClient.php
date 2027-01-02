@@ -131,7 +131,11 @@ class SnapinClient extends FOGClient
                 'error' => 'it'
             ];
         }
-        $Task = TaskOrder::snapinParent($SnapinJob, $Task);
+        // An older request may already have loaded the parent of an unbound
+        // job. Keep that identity when the parent leaves the live queue.
+        $legacy = !$Task->isValid() && !(int)$SnapinJob->get('taskID')
+            ? self::$Host->get('task') : $Task;
+        $Task = TaskOrder::snapinParent($SnapinJob, $legacy);
         if (!TaskOrder::mayHandOffSnapinJob($SnapinJob)) {
             return [
                 'error' => 'ns'
@@ -181,7 +185,7 @@ class SnapinClient extends FOGClient
         // client has nothing to run (#3447).
         $live = TaskOrder::withHosts(
             [(int)self::$Host->get('id')],
-            static function () use ($SnapinTaskManager, $SnapinJob): ?bool {
+            static function () use ($SnapinTaskManager, $SnapinJob, $Task): ?bool {
                 $host = new Host((int)self::$Host->get('id'));
                 $task = TaskOrder::next($host);
                 $job = $host->get('snapinjob');
@@ -192,7 +196,8 @@ class SnapinClient extends FOGClient
                     return false;
                 }
                 $state = TaskOrder::jobStarted($job) ? (int)$job->get('stateID') : self::getCheckedInState();
-                return $SnapinTaskManager->advance(TaskOrder::snapinParent($job, $task), $job, $state);
+                $parent = TaskOrder::snapinParent($job, $task->isValid() ? $task : $Task);
+                return $SnapinTaskManager->advance($parent, $job, $state);
             }
         );
         if (true !== $live) {
