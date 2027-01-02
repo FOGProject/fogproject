@@ -79,13 +79,15 @@ $unit2 = ['bundle', 'software', 'module', 'hardwaremodel', 'hardwaremanufacturer
     // Unit 4.
     'image', 'snapin',
     // Unit 5b.
-    'user', 'usergroup', 'role', 'site', 'storagenode'];
+    'user', 'usergroup', 'role', 'site', 'storagenode',
+    // Client certificates (#4440).
+    'certificate'];
 sort($unit2);
 $manifest0 = require $root . '/packages/web/commons/schema-expected.php';
 $t->check(
     'A: units 2 to 5b activate bundle, software, module, the hardware catalog, sync paths, five lookups,'
-    . ' groups, registration profiles, storage groups, images, snapins, users, user groups, roles, sites'
-    . ' and storage nodes',
+    . ' groups, registration profiles, storage groups, images, snapins, users, user groups, roles, sites,'
+    . ' storage nodes and certificates',
     $unit2 === $active
 );
 // Unit 5b: each column a restore writes (D8) and each yielding flag (D6)

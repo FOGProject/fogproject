@@ -3798,6 +3798,18 @@ class OpenAPI extends FOGBase
                         . 'every rule that has one.'
                 ]
             ],
+            'certificate' => [
+                'der' => [
+                    'description' => 'The certificate: one CA certificate as '
+                        . 'PEM text, or as DER in base64. The server answers '
+                        . 'DER in base64. A create must send it, and an edit '
+                        . 'cannot change it. Refused with a 400: a private '
+                        . 'key, more than one certificate, a certificate '
+                        . 'that has ended, one larger than 16 KiB, and one '
+                        . 'that is no CA and that another CA signed. A '
+                        . 'certificate that the server already has is a 409.'
+                ]
+            ],
             'hardwaremanufactureralias' => [
                 'alias' => [
                     'description' => 'Another spelling of the manufacturer '

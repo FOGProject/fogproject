@@ -40,6 +40,7 @@ class DeleteQuestionPage extends \FOG\Base\FOGPage
 
 $names = [
     'bundle' => 'bundle',
+    'certificate' => 'client certificate',
     'group' => 'group',
     'hardwaremanufacturer' => 'hardware manufacturer',
     'hardwaremodel' => 'hardware model',

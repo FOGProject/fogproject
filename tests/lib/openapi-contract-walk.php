@@ -63,6 +63,7 @@ require_once __DIR__ . '/openapi-contract-fixture.php';
 require_once __DIR__ . '/openapi-contract.php';
 require_once __DIR__ . '/prometheus-parser.php';
 require_once __DIR__ . '/openapi-contract-runner.php';
+require_once __DIR__ . '/certificate-maker.php';
 
 // The caller's $cfg, read by name so the dependency is explicit.
 $cfg = $GLOBALS['cfg'];
@@ -622,6 +623,10 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     // address (ADR 0076).
     if ('storagenode' === $class) {
         $body['replicationIP'] = '198.51.100.200';
+    }
+    // Only a real certificate is accepted (#4440).
+    if ('certificate' === $class) {
+        $body['der'] = base64_encode(certDer(certMake('Contract Walk CA')['pem']));
     }
     if (array_key_exists('slug', $body)) {
         $body['slug'] = $name;

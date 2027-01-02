@@ -301,6 +301,11 @@ class Audit extends FOGBase
     // not. The replicator writes it as MACHINE_ACTOR. The subject is the item;
     // the text names the node and the result.
     const SYNCPATH_SYNCNOW_ENDED = 'syncpath.syncnow.ended';
+    // A user uploaded a CA certificate, or gave one another name (#4440). The
+    // text has its SHA-256. The delete is certificate.deleted, from
+    // Recently Deleted.
+    const CERTIFICATE_UPLOADED = 'certificate.uploaded';
+    const CERTIFICATE_RENAMED = 'certificate.renamed';
     // The authSource of those service rows: the daemon that wrote them.
     const SOURCE_IMAGE_VERIFY = 'image-verify';
     const SOURCE_REPLICATOR = 'replicator';

@@ -2781,6 +2781,7 @@ abstract class FOGController extends FOGBase
      */
     const DESTROY_THROUGH_DELETEMASS = [
         'bundle',
+        'certificate',
         'group',
         'hardwaremanufacturer',
         'hardwaremodel',

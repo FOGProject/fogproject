@@ -42,6 +42,7 @@
  */
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
+require_once __DIR__ . '/lib/certificate-maker.php';
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP duplicate key model: FOG_TEST_DSN not set\n";
@@ -500,8 +501,14 @@ $clearLogs();
 // 5. One case per unique key of every REST class. ----------------------------
 // Values a model's own save() refuses the generated ones for. Fixed for both
 // rows: the generated value is only needed on the columns that collide.
+$certificates = [1 => certMake('One CA')['pem'], 2 => certMake('Two CA')['pem']];
 $overrides = [
     'BundleItem' => ['type' => 'snapin', 'state' => ''],
+    // A certificate is read from its bytes, so its sha256 collides only when
+    // both rows have the same one (#4440).
+    'Certificate' => ['der' => static function ($n, $keyColumns) use ($certificates) {
+        return $certificates[in_array('certSha256', $keyColumns, true) ? 1 : $n];
+    }],
     'GroupSoftwareAssociation' => ['state' => 'present'],
     // A model rule's source and mode are fixed values, and its other conditions
     // are a list, not text. The generated hardware model id of a host names no
@@ -531,6 +538,7 @@ $unreachable = ['Site.siteCatchAll' => 'siteCatchAll is not a Site field; the co
 // A key the model's own save() checks first and refuses, before any INSERT.
 // The REST create is then not a DuplicateKey but that refusal. Pinned too.
 $guarded = [
+    'Certificate.certSha256' => \InvalidArgumentException::class,
     'RegProfile.rpSlug' => \InvalidArgumentException::class,
     'SyncPath.spName' => \InvalidArgumentException::class,
     'SyncPath.spPath' => \InvalidArgumentException::class,
@@ -626,7 +634,7 @@ foreach (glob($fqcnDir . '/*.php') as $file) {
                 $value = array_key_exists($field, $overrides[$class] ?? [])
                     ? $overrides[$class][$field]
                     : $valueFor($colInfo[$column], $use);
-                $obj->set($field, $value);
+                $obj->set($field, $value instanceof \Closure ? $value($n, $keyColumns) : $value);
             }
 
             return $obj->plainInsert();

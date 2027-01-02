@@ -69,6 +69,7 @@ final class V2OpenAPI extends FOGBase
         'modules' => 'Client modules and where they are turned on.',
         'storage' => 'Storage groups, storage nodes and sync paths.',
         'software' => 'Software packages, bundles and their assignments.',
+        'certificates' => 'CA certificates for the computers.',
         'hardware' => 'Hardware manufacturers, models and the rules that match them.',
         'users' => 'Users, user groups, roles, sites and sign-in tracking.',
         'boot' => 'Boot menu entries, boot PINs, key sequences and registration profiles.',

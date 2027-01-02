@@ -172,7 +172,7 @@ class RecycleBinManagement extends FOGPage
                     // The restore checks this permission. It is '*' for a
                     // user, a role, a user group or a site (D3). It is also
                     // '*' for a plugin copy with a role or user group mapping.
-                    $restore = Authorization::can($row['restorePermission']);
+                    $restore = RecyclePolicy::mayRestore($type, $row['restorePermission']);
                     unset($row['restorePermission']);
                     $rows[] = $row + [
                         'node' => $entry['node'],

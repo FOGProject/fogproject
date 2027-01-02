@@ -1107,6 +1107,8 @@ class Authorization extends FOGBase
         'softwareassociation' => 'software',
         'groupsoftwareassociation' => 'software',
         'softwarestatus' => 'software',
+        // The CA certificates for the computers (#4440, ADR 0073).
+        'certificate' => 'certificate',
         // Bundles (#2707): the four classes share the one `bundle` node, as
         // the software classes share `software`. A grant row is gated on
         // bundle.* only, as groupsoftwareassociation is gated on software.*;
@@ -1321,6 +1323,7 @@ class Authorization extends FOGBase
             'snapin' => _('Snapins'),
             'software' => _('Software'),
             'bundle' => _('Bundles'),
+            'certificate' => _('Client Certificates'),
             'regprofile' => _('Quick Registration Profiles'),
             'hardwaremodel' => _('Hardware Models'),
             'winpe' => _('WinPE Boot Media'),
@@ -1374,6 +1377,7 @@ class Authorization extends FOGBase
     {
         return [
             'bundle' => _('named lists of software, snapins and printers'),
+            'certificate' => _('make computers trust a certificate authority (CA), which can then read their encrypted traffic'),
             'regprofile' => _('decide how a host that registers at boot is named, imaged and grouped'),
             'hardwaremodel' => _('name the kinds of machine, and the rules that give a host its model from its inventory'),
             'winpe' => _('upload the files a WinPE boot menu entry loads, and delete them'),
@@ -1526,6 +1530,11 @@ class Authorization extends FOGBase
             // printers. No schema step seeds it, as for `software`: only a
             // holder of '*' has it until an administrator grants it.
             'bundle' => ['view', 'create', 'edit', 'delete'],
+            // CA certificates (#4440, ADR 0073). A computer that trusts a CA
+            // accepts each site that the CA signs, so the owner of a CA can
+            // read its encrypted traffic. No schema step seeds it: only a
+            // holder of '*' has it until an administrator grants it.
+            'certificate' => ['view', 'create', 'edit', 'delete'],
             // Quick Registration Profiles (#2201). A profile decides how a
             // machine that boots with `regprofile=<slug>` is named, imaged
             // and grouped. No schema step seeds it, as for `software`: only a

@@ -6,6 +6,7 @@ bundle	groupbundleassociation	bundleID
 bundle	hardwaremodelbundleassociation	bundleID
 bundleassociation	(nothing)	
 bundleitem	(nothing)	
+certificate	(nothing)	
 filedeletequeue	(nothing)	
 group	groupassociation	groupID
 group	groupbundleassociation	groupID

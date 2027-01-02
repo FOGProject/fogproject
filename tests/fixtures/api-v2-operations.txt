@@ -5,6 +5,7 @@ DELETE /boot-pins/{id} BootPin_Delete
 DELETE /bundle-associations/{id} BundleAssociation_Delete
 DELETE /bundle-items/{id} BundleItem_Delete
 DELETE /bundles/{id} Bundle_Delete
+DELETE /certificates/{id} Certificate_Delete
 DELETE /file-deletions/{id} FileDeletion_Delete
 DELETE /group-bundle-associations/{id} GroupBundleAssociation_Delete
 DELETE /group-software-associations/{id} GroupSoftwareAssociation_Delete
@@ -76,6 +77,8 @@ GET /bundle-items BundleItem_List
 GET /bundle-items/{id} BundleItem_Get
 GET /bundles Bundle_List
 GET /bundles/{id} Bundle_Get
+GET /certificates Certificate_List
+GET /certificates/{id} Certificate_Get
 GET /file-deletions FileDeletion_List
 GET /file-deletions/{id} FileDeletion_Get
 GET /group-bundle-associations GroupBundleAssociation_List
@@ -238,6 +241,7 @@ PATCH /architectures/{id} Architecture_Patch
 PATCH /bundle-associations/{id} BundleAssociation_Patch
 PATCH /bundle-items/{id} BundleItem_Patch
 PATCH /bundles/{id} Bundle_Patch
+PATCH /certificates/{id} Certificate_Patch
 PATCH /file-deletions/{id} FileDeletion_Patch
 PATCH /group-bundle-associations/{id} GroupBundleAssociation_Patch
 PATCH /group-software-associations/{id} GroupSoftwareAssociation_Patch
@@ -311,6 +315,7 @@ POST /boot-pins BootPin_Create
 POST /bundle-associations BundleAssociation_Create
 POST /bundle-items BundleItem_Create
 POST /bundles Bundle_Create
+POST /certificates Certificate_Create
 POST /file-deletions FileDeletion_Create
 POST /file-deletions/{id}/actions/cancel FileDeletion_Cancel
 POST /group-bundle-associations GroupBundleAssociation_Create
@@ -398,6 +403,7 @@ PUT /architectures/{id} Architecture_Replace
 PUT /bundle-associations/{id} BundleAssociation_Replace
 PUT /bundle-items/{id} BundleItem_Replace
 PUT /bundles/{id} Bundle_Replace
+PUT /certificates/{id} Certificate_Replace
 PUT /file-deletions/{id} FileDeletion_Replace
 PUT /group-bundle-associations/{id} GroupBundleAssociation_Replace
 PUT /group-software-associations/{id} GroupSoftwareAssociation_Replace
