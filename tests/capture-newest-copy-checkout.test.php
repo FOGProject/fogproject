@@ -593,7 +593,7 @@ function newestCheckout($step = 'checkout')
     try {
         if ('checkIn' === $step) {
             // This fixture supplies the selected task to test storage admission.
-            $checkIn = new \ReflectionMethod(TaskQueue::class, '_checkInSelectedTask');
+            $checkIn = new \ReflectionMethod(\FOG\TaskHandling\TaskQueue::class, '_checkInSelectedTask');
             $checkIn->setAccessible(true);
             $checkIn->invoke($tq);
         } else {
