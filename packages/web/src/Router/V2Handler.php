@@ -59,6 +59,7 @@ final class V2Handler extends FOGBase
         'approve',
         'allowAgain',
         'setFirmwareMinimum',
+        'setBiosCredential',
         'uploadSnapinFiles',
         'importWim',
         'createWimEdition',

@@ -20,6 +20,7 @@ use FOG\Items\BootPin;
 use FOG\Items\HostFirmware;
 use FOG\TaskHandling\FosScreen;
 use FOG\Util\ImageGenerations;
+use FOG\Util\BiosCredential;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\StoredSecret;
 use FOG\Util\TokenIssueForm;
@@ -586,6 +587,7 @@ final class V2OpenAPI extends FOGBase
             'approve' => 'AgentEnrollmentApproval',
             'allowAgain' => 'AgentEnrollmentReopening',
             'setFirmwareMinimum' => 'FirmwareMinimumChange',
+            'setBiosCredential' => 'BiosCredentialChange',
             'importWim' => 'ImageWimImport',
             'createWimEdition' => 'ImageWimEditionCreate',
             'changeEngine' => 'ImageEngineChange',
@@ -600,6 +602,9 @@ final class V2OpenAPI extends FOGBase
         }
         if ('setFirmwareMinimum' === $op) {
             $operation['description'] = 'Requires hardwaremodel.edit and firmware.approve. A null version removes the minimum for that GUID.';
+        }
+        if ('setBiosCredential' === $op) {
+            $operation['description'] = 'Requires HTTPS, host.edit and bioscredential.manage in host scope. A null password removes the stored credential.';
         }
         if ('uploadSnapinFiles' === $op) {
             $operation['description'] = 'Name the multipart field `snapinFiles[]` to send several files, one part '
@@ -740,6 +745,7 @@ final class V2OpenAPI extends FOGBase
             'removeAgentSeat' => 'Remove the agent of one operating system from a host.',
             'getFirmwareMinimums' => 'List the firmware minimum versions for a hardware model.',
             'setFirmwareMinimum' => 'Set or remove the minimum version for one device GUID.',
+            'setBiosCredential' => 'Set or remove the BIOS supervisor password of a registered host.',
             'uploadSnapinFiles' => 'Put snapin files on the master node of the storage group.',
             'serverInformation' => 'Get the version and the facts of the server that answers.',
         ];
@@ -851,6 +857,10 @@ final class V2OpenAPI extends FOGBase
             case 'setFirmwareMinimum':
                 $out = ['204' => ['description' => 'The device minimum has been updated.']];
                 array_push($errors, '400', '404', '409');
+                break;
+            case 'setBiosCredential':
+                $out = ['204' => ['description' => 'The BIOS credential has been updated.']];
+                array_push($errors, '400', '404');
                 break;
             case 'replace':
             case 'patch':
@@ -1992,6 +2002,15 @@ final class V2OpenAPI extends FOGBase
                 ],
                 ['tasks']
             ),
+            'BiosCredentialChange' => self::_object([
+                'password' => [
+                    'type' => 'string',
+                    'nullable' => true,
+                    'format' => 'password',
+                    'writeOnly' => true,
+                    'maxLength' => BiosCredential::MAX_BYTES,
+                ],
+            ], ['password']),
             'TaskScreen' => self::_object(
                 [
                     'rows' => ['type' => 'integer', 'minimum' => 1, 'maximum' => FosScreen::MAX_ROWS],

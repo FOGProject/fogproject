@@ -787,4 +787,7 @@ return [
     // `work`, so Recently Deleted does not keep it. The table is new, so there
     // is nothing to sweep.
     ['child' => 'taskScreens', 'column' => 'tscTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
+
+    // A deleted host must not leave a password behind or restore it later.
+    ['child' => 'hostBiosCredentials', 'column' => 'hbcHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
 ];

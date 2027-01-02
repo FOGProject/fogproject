@@ -168,6 +168,7 @@ $mainFiles += [
     $web . 'src/TaskHandling/TaskQueue.php' => 'FOS check-in and check-out, main server',
     $web . 'src/Net/FosSecretsEndpoint.php' => 'an endpoint of the main server',
     $web . 'src/Util/DebugSshKeys.php' => 'service/hostinfo.php, main server',
+    $web . 'src/Util/BiosCredential.php' => 'host credential administration refuses the node before reading proxy settings',
     $web . 'src/Util/PasswordPolicy.php' => 'the password form of the web UI',
     $web . 'src/Util/FirmwareHold.php' => 'the FOS check-in, main server',
     // The pages of the web UI: no node serves a signed-in user.

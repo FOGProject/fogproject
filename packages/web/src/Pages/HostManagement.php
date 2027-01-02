@@ -29,6 +29,7 @@ use FOG\Assign\SoftwareGrid;
 use FOG\Audit\Audit;
 use FOG\Audit\PerformanceStats;
 use FOG\Auth\Authorization;
+use FOG\Auth\CSRF;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
@@ -75,6 +76,7 @@ use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Router\RouteAgent;
 use FOG\Router\RouteQuery;
+use FOG\Util\BiosCredential;
 use FOG\Util\FOGCron;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelAssignment;
@@ -8530,6 +8532,16 @@ class HostManagement extends FOGPage
             ]
         ];
 
+        if (BiosCredential::canManage($this->obj)) {
+            $tabData[] = [
+                'name' => _('BIOS Credentials'),
+                'id' => 'host-bios-credentials',
+                'generator' => function () {
+                    $this->_biosCredentials();
+                },
+            ];
+        }
+
         // Inventory
         $tabData[] = [
             'name' => _('Inventory Edits'),
@@ -8671,6 +8683,10 @@ class HostManagement extends FOGPage
     public function editPost()
     {
         global $tab;
+        if ('host-bios-credentials' === $tab) {
+            $this->_biosCredentialPost();
+            return;
+        }
         // The target lookup is a read that answers the button. It is not an
         // edit, so it skips the save path and its success hooks.
         if ('host-active-directory' === $tab
@@ -8754,6 +8770,81 @@ class HostManagement extends FOGPage
             }
         );
     }
+    private function _biosCredentials(): void
+    {
+        if (!BiosCredential::secureRequest()) {
+            echo '<p>' . \Initiator::e(_('BIOS credential management requires HTTPS.')) . '</p>';
+            return;
+        }
+        try {
+            $configured = BiosCredential::configured($this->obj);
+        } catch (\Throwable $e) {
+            echo '<p>' . \Initiator::e(_('BIOS credential status is unavailable.')) . '</p>';
+            return;
+        }
+        echo self::makeFormTag(
+            '',
+            'bios-credential-form',
+            self::makeTabUpdateURL('host-bios-credentials', (int)$this->obj->get('id')),
+            'post',
+            'application/x-www-form-urlencoded',
+            true
+        );
+        echo '<input type="hidden" name="_csrf" value="' . \Initiator::e(CSRF::token()) . '"' . self::fogNoField() . '>';
+        echo '<div class="card"><div class="card-body">';
+        echo '<p id="bios-credential-status">' . \Initiator::e(
+            $configured ? _('A BIOS supervisor password is stored.') : _('No BIOS supervisor password is stored.')
+        ) . '</p>';
+        echo '<label for="bios-supervisor-password" class="form-label">'
+            . \Initiator::e(_('New BIOS supervisor password')) . '</label>';
+        echo '<input id="bios-supervisor-password" name="bios_password" '
+            . 'class="form-control" type="password" autocomplete="new-password" maxlength="'
+            . BiosCredential::MAX_BYTES . '"' . self::fogNoField() . '>';
+        echo '</div><div class="card-footer">';
+        echo '<button class="btn btn-primary" type="submit" name="bios_action" value="set">'
+            . \Initiator::e(_('Save Password')) . '</button> ';
+        echo '<button class="btn btn-danger" type="submit" name="bios_action" value="remove"'
+            . ($configured ? '' : ' disabled') . '>'
+            . \Initiator::e(_('Remove Stored Password')) . '</button>';
+        echo '</div></div></form>';
+    }
+
+    private function _biosCredentialPost(): void
+    {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store');
+        try {
+            if (!BiosCredential::secureRequest()) {
+                http_response_code(403);
+                echo json_encode(['error' => _('BIOS credential management requires HTTPS.')]);
+                return;
+            }
+            $action = filter_input(INPUT_POST, 'bios_action');
+            $password = $action === 'set' ? filter_input(INPUT_POST, 'bios_password') : null;
+            if ($action !== 'remove' && ($action !== 'set' || !is_string($password))) {
+                throw new \InvalidArgumentException(_('Choose a BIOS credential action.'), 400);
+            }
+            $configured = BiosCredential::set($this->obj, $password);
+            echo json_encode([
+                'configured' => $configured,
+                'msg' => $configured ? _('A BIOS supervisor password is stored.') : _('No BIOS supervisor password is stored.'),
+            ]);
+        } catch (\Throwable $e) {
+            $messages = [
+                400 => _('Enter a valid BIOS supervisor password or choose Remove Stored Password.'),
+                403 => _('BIOS credential management is not allowed for this host.'),
+                404 => _('The registered host is unavailable.'),
+                503 => _('Could not update the BIOS credential. Check the stored-credential key and server status.'),
+            ];
+            $code = (int)$e->getCode();
+            $code = isset($messages[$code]) ? $code : 503;
+            http_response_code($code);
+            echo json_encode(['error' => $messages[$code]]);
+        }
+    }
+
     /**
      * The posted host selection, normalized once.
      *

@@ -285,7 +285,7 @@ $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'Im
     'ImageCaptureFacts', 'ImageCaptureFactsDisk', 'ImageCaptureFactsDiskPartition',
     'ImageCaptureFactsInput', 'ImageCaptureFactsDiskInput', 'ImageCaptureFactsDiskPartitionInput',
     'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported', 'ImageWimEditionCreate', 'ImageWimEditionCreated',
-    'FirmwareMinimum', 'FirmwareMinimumChange', 'FirmwareMinimumList',
+    'BiosCredentialChange', 'FirmwareMinimum', 'FirmwareMinimumChange', 'FirmwareMinimumList',
     'TaskScreen',
     'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged',
     'ImageEngineDelete', 'ImageEngineJob', 'ImageEngineJobAnswer', 'ImageEngineCanceled',

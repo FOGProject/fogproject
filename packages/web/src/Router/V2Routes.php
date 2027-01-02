@@ -524,6 +524,9 @@ final class V2Routes extends FOGBase
                 if ('host' === $class || 'group' === $class) {
                     $routes[] = self::_entry('POST', $one . '/tasks', 'task', $class, 'startTask', $group);
                 }
+                if ('host' === $class) {
+                    $routes[] = self::_entry('PUT', $one . '/bios-credential', 'update', $class, 'setBiosCredential', $group);
+                }
                 if ('storagegroup' === $class) {
                     $routes[] = self::_entry('POST', $one . '/snapin-files', 'uploadSnapinFiles', $class, 'uploadSnapinFiles', $group);
                 }

@@ -22,6 +22,7 @@ use FOG\Items\HardwareModelRule;
 use FOG\Items\Plugin;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\FirmwareCompliance;
+use FOG\Util\BiosCredential;
 use FOG\Util\ImagingEngine;
 use FOG\Util\UploadLimit;
 use FOG\Util\WimEdition;
@@ -787,6 +788,21 @@ final class V2Service extends FOGBase
     {
         $id = (int)$entity->get('id');
         switch ($op) {
+            case 'setBiosCredential':
+                if (!BiosCredential::secureRequest()) {
+                    throw new \RuntimeException(_('BIOS credential management requires HTTPS.'), 403);
+                }
+                if (!$entity instanceof \FOG\Items\Host || !BiosCredential::canManage($entity)) {
+                    throw new \RuntimeException(_('BIOS credential management is not allowed for this host.'), 403);
+                }
+                $given = RouteRequest::_requestObject();
+                if (array_keys(get_object_vars($given)) !== ['password']
+                    || ($given->password !== null && !is_string($given->password))
+                ) {
+                    throw new \InvalidArgumentException(_('Send only the BIOS password, or null to remove it.'), 400);
+                }
+                BiosCredential::set($entity, $given->password);
+                return [HTTPResponseCodes::HTTP_NO_CONTENT, null, ['Cache-Control: no-store']];
             case 'getFirmwareMinimums':
                 return [HTTPResponseCodes::HTTP_SUCCESS, ['minimums' => FirmwareCompliance::minimums($id)], []];
             case 'setFirmwareMinimum':
