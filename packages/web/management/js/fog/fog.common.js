@@ -5747,6 +5747,13 @@ $(document).on('mouseenter', '.fog-table-clip tbody td', function() {
   }
 });
 $.getSelectedIds = function(table) {
+  // The host list keeps off-page IDs on the table node. Other table
+  // implementations only need to provide the selected rows.
+  var tableApi = typeof table.table === 'function' && table.table(),
+    ids = tableApi && typeof tableApi.node === 'function' && $(tableApi.node()).data('fogSelectedIds');
+  if (ids) {
+    return Array.from(ids);
+  }
   var rows = table.rows({selected: true});
   return rows.ids().toArray();
 };
@@ -5831,9 +5838,12 @@ function fogMenuToggle(toggles, off) {
 // action in its menu is off, and a button that is off says what to select. A list
 // with no rows has nothing to select, so only a button's own hint shows there.
 function fogSyncActionBox(table) {
-  var box = $(table.table().container()).nextAll('.btn-actionbox[data-select-hint]').first(),
+  var tableApi = table.table(),
+    box = $(tableApi.container()).nextAll('.btn-actionbox[data-select-hint]').first(),
+    ids = box.length && typeof tableApi.node === 'function' && $(tableApi.node()).data('fogSelectedIds'),
     // No box: the table can be missing too, and then page.info() is undefined.
-    none = box.length && !table.rows({selected: true}).count() && table.page.info().recordsDisplay > 0;
+    none = box.length && !(ids ? ids.size : table.rows({selected: true}).count())
+      && table.page.info().recordsDisplay > 0;
   box.find('.dropdown-toggle-split').each(function() {
     var actions = $(this).siblings('.dropdown-menu').find('button.dropdown-item');
     if (actions.length) {
@@ -9381,6 +9391,8 @@ $(window).on('load', function() {
 
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
+  var clearSelection = opts.clearSelection;
+  delete opts.clearSelection;
   fogHostAssetColumns($(this), opts);
 
   // Idempotent; every grid calls this and only the first does any work.
@@ -9637,7 +9649,13 @@ $.fn.registerTable = function(onSelect, opts) {
         selectorModifier: {search: 'applied'},
         text: '<i class="far fa-square-check"></i> Select All'
       },
-      {
+      clearSelection ? {
+        name: 'fogDeselectAll',
+        className: 'buttons-select-none',
+        enabled: false,
+        text: '<i class="far fa-square"></i> Deselect All',
+        action: clearSelection
+      } : {
         extend: 'selectNone',
         text: '<i class="far fa-square"></i> Deselect All'
       },

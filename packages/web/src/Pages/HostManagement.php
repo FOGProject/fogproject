@@ -79,6 +79,7 @@ use FOG\Util\FOGCron;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
+use FOG\Util\HostListSelection;
 use FOG\Util\MassEdit;
 use FOG\Util\PeerExportOrigin;
 use FOG\Util\SharedHostValues;
@@ -99,6 +100,117 @@ use FOG\Webhook\EntityEvents;
  */
 class HostManagement extends FOGPage
 {
+    /**
+     * Adds the identifier dialog to the normal host list.
+     *
+     * @return void
+     */
+    public function index(...$args)
+    {
+        parent::index(...$args);
+        if (false === self::$showhtml || self::$ajax || !Authorization::can('host.view')) {
+            return;
+        }
+        [$other1, $other2] = self::otherTagLabels();
+        $options = '';
+        foreach ([
+            'name' => _('Hostname'),
+            'mac' => _('MAC address'),
+            'serial' => _('System serial number'),
+            'asset' => _('Chassis asset tag'),
+            'other1' => $other1,
+            'other2' => $other2,
+        ] as $type => $label) {
+            $options .= '<option value="' . $type . '">' . \Initiator::e($label) . '</option>';
+        }
+        $title = _('Select from a list');
+        $texts = self::dataAttributes([
+            'selected' => _('Selected hosts: %d'),
+            'found' => _('Found'),
+            'not-found' => _('Not found'),
+            'ambiguous' => _('Ambiguous'),
+            'duplicate' => _('Duplicate'),
+            'failed' => _('Could not resolve the host identifiers.'),
+        ]);
+        echo self::makeButton(
+            'openHostListSelection',
+            $title,
+            'btn btn-secondary d-none',
+            'aria-haspopup="dialog"'
+        );
+        echo '<span id="host-selection-count" class="d-none text-body-secondary" role="status"></span>';
+        echo self::makeModal(
+            'hostListSelection',
+            '<h5 class="modal-title" id="hostListSelectionTitle">' . \Initiator::e($title) . '</h5>',
+            '<div id="hostListSelectionText"' . $texts . '>'
+            . '<label class="form-label" for="hostIdentifierType">' . _('Identifier type') . '</label>'
+            . '<select class="form-select mb-3" id="hostIdentifierType">' . $options . '</select>'
+            . '<label class="form-label" for="hostIdentifiers">' . _('Identifiers') . '</label>'
+            . '<textarea class="form-control" id="hostIdentifiers" rows="6" spellcheck="false"'
+            . ' aria-describedby="hostIdentifierHelp"></textarea>'
+            . '<p class="form-text" id="hostIdentifierHelp">'
+            . sprintf(
+                _('Scan or paste one identifier per line. Maximum %d identifiers and 64 KiB.'),
+                HostListSelection::MAX_LINES
+            )
+            . '</p>'
+            . '<p>' . _('Applying results adds to the current selection, including across pages and filters.') . '</p>'
+            . '<div id="hostSelectionError" class="alert alert-danger d-none" role="alert"></div>'
+            . '<div class="table-responsive d-none" id="hostSelectionPreview">'
+            . '<table class="table table-sm"><thead><tr>'
+            . '<th scope="col">' . _('Identifier') . '</th>'
+            . '<th scope="col">' . _('Hostname') . '</th>'
+            . '<th scope="col">' . _('Result') . '</th>'
+            . '</tr></thead><tbody></tbody></table></div></div>',
+            self::makeButton(
+                'closeHostListSelection',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton('resolveHostIdentifiers', _('Preview matches'), 'btn btn-secondary')
+            . self::makeButton('applyHostMatches', _('Add found hosts'), 'btn btn-primary', 'disabled'),
+            '',
+            'default',
+            'modal-lg modal-dialog-scrollable'
+        );
+    }
+
+    /**
+     * This read-only lookup needs host.view, like every get* host sub.
+     *
+     * @return void
+     */
+    public function getHostListSelection()
+    {
+        $this->_postOnlyRefusal();
+    }
+
+    /**
+     * Resolves a batch through the management dispatch and CSRF check.
+     *
+     * @return void
+     */
+    public function getHostListSelectionPost()
+    {
+        $type = filter_input(INPUT_POST, 'type');
+        $input = filter_input(INPUT_POST, 'identifiers');
+        try {
+            if (!is_string($type) || !is_string($input)) {
+                throw new \InvalidArgumentException(_('Send an identifier type and a list of identifiers.'));
+            }
+            $results = HostListSelection::resolve($type, $input);
+        } catch (\InvalidArgumentException $e) {
+            $this->_jsonExit(HTTPResponseCodes::HTTP_BAD_REQUEST, ['error' => $e->getMessage()]);
+        } catch (\RuntimeException $e) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                ['error' => _('Could not resolve the host identifiers.')]
+            );
+        }
+        $this->_jsonExit(HTTPResponseCodes::HTTP_SUCCESS, ['results' => $results]);
+    }
+
     /**
      * The node that uses this class.
      *
