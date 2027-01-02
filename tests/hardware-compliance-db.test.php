@@ -3,6 +3,7 @@
 use FOG\Db\SchemaReconciler;
 use FOG\Items\Inventory;
 use FOG\Items\User;
+use FOG\Service\NodeWrites;
 use FOG\Util\HardwareCompliance;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -174,6 +175,21 @@ $tests->check('deleting a native model clears the host model, removes its link a
     'intval',
     array_column(HardwareCompliance::attachments($base), 'id')
 ));
+
+FogTestHarness::setStatic(NodeWrites::class, '_node', true);
+try {
+    $tests->check('storage nodes refuse profile and assignment writes before the transaction',
+        !HardwareCompliance::canEdit() && !HardwareCompliance::canAssign('group')
+        && $testRefusal(403, static function () use ($profile): void {
+            HardwareCompliance::save(0, 0, 'Node profile', $profile('link', 'min', '1000'));
+        }) && $testRefusal(403, static function () use ($id): void {
+            HardwareCompliance::retire($id, 1);
+        }) && $testRefusal(403, static function () use ($id): void {
+            HardwareCompliance::assign($id, 'group', 10, false);
+        }));
+} finally {
+    FogTestHarness::setStatic(NodeWrites::class, '_node', null);
+}
 
 $pdo->exec("INSERT INTO users (uId, uName, uPass) VALUES (2, 'scoped', 'fixture')");
 $pdo->exec("INSERT INTO sites (siteID, siteName) VALUES (1, 'Visible'), (2, 'Other')");

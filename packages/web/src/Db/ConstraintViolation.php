@@ -48,7 +48,7 @@ class ConstraintViolation extends FOGBase
      *
      * Bounded, not a parallel copy of the schema: only a RESTRICT
      * relationship can refuse a delete -- CASCADE and SET NULL both succeed
-     * -- so only the fifteen tables on either side of one can ever appear
+     * -- so only tables on either side of one can ever appear
      * here. A table missing from the list degrades to its own name, which is
      * ugly but never wrong.
      *
@@ -80,6 +80,9 @@ class ConstraintViolation extends FOGBase
         // A model with firmware minimums requires their explicit removal (#3148).
         'hardwareModelFirmwareMinimums' => 'firmware minimum',
         'hardwareModels' => 'hardware model',
+        // A published revision keeps its profile for audit (#4670).
+        'hardwareComplianceRevisions' => 'hardware compliance revision',
+        'hardwareComplianceProfiles' => 'hardware compliance profile',
         // hardwareModelBundleAssoc.hmbaOSID is RESTRICT (#3178): an OS that
         // a model's bundle grant names cannot be deleted.
         'hardwareModelBundleAssoc' => 'hardware model bundle grant',

@@ -94,6 +94,7 @@ const WIDENED = [
     'web/src/TaskHandling/TaskQueue.php' => [19, false, 'FOS check-in and check-out on the main server (web=), including pending and decided firmware verification in the task log. Registered firmware checkout refuses storage nodes before ending the task'],
     'web/src/Util/FirmwareAfterDeploy.php' => [3, false, 'the firmware task or schedule after a deploy, and its mark, from TaskQueue, TaskError and TaskScheduler, main server'],
     'web/src/Util/FirmwareCompliance.php' => [3, false, 'the hardware model minimum writer refuses storage nodes before opening the audit transaction'],
+    'web/src/Util/HardwareCompliance.php' => [5, false, 'profile saves, removals and assignments refuse storage nodes before opening a write transaction'],
     'web/src/Util/FirmwareObservation.php' => [1, false, 'the task observation and its refusal, under a main-server task lock'],
     'web/src/Net/ContentToken.php' => [1, false, 'stores read, report and upload token hashes in hostinfo.php, main server'],
     'web/src/Net/UploadToken.php' => [2, false, 'binds an upload token to an address and marks a later call in hostinfo.php, main server'],

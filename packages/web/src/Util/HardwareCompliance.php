@@ -12,6 +12,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\Group;
 use FOG\Router\V2Name;
+use FOG\Service\NodeWrites;
 
 /**
  * Native policy storage and scope-filtered report inputs.
@@ -28,10 +29,17 @@ final class HardwareCompliance extends FOGBase
 
     public static function canEdit(): bool
     {
-        return Authorization::can('hardwaremodel.edit')
+        return !NodeWrites::active() && Authorization::can('hardwaremodel.edit')
             && null === Authorization::scopedObjectIDs('host')
             && null === Authorization::scopedObjectIDs('group')
             && null === Authorization::scopedObjectIDs('hardwaremodel');
+    }
+
+    public static function canAssign(string $type): bool
+    {
+        return !NodeWrites::active() && isset(self::TARGETS[$type])
+            && Authorization::can($type . '.edit')
+            && ('group' === $type || self::canEdit());
     }
 
     /**
@@ -215,9 +223,7 @@ final class HardwareCompliance extends FOGBase
 
     public static function assign(int $profile, string $type, int $target, bool $attach): void
     {
-        if (!isset(self::TARGETS[$type]) || !Authorization::can($type . '.edit')
-            || ('hardwaremodel' === $type && !self::canEdit())
-        ) {
+        if (!self::canAssign($type)) {
             throw new \RuntimeException(_('You cannot change this hardware compliance assignment.'), 403);
         }
         self::$DB->transaction(static function () use ($profile, $type, $target, $attach): void {

@@ -313,7 +313,7 @@ class Hardware_Compliance extends ReportManagement
 
     private function reportTable(array $hosts, int $count, int $page, int $pages, array $filters): void
     {
-        echo '<div class="table-responsive"><table class="table table-striped"><thead><tr>';
+        echo '<div class="table-responsive"><table id="hardware-compliance-table" class="table table-striped"><thead><tr>';
         foreach (self::heads() as $head) {
             echo '<th scope="col">' . \Initiator::e($head) . '</th>';
         }
@@ -445,7 +445,7 @@ class Hardware_Compliance extends ReportManagement
             echo '<div class="d-flex flex-wrap gap-2 align-items-center mb-2">'
                 . \Initiator::e($target['name']);
             $type = (string)$target['type'];
-            if (Authorization::can($type . '.edit') && ('group' === $type || HardwareCompliance::canEdit())) {
+            if (HardwareCompliance::canAssign($type)) {
                 self::postForm(['action' => 'detach', 'profile' => $profile, 'type' => $type, 'target' => $target['id']]);
                 self::submit(_('Detach'));
                 echo '</form>';
@@ -453,7 +453,7 @@ class Hardware_Compliance extends ReportManagement
             echo '</div>';
         }
         foreach (['group' => _('Group'), 'hardwaremodel' => _('Hardware Model')] as $type => $label) {
-            if (!Authorization::can($type . '.edit') || ('group' !== $type && !HardwareCompliance::canEdit())) {
+            if (!HardwareCompliance::canAssign($type)) {
                 continue;
             }
             self::postForm(['action' => 'attach', 'profile' => $profile, 'type' => $type]);
