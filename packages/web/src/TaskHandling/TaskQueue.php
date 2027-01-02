@@ -784,7 +784,10 @@ class TaskQueue extends TaskingElement
             $CaptureNode = $BootNode = null;
             if ($this->imagingTask && $this->Task->isCapture()) {
                 $osPhase = (string)self::requestParam('captureos');
-                if ($this->Image->detectsOS() || '' !== $osPhase) {
+                // As at the checkout: an image with an operating system needs
+                // no report, also when a person turned the detection on while
+                // this capture waited.
+                if (($this->Image->detectsOS() && (int)$this->Image->get('osID') < 1) || '' !== $osPhase) {
                     if (!in_array($osPhase, ['prepare', 'admit'], true)
                         || $runner !== ImagingEngine::RUNNER_FOS
                         || (int)self::requestParam('capturetask') !== (int)$this->Task->get('id')

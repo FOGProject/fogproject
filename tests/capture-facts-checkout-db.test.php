@@ -434,6 +434,8 @@ $t->check("a capture whose image lost its system lands with the one it was captu
     '##' === trim($landed['body']) && 50 === $storedOS($id)[0] && 5 === $storedOS($id)[2]);
 $id = $add();
 $pdo->exec("UPDATE images SET imageDetectOS = 1, imageOSID = 50 WHERE imageID = $id");
+$waiting = $request('checkin', $id);
+$t->check("nor does it stop one that waits ({$waiting['body']})", false === strpos($waiting['body'], '##@FAIL'));
 $landed = $checkout($id);
 $t->check("the detection turned on during a plain capture does not lose it ({$landed['body']})",
     '##' === trim($landed['body']) && 50 === $storedOS($id)[0] && 5 === $storedOS($id)[2]);
