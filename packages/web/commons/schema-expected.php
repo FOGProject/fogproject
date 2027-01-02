@@ -357,11 +357,11 @@ return [
             ],
         ],
         'bundleItems' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `bundleItems` ( `biID` int(11) NOT NULL AUTO_INCREMENT, `biBundleID` int(11) NOT NULL, `biType` varchar(10) NOT NULL, `biItemID` int(11) NOT NULL, `biSequence` int(11) NOT NULL DEFAULT 0, `biState` varchar(8) DEFAULT NULL, PRIMARY KEY (`biID`), UNIQUE KEY `biBundleTypeItem` (`biBundleID`,`biType`,`biItemID`), KEY `biItemType` (`biItemID`,`biType`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `bundleItems` ( `biID` int(11) NOT NULL AUTO_INCREMENT, `biBundleID` int(11) NOT NULL, `biType` varchar(16) NOT NULL, `biItemID` int(11) NOT NULL, `biSequence` int(11) NOT NULL DEFAULT 0, `biState` varchar(8) DEFAULT NULL, PRIMARY KEY (`biID`), UNIQUE KEY `biBundleTypeItem` (`biBundleID`,`biType`,`biItemID`), KEY `biItemType` (`biItemID`,`biType`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'biID' => 'int(11) NOT NULL',
                 'biBundleID' => 'int(11) NOT NULL',
-                'biType' => 'varchar(10) NOT NULL',
+                'biType' => 'varchar(16) NOT NULL',
                 'biItemID' => 'int(11) NOT NULL',
                 'biSequence' => 'int(11) NOT NULL DEFAULT 0',
                 'biState' => 'varchar(8) DEFAULT NULL',
@@ -375,6 +375,14 @@ return [
                 'bDescription' => 'longtext DEFAULT NULL',
                 'bCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
                 'bCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
+            ],
+        ],
+        'certificateAssoc' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `certificateAssoc` ( `caID` int(11) NOT NULL AUTO_INCREMENT, `caHostID` int(11) NOT NULL, `caCertificateID` int(11) NOT NULL, PRIMARY KEY (`caID`), UNIQUE KEY `caHostCertificate` (`caHostID`,`caCertificateID`), KEY `caCertificateID` (`caCertificateID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'caID' => 'int(11) NOT NULL',
+                'caHostID' => 'int(11) NOT NULL',
+                'caCertificateID' => 'int(11) NOT NULL',
             ],
         ],
         'certificates' => [
@@ -542,6 +550,14 @@ return [
                 'gbaGroupID' => 'int(11) NOT NULL',
                 'gbaBundleID' => 'int(11) NOT NULL',
                 'gbaSequence' => 'int(11) NOT NULL DEFAULT 0',
+            ],
+        ],
+        'groupCertificateAssoc' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `groupCertificateAssoc` ( `gcaID` int(11) NOT NULL AUTO_INCREMENT, `gcaGroupID` int(11) NOT NULL, `gcaCertificateID` int(11) NOT NULL, PRIMARY KEY (`gcaID`), UNIQUE KEY `gcaGroupCertificate` (`gcaGroupID`,`gcaCertificateID`), KEY `gcaCertificateID` (`gcaCertificateID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'gcaID' => 'int(11) NOT NULL',
+                'gcaGroupID' => 'int(11) NOT NULL',
+                'gcaCertificateID' => 'int(11) NOT NULL',
             ],
         ],
         'groupMembers' => [

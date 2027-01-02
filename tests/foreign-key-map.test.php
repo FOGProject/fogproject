@@ -383,6 +383,12 @@ $expected = [
     'imageOnNode.ionNodeID',
     'imageOnNode.ionPathID',
     'softwareCache.scSoftwareID',
+    // Group 47 -- the certificate grants (#4440). Same CASCADE reasoning as
+    // group 9: a grant is meaningless once either end is gone.
+    'certificateAssoc.caHostID',
+    'certificateAssoc.caCertificateID',
+    'groupCertificateAssoc.gcaGroupID',
+    'groupCertificateAssoc.gcaCertificateID',
     // Group 10 -- modules, the third declarative grant. Same CASCADE
     // reasoning as group 9.
     'groupModuleAssoc.gmaGroupID',
