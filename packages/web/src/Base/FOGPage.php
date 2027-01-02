@@ -100,7 +100,7 @@ abstract class FOGPage extends FOGBase
     const LIST_ADD_NODES = [
         'host', 'group', 'image', 'snapin', 'printer', 'software', 'bundle',
         'user', 'usergroup', 'role', 'site', 'storagegroup', 'storagenode',
-        'syncpath', 'regprofile', 'winpe', 'ipxe'
+        'syncpath', 'regprofile', 'winpe', 'ipxe', 'certificate'
     ];
     /**
      * The user preference with the sections of the side menu that the user
@@ -311,6 +311,7 @@ abstract class FOGPage extends FOGBase
         'snapin',
         'software',
         'bundle',
+        'certificate',
         'regprofile',
         'hardwaremodel',
         'hardwaremanufacturer',
@@ -733,6 +734,12 @@ abstract class FOGPage extends FOGBase
             'bundle' => [
                 _('Bundles'),
                 'fas fa-boxes-stacked'
+            ],
+            // The CA certificates for the computers (#4440). Gated on
+            // certificate.view by the permission filter below.
+            'certificate' => [
+                _('Client Certificates'),
+                'fas fa-certificate'
             ],
             // Firmware release approval (#2457, phase 3).
             'firmware' => [
@@ -1394,7 +1401,7 @@ abstract class FOGPage extends FOGBase
                 'label' => _('Agent'),
                 'nodes' => [
                     'service', 'module', 'bundle', 'software', 'snapin',
-                    'printer', 'client',
+                    'printer', 'certificate', 'client',
                 ],
             ],
             // The Logging group renders at its first present child.
@@ -1876,6 +1883,9 @@ abstract class FOGPage extends FOGBase
             case 'bundle':
                 return ['list' => _('List All Bundles'),
                         'add' => _('Create New Bundle')];
+            case 'certificate':
+                return ['list' => _('List All Client Certificates'),
+                        'add' => _('Create New Client Certificate')];
             case 'storagegroup':
                 // Overview first, as for hosts, groups, images and snapins.
                 // storagegroup.view.
@@ -4972,6 +4982,8 @@ abstract class FOGPage extends FOGBase
         switch (strtolower($node)) {
             case 'bundle':
                 return _('Confirm you would like to delete this bundle');
+            case 'certificate':
+                return _('Confirm you would like to delete this client certificate');
             case 'group':
                 return _('Confirm you would like to delete this group');
             case 'hardwaremanufacturer':

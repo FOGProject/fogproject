@@ -377,6 +377,24 @@ return [
                 'bCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
             ],
         ],
+        'certificates' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `certificates` ( `certID` int(11) NOT NULL AUTO_INCREMENT, `certName` varchar(250) NOT NULL, `certDescription` longtext DEFAULT NULL, `certKind` enum(\'root\',\'intermediate\') NOT NULL DEFAULT \'root\', `certSubject` varchar(1000) NOT NULL DEFAULT \'\', `certIssuer` varchar(1000) NOT NULL DEFAULT \'\', `certSerial` varchar(250) NOT NULL DEFAULT \'\', `certSha256` char(64) NOT NULL DEFAULT \'\', `certValidFrom` datetime DEFAULT NULL, `certValidTo` datetime DEFAULT NULL, `certDer` text NOT NULL, `certCreatedBy` varchar(50) NOT NULL DEFAULT \'\', `certCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`certID`), UNIQUE KEY `certName` (`certName`), UNIQUE KEY `certSha256` (`certSha256`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'certID' => 'int(11) NOT NULL',
+                'certName' => 'varchar(250) NOT NULL',
+                'certDescription' => 'longtext DEFAULT NULL',
+                'certKind' => 'enum(\'root\',\'intermediate\') NOT NULL DEFAULT \'root\'',
+                'certSubject' => 'varchar(1000) NOT NULL DEFAULT \'\'',
+                'certIssuer' => 'varchar(1000) NOT NULL DEFAULT \'\'',
+                'certSerial' => 'varchar(250) NOT NULL DEFAULT \'\'',
+                'certSha256' => 'char(64) NOT NULL DEFAULT \'\'',
+                'certValidFrom' => 'datetime DEFAULT NULL',
+                'certValidTo' => 'datetime DEFAULT NULL',
+                'certDer' => 'text NOT NULL',
+                'certCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
+                'certCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
+            ],
+        ],
         'contentTransfers' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `contentTransfers` ( `ctID` int(11) NOT NULL AUTO_INCREMENT, `ctTokenHash` char(64) NOT NULL, `ctImageID` int(11) NOT NULL, `ctGeneration` int(11) NOT NULL, `ctNodeID` int(11) NOT NULL, `ctAPITokenID` int(11) NOT NULL, `ctExpires` datetime NOT NULL, `ctCreated` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`ctID`), UNIQUE KEY `ctTokenHash` (`ctTokenHash`), KEY `ctImageID` (`ctImageID`), KEY `ctNodeID` (`ctNodeID`), KEY `ctAPITokenID` (`ctAPITokenID`), KEY `ctExpires` (`ctExpires`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

@@ -380,6 +380,8 @@ class Route extends FOGBase
      */
     const CREATE_ONLY_FIELDS = [
         'multicastsession' => ['siteID'],
+        // The certificate of an entry never changes (ADR 0073).
+        'certificate' => ['der'],
     ];
     /**
      * The host id RouteTasking::_rowHosts() names for a row it cannot trace to any host: a
@@ -865,6 +867,19 @@ class Route extends FOGBase
         'storagenode' => [
             'tlsPin',
         ],
+        // FOG reads these from the certificate (ADR 0073). A caller choosing
+        // one could show another fingerprint than the computers get.
+        'certificate' => [
+            'kind',
+            'subject',
+            'issuer',
+            'serial',
+            'sha256',
+            'validFrom',
+            'validTo',
+            'createdBy',
+            'createdTime',
+        ],
         // A site child session and the node that sends it (#2892). Only
         // MulticastSession::childFor() makes one, under the port lock and
         // the UNIQUE(msParentID, msNodeID) key. A caller setting them, over
@@ -1118,6 +1133,7 @@ class Route extends FOGBase
     public static $validClasses = [
         'agentwake',
         'architecture',
+        'certificate',
         'filedeletequeue',
         'group',
         'groupassociation',

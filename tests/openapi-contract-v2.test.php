@@ -45,6 +45,7 @@ require_once __DIR__ . '/lib/openapi-contract.php';
 require_once __DIR__ . '/lib/openapi-contract-runner.php';
 require_once __DIR__ . '/lib/api-v2-fixture.php';
 require_once __DIR__ . '/lib/v2-http-stub.php';
+require_once __DIR__ . '/lib/certificate-maker.php';
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     if ('' !== (string)getenv('CFW_PKI')) {
@@ -414,6 +415,10 @@ $writes = static function ($base, $class, array $verbs) use ($send, $names, $not
     $create = in_array('post', $verbs, true);
     $delete = in_array('delete', $verbs, true);
     $body = (V2W_WRITE_ONLY[$base] ?? []) + array_intersect_key($row, array_flip($names($class . 'Create')));
+    // Only a real certificate is accepted (#4440).
+    if ('/certificates' === $base) {
+        $body['der'] = base64_encode(certDer(certMake('Contract Walk CA')['pem']));
+    }
     if ($delete) {
         $gone = yield from $send('DELETE', $one, $row['id']);
         if (409 === $gone['status'] && $create && isset($body['name'])) {

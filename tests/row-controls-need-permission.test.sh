@@ -62,6 +62,7 @@ function jquery(page, answer) {
         return el;
     };
     $.escapeHtml = String;
+    $.openNamedTab = () => {};
     $.escapedColumn = (data) => ({data, render: (d) => String(d)});
     $.fn = {dataTable: {render: {text: () => String}}};
     $.map = (list, fn) => list.map((v, i) => fn(v, i));

@@ -884,10 +884,4 @@
     if ($('#storagenode-stores-table').length) {
         setupStores($('#storagenode-stores-card'));
     }
-
-    // Last: the tab asks for its data when it opens.
-    if (location.hash === sharesHash || location.hash === poolsHash) {
-        $('a[data-bs-toggle="tab"][href="' + location.hash + '"]').tab('show');
-        history.replaceState(history.state, '', location.pathname + location.search);
-    }
 })(jQuery);

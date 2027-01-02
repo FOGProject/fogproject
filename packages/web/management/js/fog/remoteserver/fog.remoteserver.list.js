@@ -88,6 +88,8 @@
         return;
       }
       draw(res.data || []);
+      // The cards hold tabs, and the address can name one of them.
+      $.openNamedTab();
     });
   }
 

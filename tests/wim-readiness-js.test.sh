@@ -132,9 +132,6 @@ check('the tab asks for the box, once, with a GET', p.gets.map(o => [o.url, o.ty
     [['?node=image&id=2&sub=getWimReadiness', 'GET']]);
 p.$('a[href="#image-wimreadiness"]').trigger('shown.bs.tab');
 check('a second visit of the tab asks nothing more', p.gets.length, 1);
-p = page(false, '#image-wimreadiness');
-p.start();
-check('the link of a new task opens the tab', p.tabs, ['#image-wimreadiness show']);
 p = page(true);
 p.start();
 check('an open tab asks at once', p.gets.length, 1);

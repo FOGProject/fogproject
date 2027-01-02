@@ -293,7 +293,7 @@ function open(html, hash, holdLayout) {
 
   p = open(pages.all, '#storagenode-pools');
   await settle();
-  same('the hash of a reload opens the tab, which asks for the state', [true, 1, ''],
+  same('the hash of a reload opens the tab, which asks for the state', [true, 1, '#storagenode-pools'],
     [p.$('#storagenode-pools').hasClass('active'), p.sent.length, p.win.location.hash]);
 
   p.$.xhrPool.abortAll();

@@ -27,6 +27,7 @@ use FOG\Exception\ImageProtected;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Exception\SnapinFileProtected;
 use FOG\Items\Bundle;
+use FOG\Items\Certificate;
 use FOG\Items\Group;
 use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\HardwareManufacturer;
@@ -915,6 +916,7 @@ final class RouteEntityWrite extends FOGBase
         self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
         self::_normalizeGroupFlag($classname, $vars);
+        self::_acceptCertificate($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
         self::_assertListSizes($classname, $vars, $class);
@@ -3610,6 +3612,35 @@ final class RouteEntityWrite extends FOGBase
         );
     }
     /**
+     * Reads the certificate of a body before anything else takes it (#4440).
+     *
+     * The value can be a file with a private key. The checks after this one
+     * give it to set(), which a debug log writes, so a refused value stops
+     * here. An accepted one goes on as the table holds it: DER in base64.
+     *
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @throws RouteProblem 400 for a value that is refused
+     *
+     * @return void
+     */
+    private static function _acceptCertificate($classname, $vars)
+    {
+        if ('certificate' !== $classname || !isset($vars->der) || '' === $vars->der) {
+            return;
+        }
+        try {
+            $vars->der = Certificate::accept($vars->der);
+        } catch (\InvalidArgumentException $e) {
+            throw RouteProblem::message(
+                $e->getMessage(),
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('der', 'validation.invalid', $e->getMessage())
+            );
+        }
+    }
+    /**
      * Copies the request body onto a new object, field by field.
      *
      * Deliberately NOT shared with _applyEditFields(); see the note there
@@ -3654,6 +3685,7 @@ final class RouteEntityWrite extends FOGBase
         self::_normalizeGroupFlag($classname, $vars);
         self::_normalizeExplicitNone($classname, $vars);
         self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
+        self::_acceptCertificate($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars, $problems);
         self::_assertListSizes($classname, $vars, null, $problems);

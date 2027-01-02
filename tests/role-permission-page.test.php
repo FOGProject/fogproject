@@ -223,7 +223,7 @@ $wantGroups = [
         'storagegroup', 'storagenode', 'nodeshare', 'syncpath',
         'remoteserver', 'imagetransfer', 'snapintransfer', 'printercatalog', 'agentpeer', 'network'
     ],
-    'Agent' => ['service', 'module', 'bundle', 'software', 'snapin', 'printer', 'agent'],
+    'Agent' => ['service', 'module', 'bundle', 'software', 'snapin', 'printer', 'certificate', 'agent'],
     'Reports' => ['report', 'firmware', 'activity', 'audit', 'logviewer', 'agentactivity', 'usertracking'],
     'Administration' => [
         'settings', 'system', 'user', 'usergroup', 'role', 'site', 'apitoken',
@@ -303,6 +303,8 @@ $t->check('no name has a text in brackets [' . implode(', ', $bracketed) . ']', 
 // Word for word what the names had in brackets.
 $oldHelp = [
     'bundle' => 'named lists of software, snapins and printers',
+    // New with the area, so never in brackets (#4440).
+    'certificate' => 'make computers trust a certificate authority (CA), which can then read their encrypted traffic',
     'regprofile' => 'decide how a host that registers at boot is named, imaged and grouped',
     'hardwaremodel' => 'name the kinds of machine, and the rules that give a host its model from its inventory',
     'winpe' => 'upload the files a WinPE boot menu entry loads, and delete them',

@@ -115,7 +115,7 @@ foreach ((array)glob(dirname(__DIR__) . '/packages/web/src/Pages/*.php') as $fil
     }
 }
 $listed = (new \ReflectionClass(\FOG\Base\FOGPage::class))->getConstant('LIST_ADD_NODES') ?: [];
-$t->check('the list of nodes with an Add dialog has 17 nodes', 17 === count($listed));
+$t->check('the list of nodes with an Add dialog has 18 nodes', 18 === count($listed));
 
 /*
  * 1. Each node of the list, with full access and with view only.
@@ -158,7 +158,7 @@ foreach ($listed as $node) {
 sort($direct);
 $t->check(
     'full access: a node with only a list is a direct link to it',
-    ['bundle', 'regprofile', 'role', 'site', 'usergroup'] === $direct
+    ['bundle', 'certificate', 'regprofile', 'role', 'site', 'usergroup'] === $direct
 );
 
 /*

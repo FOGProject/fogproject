@@ -754,10 +754,10 @@ class RecycleBin extends FOGBase
     }
 
     /** Records deletion only after the root and its dependencies are gone. */
-    public static function recordCapturedDelete($type, $id, $name)
+    public static function recordCapturedDelete($type, $id, $name, array $row = [])
     {
         if (RecyclePolicy::isGeneric($type)) {
-            self::_auditGeneric($type, 'deleted', $id, $name);
+            self::_auditGeneric($type, 'deleted', $id, $name, null, $row);
             return;
         }
         if (self::TYPE_MENU === $type) {
@@ -863,7 +863,9 @@ class RecycleBin extends FOGBase
         $permission = $restore
             ? RecyclePolicy::restorePermission($type, $entry['node'])
             : $entry['node'] . '.delete';
-        if (Authorization::refuses($permission)) {
+        if (Authorization::refuses($permission)
+            || ($restore && !RecyclePolicy::mayRestore($type, $permission))
+        ) {
             throw new \RuntimeException(_('Permission denied.'), 403);
         }
         return self::$DB->transaction(static function () use ($id, $restore, $type, $entry, $permission) {
@@ -944,7 +946,8 @@ class RecycleBin extends FOGBase
                 $restore ? 'restored' : 'purged',
                 $objectID,
                 (string)$row['doName'],
-                $permission
+                $permission,
+                $snapshot['root']['row'] ?? []
             );
             return $report;
         });
@@ -1010,10 +1013,11 @@ class RecycleBin extends FOGBase
      * @param string      $name       the original name
      * @param string|null $permission the permission checked. A restore
      *                                passes it. Null means <node>.delete
+     * @param array       $row        the row of the object, when it is known
      *
      * @return void
      */
-    private static function _auditGeneric($type, $event, $id, $name, $permission = null)
+    private static function _auditGeneric($type, $event, $id, $name, $permission = null, array $row = [])
     {
         if (null === $permission) {
             $entry = RecyclePolicy::registry()[$type] ?? null;
@@ -1027,6 +1031,8 @@ class RecycleBin extends FOGBase
             'subjectID' => $id,
             'subjectLabel' => $name,
             'permission' => $permission,
+            // The name of a certificate does not say which one it was (#4440).
+            'text' => isset($row['certSha256']) ? Certificate::auditText((string)$row['certSha256']) : null,
             'affectedCount' => 1,
             'renderable' => 1
         ])) {

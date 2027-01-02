@@ -89,6 +89,8 @@ final class V2Entity extends FOGBase
             'nextNumber' => self::CREATE_ONLY,
         ],
         'setting' => ['name' => self::CREATE_ONLY],
+        // The certificate of an entry never changes (ADR 0073).
+        'certificate' => ['der' => self::CREATE_ONLY],
         // Route::CREATE_ONLY_FIELDS (#3535).
         'multicastsession' => ['siteID' => self::CREATE_ONLY],
         // Plugin::getPlugins() writes it from the plugin's own files.
