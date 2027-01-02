@@ -597,6 +597,10 @@ class TaskQueue extends TaskingElement
     public function checkIn()
     {
         $hostID = $this->imagingTask ? (int)$this->Task->get('hostID') : 0;
+        if ($hostID < 1) {
+            $this->_checkInSelectedTask();
+            return;
+        }
         TaskOrder::withHosts([$hostID], function (): void {
             // An older FOS request may have resolved a different task by name.
             // Wait for the selected handoff; rebinding it here could start an

@@ -591,7 +591,14 @@ function newestCheckout($step = 'checkout')
     $tq = newestQueue(new Task(7));
     ob_start();
     try {
-        $tq->$step();
+        if ('checkIn' === $step) {
+            // This fixture supplies the selected task to test storage admission.
+            $checkIn = new \ReflectionMethod(TaskQueue::class, '_checkInSelectedTask');
+            $checkIn->setAccessible(true);
+            $checkIn->invoke($tq);
+        } else {
+            $tq->$step();
+        }
     } catch (\Throwable $e) {
         echo 'THROWN ' . $e->getMessage();
     }

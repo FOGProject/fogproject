@@ -567,8 +567,8 @@ FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
 );
 $db->exec("UPDATE nfsGroupMembers SET ngmHostname = '10.0.0.2' WHERE ngmID = 2");
 $db->exec("INSERT INTO hosts (hostID, hostName, hostImage) VALUES (103, 'archive-boot', 10)");
-$db->exec("INSERT INTO tasks (taskName, taskHostID, taskImageID, taskNFSGroupID, taskNFSMemberID, taskTypeID,
-    taskArchiveGeneration, taskStateID, taskStateChangedTime) VALUES ('archive-boot', 103, 10, 1, 1, 1, 0, 1, NOW())");
+$db->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskImageID, taskNFSGroupID, taskNFSMemberID, taskTypeID,
+    taskArchiveGeneration, taskStateID, taskStateChangedTime) VALUES (20, 'archive-boot', 103, 10, 1, 1, 1, 0, 1, NOW())");
 $boot = static function (int $listenerNode) use ($bootListener): ArchiveBootMenu {
     $bootListener->node = $listenerNode;
     $host = new ArchiveBootHost(103);

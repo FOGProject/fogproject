@@ -2793,7 +2793,7 @@ class OpenAPI extends FOGBase
         if (null === $vars) {
             return null;
         }
-        $fields = (array)$vars['databaseFields'];
+        $fields = array_diff_key((array)$vars['databaseFields'], RouteFieldPolicy::INTERNAL_FIELDS[$class] ?? []);
         if (count($fields) < 1) {
             return null;
         }

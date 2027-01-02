@@ -201,8 +201,9 @@ foreach (['first' => 'a', 'second' => 'z'] as $place => $name) {
         $t->check("$what: no other task changes", $others === $rows($want));
         $mine = array_column($rows(), null, 'taskID')[$want];
         $t->check(
-            "$what: the report token is of $want, and the boot address too",
-            hash('sha256', $set['fogreporttoken'] ?? '') === $mine['taskReportTokenHash'] && '10.9.0.7' === $mine['taskBootIP']
+            "$what: the report token belongs to $want and only the selected task claims the boot address",
+            hash('sha256', $set['fogreporttoken'] ?? '') === $mine['taskReportTokenHash']
+                && (83 === $want ? '10.9.0.7' === $mine['taskBootIP'] : empty($mine['taskBootIP']))
         );
     }
     // Another computer that boots the task first keeps it.

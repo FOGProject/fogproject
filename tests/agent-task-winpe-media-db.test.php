@@ -246,9 +246,9 @@ $pdo->exec('UPDATE winpeMedia SET wpmWimImaging = 1');
 
 // --- a task in progress ----------------------------------------------------------
 $task(TaskType::DEPLOY, 1, ['taskStateID' => TaskState::getProgressState()]);
-$t->check('a task in progress: no winpe key, the task block stays', $bare($desired()));
+$t->check('a task in progress: the Agent gets no redundant reboot or WinPE command', null === $desired()['task']);
 $task(TaskType::DEPLOY, 1, ['taskStateID' => TaskState::getCheckedInState()]);
-$t->check('a task that waits for a slot: the winpe key', $block($stored) === ($desired()['task']['winpe'] ?? null));
+$t->check('a task already checked in for a slot: no second reboot command', null === $desired()['task']);
 $task(TaskType::DEPLOY, 1);
 $t->check('the same task queued: the winpe key', $block($stored) === ($desired()['task']['winpe'] ?? null));
 

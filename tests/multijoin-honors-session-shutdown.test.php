@@ -138,6 +138,10 @@ $db->pdo = new class($fixture, $sessionRows) extends FogFakePdo {
     public function prepare($sql)
     {
         $this->log[] = $sql;
+        $lock = $this->lockStatement($sql);
+        if (null !== $lock) {
+            return $lock;
+        }
         preg_match('/FROM `(\w+)`/', $sql, $m);
         $table = $m[1] ?? '';
         $rows = 'multicastSessions' === $table

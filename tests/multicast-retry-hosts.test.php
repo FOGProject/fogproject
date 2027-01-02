@@ -515,7 +515,7 @@ $t->check(
     )
 );
 $groupSrc = (string)file_get_contents($web . '/src/Items/Group.php');
-$groupBody = retryMethodBody($groupSrc, 'createImagePackage');
+$groupBody = retryMethodBody($groupSrc, '_createImagePackage');
 $t->check(
     'Group: capacity, then the port, then the replace cancel, then the helper',
     $order(
@@ -645,8 +645,8 @@ $t->check(
         '/null !== \$MulticastSession->archiveGeneration\(\)\) \{\s+\$Task->set\(\'multicastSessionID\'/',
         $hostSource
     )
-    // The unicast arms below it are the only saves that follow.
-    && 2 === substr_count(substr($hostSource, $linked), '$Task->save()')
+    // The archive, cancel-with-deploy and ordinary unicast arms follow it.
+    && 3 === substr_count(substr($hostSource, $linked), '$Task->save()')
 );
 $t->check(
     'and nothing clears the column on cancel or complete',
