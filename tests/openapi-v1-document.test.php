@@ -240,8 +240,10 @@ $t->check('v1 info says search, current and pendingmacs are shaped', false !== s
 $t->check('unversioned info has no data-layer paragraph', false === strpos($old['info']['description'], 'Data layer (v1 only)'));
 
 // Same paths, same operations.
-// Except the five agent management paths: /api/v1 answers 404 for /agent/*.
-$agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'];
+// Except the three agent token paths: /api/v1 answers 404 for them. Both
+// documents list the two enrollment paths.
+$agentOnly = ['/agent/tokens', '/agent/token', '/agent/token/{id}'];
+$enrollmentPaths = ['/agent/enrollments', '/agent/enrollment/{id}/{action}'];
 // And /oauth/token, which only /api/v1 has: /fog/oauth/token answers 404
 // (ADR 0054 D1).
 // The image and snapin transfer, the printer catalog and the paired server
@@ -366,7 +368,12 @@ $t->check(
     [] === array_diff($v1Only, array_keys($v1['paths']))
     && [] === array_intersect($v1Only, array_keys($old['paths']))
 );
-$t->check('only the unversioned document lists the agent management paths', !array_intersect($agentOnly, array_keys($v1['paths'])) && count(array_intersect($agentOnly, array_keys($old['paths']))) === 5);
+$t->check('only the unversioned document lists the agent token paths', !array_intersect($agentOnly, array_keys($v1['paths'])) && count(array_intersect($agentOnly, array_keys($old['paths']))) === 3);
+$t->check(
+    'both documents list the enrollment paths',
+    $enrollmentPaths === array_values(array_intersect($enrollmentPaths, array_keys($v1['paths'])))
+    && $enrollmentPaths === array_values(array_intersect($enrollmentPaths, array_keys($old['paths'])))
+);
 // The refused-create note sits on the response whose status it names: the 400
 // unversioned, the 422 on v1 (which also says Idempotency-Key reuse, so the
 // note is its own sentence after it). Never on the other status.

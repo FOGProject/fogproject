@@ -13,6 +13,9 @@
 
 namespace FOG\Pages;
 
+use FOG\Exception\ServerFault;
+use FOG\Router\RouteProblem;
+use FOG\TaskHandling\TaskConflicts;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
@@ -41,6 +44,7 @@ use FOG\Managers\TaskTypeManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\TaskHandling\FosScreen;
 use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
 
@@ -332,6 +336,7 @@ class TaskManagement extends FOGPage
         if (self::_mayTaskMulticast()) {
             echo $this->_bootPinModal();
         }
+        echo $this->_fosScreenModal();
         if (ImageManagement::mayCreateSession()) {
             echo ImageManagement::sessionCreateDialog();
         }
@@ -362,6 +367,8 @@ class TaskManagement extends FOGPage
             . \Initiator::e(_('Unregistered hosts'))
             . '" data-no-report-link="'
             . \Initiator::e(_('What can cause this?'))
+            . '" data-screen-label="'
+            . \Initiator::e(_('Show the screen of this computer'))
             . '" data-pause="' . \Initiator::e(_('Pause'))
             . '" data-continue="' . \Initiator::e(_('Continue'))
             . '" data-pause-hint="' . \Initiator::e(
@@ -581,6 +588,56 @@ class TaskManagement extends FOGPage
             ),
             '',
             'success'
+        );
+    }
+    /**
+     * The dialog that shows the screen of FOS for one task (#4012).
+     *
+     * Outside the tab pane, as _bootPinModal() is. fog.task.list.js fills it.
+     *
+     * @return string
+     */
+    private function _fosScreenModal()
+    {
+        return self::makeModal(
+            'fos-screen-modal',
+            '<h4 class="card-title">' . _('Screen of')
+            . ' <span class="fos-screen-host"></span></h4>',
+            '<div class="fos-screen-box"></div>'
+            . '<p class="fos-screen-age small text-body-secondary mt-2 mb-0" data-text="'
+            . \Initiator::e(_('Seconds since the last screen: %s')) . '" data-none="'
+            . \Initiator::e(_('There is no screen for this task.')) . '"></p>',
+            self::makeButton(
+                'fos-screen-close',
+                _('Close'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+        );
+    }
+    /**
+     * The last screen that FOS sent for a task, as JSON (#4012).
+     *
+     * The task comes as "taskid": see forcestartPost(). A task that this user
+     * cannot see does not exist. For a task that ended, "text" says when its
+     * last screen was sent.
+     *
+     * @return void
+     */
+    public function fosscreen()
+    {
+        header('Content-type: application/json');
+        $id = (int)filter_input(INPUT_GET, 'taskid', FILTER_VALIDATE_INT);
+        $screen = Authorization::objectInScope('task', $id) ? FosScreen::view($id) : null;
+        if (!empty($screen['ended'])) {
+            $screen['text'] = sprintf(
+                _('This is the last screen of the task, sent at %s.'),
+                self::formatTime('@' . (time() - $screen['age']), self::displayFormat('datetime'))
+            );
+        }
+        $this->jsonSend(
+            null === $screen ? HTTPResponseCodes::HTTP_NOT_FOUND : HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode($screen ?? ['error' => _('There is no screen for this task.')])
         );
     }
     /**
@@ -2119,6 +2176,10 @@ class TaskManagement extends FOGPage
         // By id: a plugin can rename a task state.
         $where = '`tasks`.`taskStateID` IN (' . implode(',', self::_activeStateIDs())
             . ')' . Route::visibleSql('task');
+        $taskId = filter_input(INPUT_GET, 'taskId', FILTER_VALIDATE_INT);
+        if ($taskId > 0) {
+            $where .= ' AND `tasks`.`taskID` = ' . (int)$taskId;
+        }
         // The total is a sprintf() template.
         $total = str_replace('%', '%%', $where);
 
@@ -2190,6 +2251,7 @@ class TaskManagement extends FOGPage
             $row['noReport'] = $hints[(int)$row['id']] ?? '';
         }
         unset($row);
+        $output['data'] = self::_withScreens($output['data']);
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($output));
     }
     /**
@@ -2401,18 +2463,33 @@ class TaskManagement extends FOGPage
             [$tasksSqlStr, $tasksFilterStr] = Host::assetGridQueries($tasksSqlStr, $tasksFilterStr);
             $columns = array_merge($columns, $assetColumns);
         }
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            FOGManagerController::complex(
-                $pass_vars,
-                'tasks',
-                'taskID',
-                $columns,
-                $tasksSqlStr,
-                $tasksFilterStr,
-                $tasksTotalStr,
-                $where
-            )
-        ));
+        $output = FOGManagerController::complex(
+            $pass_vars,
+            'tasks',
+            'taskID',
+            $columns,
+            $tasksSqlStr,
+            $tasksFilterStr,
+            $tasksTotalStr,
+            $where
+        );
+        $output['data'] = self::_withScreens($output['data']);
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($output));
+    }
+    /**
+     * Marks the rows of the tasks that have a stored screen of FOS.
+     *
+     * @param array $rows The rows of a task list.
+     *
+     * @return array
+     */
+    private static function _withScreens(array $rows): array
+    {
+        $screens = FosScreen::present(array_column($rows, 'id'));
+        foreach ($rows as &$row) {
+            $row['hasScreen'] = isset($screens[(int)$row['id']]);
+        }
+        return $rows;
     }
     /**
      * The shared column set for the joined tasks queries.
@@ -3422,7 +3499,19 @@ class TaskManagement extends FOGPage
             $tasks = $tasks['tasks'];
             // Every id first: one out of scope refuses the request.
             Authorization::requirePageObjectScopeMass('task', (array)$tasks);
-            if (!(new TaskManager())->cancel($tasks)) {
+            $confirmation = filter_input(INPUT_POST, 'cancelConfirmation');
+            if (null !== $confirmation) {
+                if (!is_string($confirmation) || 1 !== count((array)$tasks)) {
+                    throw RouteProblem::message(_('Confirm one exact task to cancel.'), 400);
+                }
+                $taskID = (int)reset($tasks);
+                TaskConflicts::cancel($taskID, $confirmation, static function () use ($taskID): void {
+                    // The cancel of this page: it also resets the host token.
+                    if (!(new TaskManager())->cancel([$taskID])) {
+                        throw new ServerFault(_('The cancel did not finish. Try again.'));
+                    }
+                });
+            } elseif (!(new TaskManager())->cancel($tasks)) {
                 $serverFault = true;
                 throw new \Exception(_('The cancel did not finish. Try again.'));
             }
@@ -3435,13 +3524,20 @@ class TaskManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = $serverFault
-                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
-                : HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $error = $e instanceof RouteProblem ? $e->text() : $e->getMessage();
+            if ($e instanceof \PDOException) {
+                // The text of a database error holds the SQL.
+                self::logFault('Task not canceled: ' . $error);
+                $error = _('The cancel did not finish. Try again.');
+            }
+            $serverFault = $serverFault || $e instanceof ServerFault || $e instanceof \PDOException;
+            $code = $e instanceof RouteProblem ? $e->getCode() : (
+                $serverFault ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR : HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
             $hook = 'TASK_CANCEL_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Task Cancel Fail')
                 ]
             );

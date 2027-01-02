@@ -257,14 +257,14 @@ Object.keys(places).forEach((name) => {
 });
 
 part('group task', async (page, has) => {
-  page.answers = [[409, { title: 'Busy', conflicts: [{ hostName: 'lab', typeName: 'Deploy', cancelable: true }], canReplace: true }]];
+  page.answers = [[409, { code: 'task.active_conflict', error: 'busy', title: 'Busy', labels: {}, canExcludeAll: true }]];
   await page.open();
   await page.give();
   await page.click(page.send);
-  const question = page.win.document.getElementById('task-conflict-modal');
+  const question = page.win.document.getElementById('task-blocked-modal');
   has('a 409 asks its question over the open dialog', [true, true, 1],
     [!!question && question.classList.contains('show'), page.isOpen(), page.sent.length]);
-  await page.click(page.win.document.getElementById('task-conflict-exclude'));
+  await page.click(page.win.document.getElementById('task-blocked-exclude-all'));
   has('and the answer posts the form again', [2, 'exclude', false], [page.sent.length, page.field(1, 'conflicts'), page.isOpen()]);
 });
 

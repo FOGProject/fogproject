@@ -836,6 +836,7 @@
         queueHolder.empty().addClass('d-none');
         queuePicker.removeClass('d-none');
         queueSend.addClass('d-none').off('click');
+        $.resetTaskRetry(queueSend);
         queueName.text('');
     }
 
@@ -922,7 +923,10 @@
                     $('#queueTaskModal .modal-dialog').setLoading(false);
                     queueHolder.html($.parseHTML(data.msg));
 
-                    var form = $('#host-deploy-multi-form');
+                    var form = $('#host-deploy-multi-form'),
+                        // The hosts that the conflict dialog reviewed.
+                        kept = null;
+                    $('<input type="hidden" name="reportTaskConflicts" value="1">').appendTo(form);
                     Common.iCheck('#queue-task-form-holder input');
 
                     queueSend.removeClass('d-none').off('click').on(
@@ -941,13 +945,19 @@
                                 $('input[name="splitByStorageGroup"]', form).remove();
                                 $.clearSpeedSplitAnswer(form);
                             };
+                            // It stays for the two questions above, and
+                            // covers one click too.
+                            var clearChoice = function() {
+                                $('input[name="conflicts"]', form).remove();
+                            };
                             var send = function() {
                                 // Read the selection again HERE. The grid is
                                 // still live behind the modal, so what was
                                 // ticked when the form was fetched is not
                                 // necessarily what is ticked now, and the
-                                // ids are what the server tasks.
-                                var current = $.getSelectedIds(table);
+                                // ids are what the server tasks. The conflict
+                                // dialog's own choice wins.
+                                var current = kept || $.getSelectedIds(table);
                                 $('input.queued-host', form).remove();
                                 $.each(current, function(i, id) {
                                     $('<input>').attr({
@@ -958,6 +968,20 @@
                                 });
                                 form.processForm(function(err) {
                                     if (err) {
+                                        if ($.taskConflictActions(err, form, queueSend, {
+                                            selectHosts: function(ids) {
+                                                kept = ids;
+                                            },
+                                            // Only for hosts whose task the
+                                            // user may not see.
+                                            resubmit: function(choice) {
+                                                clearChoice();
+                                                $('<input type="hidden" name="conflicts">').val(choice).appendTo(form);
+                                                send();
+                                            }
+                                        })) {
+                                            return;
+                                        }
                                         if ($.groupTaskSplit(err, function() {
                                             clearSplit();
                                             $('<input>').attr({
@@ -986,6 +1010,7 @@
                                     table.rows({selected: true}).deselect();
                                 });
                             };
+                            clearChoice();
                             clearSplit();
                             send();
                         }

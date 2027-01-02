@@ -234,4 +234,27 @@ $t->check('edit: the warning is plain text, with a line break before the result'
     false === strpos((string)($editBody['warning'] ?? ''), '<')
     && false !== strpos((string)($editBody['warning'] ?? ''), "\n\nStorage Node updated successfully"));
 
+$needle = 'set STORAGE_image_share_path in /opt/fog/.fogsettings to the new path, and then run the FOG installer again';
+$t->check('edit: the same image path gives no warning about the installer', false === strpos((string)$editBody['warning'], $needle));
+foreach (['external' => ['isExternal' => '1'], 'own' => []] as $kind => $fields) {
+    efdPost(SncPage::class, 'storagenode', 'storagenode-general',
+        ['storagenode' => 'success', 'path' => '/images-' . $kind] + $fields + $post);
+    $editBody = (array)json_decode((string)$GLOBALS['efd_last_body'], true);
+    $t->check("edit: a new image path of an $kind node is stored",
+        '/images-' . $kind === $pdo->query('SELECT ngmRootPath FROM nfsGroupMembers WHERE ngmID = 1')->fetchColumn());
+    $t->check("edit: a new image path of an $kind node says " . ('own' === $kind ? 'to run the installer' : 'nothing about the installer'),
+        ('own' === $kind) === (false !== strpos((string)($editBody['warning'] ?? ''), $needle)));
+}
+
+// A page that was open while another user changed the path (#4714).
+$pdo->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images' WHERE ngmID = 1");
+$base = efdBaseline(SncPage::class, 'storagenode');
+$pdo->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images-own' WHERE ngmID = 1");
+efdPost(SncPage::class, 'storagenode', 'storagenode-general',
+    ['storagenode' => 'success', 'description' => 'from an old page', 'path' => '/images', 'fog_base' => json_encode($base)] + $post);
+$editBody = (array)json_decode((string)$GLOBALS['efd_last_body'], true);
+$t->check('edit: an old page keeps the new path: ' . $GLOBALS['efd_last_body'],
+    '/images-own' === $pdo->query('SELECT ngmRootPath FROM nfsGroupMembers WHERE ngmID = 1')->fetchColumn());
+$t->check('edit: an old page gives no warning about the installer', false === strpos((string)($editBody['warning'] ?? ''), $needle));
+
 $t->finish();

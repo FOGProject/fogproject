@@ -156,6 +156,9 @@ final class V2Service extends FOGBase
             'identity' => V2Entity::READ_ONLY,
             'created' => V2Entity::READ_ONLY,
             'updated' => V2Entity::READ_ONLY,
+            'state' => V2Entity::READ_ONLY,
+            'decided' => V2Entity::READ_ONLY,
+            'decisionVersion' => V2Entity::READ_ONLY,
         ],
     ];
     /**
@@ -253,6 +256,11 @@ final class V2Service extends FOGBase
                 ];
             case 'agentenrollment':
                 return [
+                    'decisionVersion' => [
+                        'type' => 'string',
+                        'nullable' => true,
+                        'description' => 'The version of the denial. Send it when reopening this request.',
+                    ],
                     'identity' => [
                         'type' => 'object',
                         'additionalProperties' => true,
@@ -378,7 +386,15 @@ final class V2Service extends FOGBase
                     $identity = json_decode($text, true);
                     $identity = is_array($identity) ? $identity : [];
                     $conflicts[$i] = RouteAgent::_conflictMacs((string)$one['reason'], $identity);
-                    $rows[$i]['identity'] = (object)RouteAgent::_listedIdentity($text, $identity, $room[0], $room[1]);
+                    $denied = 'denied' === ($one['state'] ?? '');
+                    $rows[$i]['identity'] = (object)RouteAgent::_listedIdentity($text, $identity, $room[0], $room[1], $denied);
+                    if ($denied) {
+                        $rows[$i]['decisionVersion'] = \FOG\Agent\Enrollment::decisionVersion((int)$one['id'], (string)$one['decisionVersion']);
+                    } else {
+                        $rows[$i]['state'] = 'pending';
+                        $rows[$i]['decided'] = null;
+                        $rows[$i]['decisionVersion'] = null;
+                    }
                 }
                 $named = RouteAgent::_enrollmentConflictHosts($conflicts);
                 $ids = [];
@@ -663,7 +679,16 @@ final class V2Service extends FOGBase
      */
     public static function decide($id, $op, $given = null)
     {
-        if (null !== $given) {
+        if ('allow-again' === $op) {
+            $errors = self::_closedBody($given ?? new \stdClass(), ['decisionVersion' => ['string']]);
+            if (!$errors && !\FOG\Agent\Enrollment::validDecisionVersion($given->decisionVersion ?? null)) {
+                $errors[] = V2Entity::fieldError('decisionVersion', 'validation.invalid', _('Provide the version of the denied enrollment.'));
+            }
+            if ($errors) {
+                throw V2Entity::refuse($errors);
+            }
+            RouteRequest::useBody((object)['decisionVersion' => $given->decisionVersion]);
+        } elseif (null !== $given) {
             $errors = self::_closedBody($given, ['hostId' => ['integer']]);
             if (count($errors)) {
                 throw V2Entity::refuse($errors);

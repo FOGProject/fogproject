@@ -218,6 +218,18 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
+// The probe file of StoreProof (#4248), and names that only start like it.
+// ---------------------------------------------------------------------------
+$probe = '.fogstore-' . str_repeat('0123456789abcdef', 2);
+$alike = ['.fogstore-', '.fogstore-x', $probe . '0', 'x' . $probe, 'xfogstore-' . substr($probe, 10), '.fogstore-' . str_repeat('g', 32)];
+$got = push($lab + [$probe => '', "sub/$probe" => ''], ['a.img' => 'aaaa'], []);
+$t->check(
+    'a probe file is not sent, in no folder of the image, and no other name is left out: ' . json_encode($got),
+    [1, [], ['sub/b.img']] === array_slice($got, 0, 3)
+        && [$probe, "sub/$probe"] === left($got[3], array_merge([$probe, "sub/$probe", 'sub/b.img'], $alike))
+);
+
+// ---------------------------------------------------------------------------
 // Two levels down, a name with regex characters, letter case.
 // ---------------------------------------------------------------------------
 $got = push(

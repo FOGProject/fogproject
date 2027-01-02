@@ -13,8 +13,10 @@
 
 namespace FOG\Router;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\Host;
+use FOG\TaskHandling\FosScreen;
 
 /**
  * Reads a v2 request, calls the service and shapes its answer (ADR 0050).
@@ -55,6 +57,7 @@ final class V2Handler extends FOGBase
         'startTask',
         'removeAgentSeat',
         'approve',
+        'allowAgain',
         'setFirmwareMinimum',
         'uploadSnapinFiles',
         'importWim',
@@ -82,8 +85,10 @@ final class V2Handler extends FOGBase
         'imageID' => ['integer'],
         'conflicts' => ['string'],
         'splitByStorageGroup' => ['boolean'],
+        'reportTaskConflicts' => ['boolean'],
+        'targetHostIds' => ['array'],
     ];
-    const GROUP_TASK = ['imageID', 'conflicts', 'splitByStorageGroup'];
+    const GROUP_TASK = ['imageID', 'conflicts', 'splitByStorageGroup', 'targetHostIds'];
 
     /** @return array Task start fields applicable to this target. */
     public static function taskFields(string $class): array
@@ -255,11 +260,24 @@ final class V2Handler extends FOGBase
                 }
 
                 return V2LiveList::answer($route, $id, $query, $node);
+            case 'getScreen':
+                // The router asked for the sites already. It is asked again
+                // here, because this answer shows what a computer shows.
+                $screen = Authorization::objectInScope('task', $id) ? FosScreen::view($id) : null;
+                // A task with no screen answers as one that is not there.
+                if (null === $screen) {
+                    throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
+                }
+
+                return [HTTPResponseCodes::HTTP_SUCCESS, $screen, []];
             case 'approve':
                 // The body is optional: an approval needs no host as a rule.
                 return V2Service::decide($id, 'approve', self::_noBody() ? null : RouteRequest::_requestObject());
             case 'deny':
                 return V2Service::decide($id, 'deny');
+            case 'allowAgain':
+                self::_refuseMatch();
+                return V2Service::decide($id, 'allow-again', RouteRequest::_requestObject());
             case 'create':
                 if ($route['secret']) {
                     return V2Service::issue($class, RouteRequest::_requestObject());
@@ -290,7 +308,12 @@ final class V2Handler extends FOGBase
                 return self::_startTask($scope, $class, $id);
             case 'cancel':
                 self::_load($class, $id);
-                RouteTasking::cancel($class, $id);
+                $confirmation = 'task' === $class ? ($_SERVER['HTTP_FOG_TASK_CONFIRMATION'] ?? null) : null;
+                if (null === $confirmation) {
+                    RouteTasking::cancel($class, $id);
+                } else {
+                    RouteTasking::cancelConfirmed((int)$id, (string)$confirmation);
+                }
 
                 return [HTTPResponseCodes::HTTP_NO_CONTENT, null, []];
             case 'serverInformation':
@@ -564,11 +587,17 @@ final class V2Handler extends FOGBase
         $limit = self::_limit($query);
         $only = self::_fieldList($class, $query);
         $filter = self::_filter($class, $query['filter'] ?? []);
+        $enrollmentState = 'pending';
+        if ('agentenrollment' === $class) {
+            $enrollmentState = $filter['state']['in'][0]
+                ?? (('pending' === ($filter['state']['notIn'][0] ?? null)) ? 'denied' : 'pending');
+        }
         $scope->useV2List([
             'filter' => $filter,
             'sort' => self::_sort($class, $query),
             'cursor' => self::_text($query, 'cursor'),
             'bind' => self::cursorBind($filter, $only),
+            'enrollmentState' => $enrollmentState,
             'limit' => (int)$limit,
         ]);
         $tagged = V2Routes::hasTag($class) && (null === $only || in_array(V2Entity::TAG_FIELD, $only, true));

@@ -312,12 +312,22 @@ $storageRequired = [
         'isppath' => true, 'isppathdigest' => true, 'ispstoreid' => true,
         'ispcheckedtime' => true
     ],
+    // Another raw-SQL store, not a model: StoreAttachments writes it with one
+    // INSERT that always names these columns (#4248). A store without its ID
+    // would match no folder. So they stay bare on purpose.
+    'imagestores' => ['istname' => true, 'iststoreid' => true, 'istcreatedtime' => true],
     // Another raw-SQL store, not a model: ImageCopyWaitManager::store() writes
     // it with one INSERT that always names these columns (#4190). A wait
     // without its times has no age, and one without its reason says nothing.
     // So they stay bare on purpose.
     'imagecopywaits' => [
         'icwreason' => true, 'icwsince' => true, 'icwlastreport' => true
+    ],
+    // Another raw-SQL store, not a model: FosScreen::store() writes it with one
+    // INSERT that always names these columns (#4012). A screen without its size
+    // cannot be drawn. So they stay bare on purpose.
+    'taskscreens' => [
+        'tscrows' => true, 'tsccols' => true, 'tscdata' => true, 'tsctime' => true
     ],
     // The target insert always names the captured SFTP root. There is no
     // default path that a delayed image delete can safely use.

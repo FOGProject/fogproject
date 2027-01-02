@@ -56,6 +56,13 @@ require_once $script;
  */
 class ChunkPull extends ImagePull
 {
+    // Another disk than the master. The question needs a database: see
+    // tests/image-pull-same-store-db.test.php.
+    protected function askMaster($target, \FOG\Service\ImagePullSource $src, int $imageID, string $folder): array
+    {
+        return [\FOG\Util\StoreProof::UNSEEN, ''];
+    }
+
     protected function copySpaceRefusal($node, int $imageID): ?array
     {
         return null;
