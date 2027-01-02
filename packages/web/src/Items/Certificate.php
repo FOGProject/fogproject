@@ -566,7 +566,8 @@ class Certificate extends FOGController
     {
         $pem = self::_pem($der);
         $key = @openssl_pkey_get_public($pem);
-        $answer = false === $key ? -1 : @openssl_x509_verify($pem, $key);
+        // The second text names its public key.
+        $answer = false === $key ? -1 : @openssl_x509_verify($pem, $pem);
         if (1 !== $answer && false !== $key && self::_oldSignature($der, $key)) {
             $answer = 1;
         }

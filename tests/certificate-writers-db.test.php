@@ -83,6 +83,11 @@ if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP certificate writers: FOG_TEST_DSN not set\n";
     exit(0);
 }
+if ('' === problemCgiBinary()) {
+    FogTestHarness::failIfCiLacksCgi('the certificate requests did not run');
+    echo "SKIP: no php-cgi binary\n";
+    exit(0);
+}
 
 $t = new FogChecks();
 $db = wsafeSetup();
