@@ -663,6 +663,45 @@ class CertificateManagement extends FOGPage
         );
     }
     /**
+     * What the hosts of the user's sites last reported for the certificate.
+     * Read only. A host with no report has no row.
+     *
+     * @return void
+     */
+    public function certificateResults()
+    {
+        $scope = Authorization::scopedObjectIDs('host');
+        $visible = null === $scope ? null : array_flip(array_map('intval', (array)$scope));
+        $rows = '';
+        foreach (
+            HardwareCatalogJson::rows(
+                'SELECT `cstHostID`, `hostName`, `cstOS`, `cstStatus`, `cstReason`, `cstChecked` '
+                . 'FROM `certificateStatus` INNER JOIN `hosts` ON `hostID` = `cstHostID` '
+                . 'WHERE `cstCertificateID` = ? ORDER BY `hostName`, `cstOS`',
+                [(int)$this->obj->get('id')]
+            ) as $row
+        ) {
+            $hostID = (int)$row['cstHostID'];
+            if (null !== $visible && !isset($visible[$hostID])) {
+                continue;
+            }
+            $rows .= '<tr><td>' . self::entityLink('host', $hostID, $row['hostName']) . '</td>'
+                . self::certificateResultCells($row) . '</tr>';
+        }
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . \Initiator::e(_('Results of the hosts'))
+            . '</h4></div>';
+        echo '<div class="card-body">';
+        echo self::listTable(
+            'certificate-results-table',
+            [_('Host'), _('System'), _('Result'), _('Reason'), _('Reported')],
+            $rows
+        );
+        echo '</div>';
+        echo '</div>';
+    }
+    /**
      * The edit display method
      *
      * @return void
@@ -693,6 +732,15 @@ class CertificateManagement extends FOGPage
         }
         if ($grants) {
             $tabData[] = ['tabs' => ['name' => _('Associations'), 'tabData' => $grants]];
+        }
+        if (Authorization::can('host.view')) {
+            $tabData[] = [
+                'name' => _('Results'),
+                'id' => 'certificate-results',
+                'generator' => function () {
+                    $this->certificateResults();
+                }
+            ];
         }
         $this->renderEditTabs($tabData, $this->obj);
     }

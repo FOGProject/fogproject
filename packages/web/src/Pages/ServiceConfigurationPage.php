@@ -371,6 +371,31 @@ class ServiceConfigurationPage extends FOGPage
         );
     }
     /**
+     * Presents the client certificate module.
+     *
+     * @return void
+     */
+    public function serviceCertificates()
+    {
+        $this->_renderModuleTab(
+            'certificates',
+            'cc',
+            'MODULE_CERTIFICATES_FIELDS'
+        );
+    }
+    /**
+     * Updates the client certificate module.
+     *
+     * @return void
+     */
+    public function serviceCertificatesPost()
+    {
+        $this->_saveModuleTab(
+            'certificates',
+            'MODULE_CERTIFICATES_POST'
+        );
+    }
+    /**
      * Presents the software management page.
      *
      * @return void
@@ -696,6 +721,9 @@ class ServiceConfigurationPage extends FOGPage
             switch ($tab) {
                 case 'service-autologout':
                     $this->serviceAutologoutPost();
+                    break;
+                case 'service-certificates':
+                    $this->serviceCertificatesPost();
                     break;
                 case 'service-hostnamechanger':
                     $this->serviceHostnamechangerPost();
