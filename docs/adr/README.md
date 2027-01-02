@@ -92,3 +92,4 @@ Status is summarized here and stated in full in each file.
 | 0073 | [Client certificates are an assignment with a right of its own](0073-client-certificates-are-an-assignment-with-a-right-of-its-own.md) | proposed |
 | 0074 | [A plugin takes part in a FOS run through named points](0074-a-plugin-takes-part-in-a-fos-run-through-named-points.md) | proposed |
 | 0076 | [An image store is an object, and storage nodes are attached to it](0076-an-image-store-is-an-object-and-nodes-are-attached-to-it.md) | accepted |
+| 0088 | [Boot reports are local first and uploads require a verified device](0088-boot-reports-are-local-first-and-uploads-require-a-verified-device.md) | proposed |
