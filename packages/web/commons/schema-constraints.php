@@ -787,4 +787,11 @@ return [
     // `work`, so Recently Deleted does not keep it. The table is new, so there
     // is nothing to sweep.
     ['child' => 'taskScreens', 'column' => 'tscTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
+    // The client certificate grants of hosts and groups (gh4440-certificate-assoc,
+    // gh4440-group-certificate-assoc, #4440). A grant goes with either end. The
+    // tables are new, so there is nothing to sweep.
+    ['child' => 'certificateAssoc', 'column' => 'caHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
+    ['child' => 'certificateAssoc', 'column' => 'caCertificateID', 'parent' => 'certificates', 'pcolumn' => 'certID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
+    ['child' => 'groupCertificateAssoc', 'column' => 'gcaGroupID', 'parent' => 'groups', 'pcolumn' => 'groupID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
+    ['child' => 'groupCertificateAssoc', 'column' => 'gcaCertificateID', 'parent' => 'certificates', 'pcolumn' => 'certID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
 ];

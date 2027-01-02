@@ -15,9 +15,12 @@ declare(strict_types=1);
 
 namespace FOG\Items;
 
+use FOG\Assign\Resolver;
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\HardwareCatalogJson;
 
 /**
  * A CA certificate for the computers (ADR 0073).
@@ -105,6 +108,202 @@ class Certificate extends FOGController
         'name',
         'der'
     ];
+
+    /**
+     * Locks a certificate that goes into a bundle, until the write ends.
+     *
+     * bundleItems has no foreign key to certificates. Without the lock, a
+     * delete at the same time leaves an item with no certificate, and the
+     * hosts of the bundle then get no list at all (ADR 0073).
+     *
+     * @param int $id the certificate
+     *
+     * @throws \RuntimeException code 409 when it is deleted
+     *
+     * @return void
+     */
+    public static function lockForBundleAssignment(int $id): void
+    {
+        $row = self::$DB->query(
+            'SELECT `certID` FROM `certificates` WHERE `certID` = :id FOR UPDATE',
+            [],
+            [':id' => $id]
+        )->fetch()->get();
+        if (empty($row['certID'])) {
+            throw new \RuntimeException(_('The certificate no longer exists.'), 409);
+        }
+    }
+
+    /**
+     * The one check of a change to who gets a certificate (ADR 0073).
+     *
+     * A grant to a host or a group, a certificate put into a bundle, and a
+     * grant of a bundle that holds one need certificate.edit, and so does
+     * each removal. A write that changes no grant passes. Registration and
+     * the services have no signed-in user, and change membership only.
+     *
+     * @param array $added   the certificate ids that the write grants
+     * @param array $removed the certificate ids that the write takes away
+     *
+     * @throws \Exception code 403 when a signed-in user lacks the right
+     *
+     * @return void
+     */
+    public static function assertGrantable(array $added, array $removed = []): void
+    {
+        if (!$added && !$removed) {
+            return;
+        }
+        Authorization::assertActorPermission('certificate.edit', self::grantRefusal());
+    }
+
+    /**
+     * Refuses deleting a certificate that a host or a group outside the
+     * user's sites gets, by its own grant or through a bundle, as for a
+     * printer (ADR 0073).
+     *
+     * @param array $ids the certificate ids about to be deleted
+     *
+     * @throws \Exception code 403 for a grant outside the user's sites
+     *
+     * @return void
+     */
+    public static function assertDeleteInScope(array $ids): void
+    {
+        $ids = self::positiveIntIds($ids);
+        if (!$ids) {
+            return;
+        }
+        $refuse = static function () {
+            throw new \Exception(
+                _('A host or a group outside your sites gets this certificate, so you cannot delete it.'),
+                HTTPResponseCodes::HTTP_FORBIDDEN
+            );
+        };
+        $in = implode(',', $ids);
+        foreach (self::_idColumn("SELECT `caHostID` AS `id` FROM `certificateAssoc` WHERE `caCertificateID` IN ($in)") as $id) {
+            if (!Authorization::objectInScope('host', $id)) {
+                $refuse();
+            }
+        }
+        foreach (
+            self::_idColumn(
+                "SELECT `gcaGroupID` AS `id` FROM `groupCertificateAssoc` WHERE `gcaCertificateID` IN ($in)"
+            ) as $id
+        ) {
+            if (!Authorization::objectInScope('group', $id) || (new Group($id))->hasMembersOutsideScope()) {
+                $refuse();
+            }
+        }
+        foreach (
+            self::_idColumn(
+                'SELECT `biBundleID` AS `id` FROM `bundleItems` WHERE `biType` = \''
+                . BundleItem::TYPE_CERTIFICATE . "' AND `biItemID` IN ($in)"
+            ) as $id
+        ) {
+            if ((new Bundle($id))->hasGrantorsOutsideScope()) {
+                $refuse();
+            }
+        }
+    }
+
+    /**
+     * The certificates that the delete of a host, a group, a bundle or a
+     * hardware model takes away, as their names.
+     *
+     * @param string $type host, group, bundle or hardwaremodel
+     * @param int    $id   the object
+     *
+     * @return string[] by name
+     */
+    public static function namesGivenBy(string $type, int $id): array
+    {
+        $bundles = 'SELECT `biItemID` FROM `bundleItems` WHERE `biType` = \''
+            . BundleItem::TYPE_CERTIFICATE . '\' AND `biBundleID` ';
+        switch ($type) {
+            case 'host':
+                $ids = Resolver::resolveCertificates([$id])[$id] ?? [];
+                if (!$ids) {
+                    return [];
+                }
+                $where = implode(',', self::positiveIntIds($ids));
+                break;
+            case 'group':
+                $where = "SELECT `gcaCertificateID` FROM `groupCertificateAssoc` WHERE `gcaGroupID` = $id"
+                    . " UNION $bundles IN (SELECT `gbaBundleID` FROM `groupBundleAssoc` WHERE `gbaGroupID` = $id)";
+                break;
+            case 'bundle':
+                $where = "$bundles = $id";
+                break;
+            case 'hardwaremodel':
+                $where = "$bundles IN (SELECT `hmbaBundleID` FROM `hardwareModelBundleAssoc`"
+                    . " WHERE `hmbaModelID` = $id)";
+                break;
+            default:
+                return [];
+        }
+        $names = [];
+        foreach (
+            HardwareCatalogJson::rows(
+                "SELECT `certName` FROM `certificates` WHERE `certID` IN ($where) ORDER BY `certName`"
+            ) as $row
+        ) {
+            $names[] = (string)$row['certName'];
+        }
+        return $names;
+    }
+
+    /**
+     * How many hosts get at least one of these certificates, by their own
+     * grant, a group or a bundle. A bounded user counts their own hosts: a
+     * delete is refused anyway when another host or group has one.
+     *
+     * @param int[] $ids the certificates
+     *
+     * @return int
+     */
+    public static function hostsReached(array $ids): int
+    {
+        $hosts = self::_idColumn('SELECT `hostID` AS `id` FROM `hosts`');
+        $scope = Authorization::scopedObjectIDs('host');
+        if (null !== $scope) {
+            $hosts = array_intersect($hosts, array_map('intval', (array)$scope));
+        }
+        $ids = self::positiveIntIds($ids);
+        $count = 0;
+        foreach (Resolver::resolveCertificates(array_values($hosts)) as $held) {
+            $count += array_intersect($held, $ids) ? 1 : 0;
+        }
+        return $count;
+    }
+
+    /**
+     * The ids of a read, or an exception: a failed read must not pass a
+     * check.
+     *
+     * @param string $sql a statement that selects `id`
+     *
+     * @return int[]
+     */
+    private static function _idColumn(string $sql): array
+    {
+        return array_values(
+            array_unique(self::positiveIntIds(array_column(HardwareCatalogJson::rows($sql), 'id')))
+        );
+    }
+
+    /**
+     * Why a user cannot change who gets a certificate.
+     *
+     * @return string
+     */
+    public static function grantRefusal(): string
+    {
+        return _(
+            'You cannot change which computers get a client certificate. '
+            . 'This needs the right to edit client certificates.'
+        );
+    }
 
     /**
      * Reads one certificate from an uploaded file.

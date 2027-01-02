@@ -478,6 +478,7 @@ class Host extends FOGController
                 'tasks', 'groupMembers', 'snapinAssoc', 'snapinJobs', 'softwareAssoc',
                 'bundleAssoc', 'hostMAC', 'siteHostMembers', 'powerManagement',
                 'printerAssoc', 'moduleStatusByHost', 'hostAutoLogOut',
+                'certificateAssoc',
             ],
             true
         );
@@ -945,6 +946,9 @@ class Host extends FOGController
         // The bundles the host grants (#2707); save()'s
         // assocSetter('Bundle', 'bundle') diffs against this exact key.
         'bundles',
+        // The client certificates the host grants (#4440); save()'s
+        // assocSetter('Certificate', 'certificate') diffs against this key.
+        'certificates',
         'modules',
         'inventory',
         'task',
@@ -1507,7 +1511,8 @@ class Host extends FOGController
             ->assocSetter('Printer', 'printer')
             ->assocSetter('Snapin', 'snapin')
             ->assocSetter('Software', 'software')
-            ->assocSetter('Bundle', 'bundle');
+            ->assocSetter('Bundle', 'bundle')
+            ->assocSetter('Certificate', 'certificate');
         // assocSetter inserts new snapin associations with sequence 0; give
         // any unsequenced rows a run-order value after the existing ones so
         // newly added snapins land at the end rather than jumping to front.
@@ -1882,6 +1887,20 @@ class Host extends FOGController
             'sequence'
         );
         $this->set('bundles', (array)$bundles);
+    }
+    /**
+     * Loads the client certificates this host grants (#4440).
+     *
+     * @return void
+     */
+    protected function loadCertificates()
+    {
+        $certificates = Route::getIds(
+            'certificateassociation',
+            ['hostID' => $this->get('id')],
+            'certificateID'
+        );
+        $this->set('certificates', (array)$certificates);
     }
     /**
      * Loads the modules this host itself has turned ON.
@@ -5121,6 +5140,38 @@ class Host extends FOGController
         }
 
         return $this;
+    }
+    /**
+     * Grants client certificates to the host (#4440). Staged in memory like
+     * addPrinter(); save() persists the rows, and the write of a row needs
+     * certificate.edit (FOG\Assign\CertificateGrants).
+     *
+     * @param array $addArray the certificate ids
+     *
+     * @return object
+     */
+    public function addCertificate($addArray)
+    {
+        return $this->addRemItem(
+            'certificates',
+            (array)$addArray,
+            'merge'
+        );
+    }
+    /**
+     * Removes client certificate grants from the host.
+     *
+     * @param array $removeArray the certificate ids
+     *
+     * @return object
+     */
+    public function removeCertificate($removeArray)
+    {
+        return $this->addRemItem(
+            'certificates',
+            (array)$removeArray,
+            'diff'
+        );
     }
     /**
      * Adds printers to the host

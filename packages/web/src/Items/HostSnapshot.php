@@ -12,6 +12,7 @@
 
 namespace FOG\Items;
 
+use FOG\Assign\CertificateGrants;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
@@ -45,7 +46,8 @@ class HostSnapshot extends FOGBase
         'printerAssoc' => ['paHostID', 'paPrinterID', 'printers', 'pID', 'printer'],
         'moduleStatusByHost' => ['msHostID', 'msModuleID', 'modules', 'id', 'module'],
         'softwareAssoc' => ['swaHostID', 'swaSoftwareID', 'software', 'swID', 'software'],
-        'bundleAssoc' => ['baHostID', 'baBundleID', 'bundles', 'bID', 'bundle']
+        'bundleAssoc' => ['baHostID', 'baBundleID', 'bundles', 'bID', 'bundle'],
+        'certificateAssoc' => ['caHostID', 'caCertificateID', 'certificates', 'certID', 'certificate']
     ];
 
     private const FOREIGN_KEYS = [
@@ -200,7 +202,8 @@ class HostSnapshot extends FOGBase
         RowSnapshot::insert('hosts', $row);
         RowSnapshot::restoreTables(
             $id,
-            $snapshot['tables'] ?? [],
+            // A copy from before #4440 has no certificate grants.
+            ($snapshot['tables'] ?? []) + ['certificateAssoc' => []],
             array_map(static function (array $relation) {
                 return $relation[0];
             }, self::LINKS),
@@ -240,6 +243,14 @@ class HostSnapshot extends FOGBase
             $link['paAppliedAt'] = null;
             $link['paError'] = '';
         }
+        // A restore is a grant of a certificate too (#4440). The row is
+        // inserted in this transaction, after this record.
+        $granted = CertificateGrants::restoring($table, $link, 'hosts');
+        if (null !== $granted['skip']) {
+            $report['skipped'][] = $granted['skip'];
+            return null;
+        }
+        CertificateGrants::record($granted['changes']);
         return $link;
     }
 

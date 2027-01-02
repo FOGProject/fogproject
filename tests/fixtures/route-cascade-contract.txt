@@ -6,14 +6,19 @@ bundle	groupbundleassociation	bundleID
 bundle	hardwaremodelbundleassociation	bundleID
 bundleassociation	(nothing)	
 bundleitem	(nothing)	
-certificate	(nothing)	
+certificate	bundleitem	itemID,type
+certificate	certificateassociation	certificateID
+certificate	groupcertificateassociation	certificateID
+certificateassociation	(nothing)	
 filedeletequeue	(nothing)	
 group	groupassociation	groupID
 group	groupbundleassociation	groupID
+group	groupcertificateassociation	groupID
 group	scheduledtask	hostID,isGroupTask
 group	sitegroupmember	groupID
 groupassociation	(nothing)	
 groupbundleassociation	(nothing)	
+groupcertificateassociation	(nothing)	
 groupsoftwareassociation	(nothing)	
 hardwaremanufacturer	(nothing)	
 hardwaremanufactureralias	(nothing)	
@@ -24,6 +29,7 @@ hardwaremodelrule	(nothing)
 history	(nothing)	
 hookevent	(nothing)	
 host	bundleassociation	hostID
+host	certificateassociation	hostID
 host	groupassociation	hostID
 host	hostautologout	hostID
 host	hostnetworkconnection	hostID

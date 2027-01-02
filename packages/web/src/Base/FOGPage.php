@@ -22,7 +22,10 @@ use FOG\Exception\DuplicateKey;
 use FOG\Exception\MacTie;
 use FOG\Items\BootFile;
 use FOG\Items\BootPin;
+use FOG\Items\Bundle;
+use FOG\Items\Certificate;
 use FOG\Items\Group;
+use FOG\Items\HardwareModel;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\PxeMenuPassword;
@@ -3613,6 +3616,14 @@ abstract class FOGPage extends FOGBase
                                         : _('This cannot be undone.')
                                 )
                         ) . '</p>'
+                        // The list script writes the number of hosts that
+                        // lose the selected certificates (#4440).
+                        . (
+                            'certificate' !== $node ? '' :
+                            '<p id="certificate-delete-impact" data-text="'
+                            . \Initiator::e(_('Hosts that lose these certificates: %s.'))
+                            . '"></p>'
+                        )
                         . (
                             in_array($node, ['snapin', 'image', 'group']) ?
                             self::makeLabel(
@@ -5024,6 +5035,43 @@ abstract class FOGPage extends FOGBase
         return sprintf(_('Confirm you would like to delete this %s'), $node);
     }
     /**
+     * What a delete does to client certificates (#4440): for a certificate,
+     * how many hosts lose it; for a host, group, bundle or hardware model,
+     * the certificates that go with it.
+     *
+     * @return string markup, '' when there is nothing to say
+     */
+    private function _deleteCertificateNote()
+    {
+        if ($this->obj instanceof Certificate) {
+            return '<br/>' . \Initiator::e(
+                sprintf(
+                    _('Hosts that lose this certificate: %d.'),
+                    Certificate::hostsReached([(int)$this->obj->get('id')])
+                )
+            );
+        }
+        $types = [
+            Host::class => 'host',
+            Group::class => 'group',
+            Bundle::class => 'bundle',
+            HardwareModel::class => 'hardwaremodel'
+        ];
+        foreach ($types as $class => $type) {
+            if (!$this->obj instanceof $class) {
+                continue;
+            }
+            if (!Authorization::can('certificate.view')) {
+                return '';
+            }
+            $names = Certificate::namesGivenBy($type, (int)$this->obj->get('id'));
+            return !$names ? '' : '<br/>' . \Initiator::e(
+                sprintf(_('Client certificates that go with it: %s.'), implode(', ', $names))
+            );
+        }
+        return '';
+    }
+    /**
      * Presents the delete modal.
      *
      * @return string
@@ -5083,6 +5131,7 @@ abstract class FOGPage extends FOGBase
             $extra .= '<br/>';
             $extra .= _('Files already copied to nodes are not removed.');
         }
+        $extra .= $this->_deleteCertificateNote();
         return self::makeModal(
             'deleteModal',
             _('Delete')

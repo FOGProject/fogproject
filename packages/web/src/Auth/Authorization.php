@@ -1109,6 +1109,8 @@ class Authorization extends FOGBase
         'softwarestatus' => 'software',
         // The CA certificates for the computers (#4440, ADR 0073).
         'certificate' => 'certificate',
+        'certificateassociation' => 'certificate',
+        'groupcertificateassociation' => 'certificate',
         // Bundles (#2707): the four classes share the one `bundle` node, as
         // the software classes share `software`. A grant row is gated on
         // bundle.* only, as groupsoftwareassociation is gated on software.*;

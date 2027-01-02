@@ -50,6 +50,11 @@ certificate	11	certValidTo	validTo	-	-
 certificate	12	certDer	der	-	-
 certificate	13	certCreatedBy	createdBy	-	-
 certificate	14	certCreatedTime	createdTime	f	-
+certificateassociation	0	caID	id	-	-
+certificateassociation	1	caID	DT_RowId	f	-
+certificateassociation	2	caHostID	hostID	-	-
+certificateassociation	3	caHostID	hostLink	f:classname,scope	host
+certificateassociation	4	caCertificateID	certificateID	-	-
 filedeletequeue	0	fdqID	id	-	-
 filedeletequeue	1	fdqID	DT_RowId	f	-
 filedeletequeue	2	fdqPathName	path	-	-
@@ -92,6 +97,11 @@ groupbundleassociation	2	gbaGroupID	groupID	-	-
 groupbundleassociation	3	gbaGroupID	groupLink	f:node,relclass,scope	group
 groupbundleassociation	4	gbaBundleID	bundleID	-	-
 groupbundleassociation	5	gbaSequence	sequence	-	-
+groupcertificateassociation	0	gcaID	id	-	-
+groupcertificateassociation	1	gcaID	DT_RowId	f	-
+groupcertificateassociation	2	gcaGroupID	groupID	-	-
+groupcertificateassociation	3	gcaGroupID	groupLink	f:node,relclass,scope	group
+groupcertificateassociation	4	gcaCertificateID	certificateID	-	-
 groupsoftwareassociation	0	gswaID	id	-	-
 groupsoftwareassociation	1	gswaID	DT_RowId	f	-
 groupsoftwareassociation	2	gswaGroupID	groupID	-	-

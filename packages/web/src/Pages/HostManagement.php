@@ -5876,7 +5876,7 @@ class HostManagement extends FOGPage
                 'A bundle granted here gives this host its software, snapins '
                 . 'and printers. The host\'s own links apply first, then '
                 . 'its bundles in this order, then its groups\' bundles.'
-            ),
+            ) . ' ' . \Initiator::e(self::certificateBundleNote()),
             'bundle'
         );
 
@@ -6024,6 +6024,46 @@ class HostManagement extends FOGPage
             'removeBundles',
             'setBundleOrder',
             'bundleorder'
+        );
+    }
+    /**
+     * The certificates of this host (#4440).
+     *
+     * @return void
+     */
+    public function hostCertificates()
+    {
+        $this->renderCertificateTab(
+            'host-certificate',
+            _('Host Client Certificate Assignment'),
+            _(
+                'The computer trusts each certificate granted here. It also '
+                . 'gets the certificates of its groups and bundles.'
+            )
+        );
+    }
+    /**
+     * Certificates tab post.
+     *
+     * @return void
+     */
+    public function hostCertificatePost()
+    {
+        $this->assocPost('addCertificate', 'removeCertificate');
+    }
+    /**
+     * The certificates list, flagged with the ones granted to this host.
+     *
+     * @return void
+     */
+    public function getCertificatesList()
+    {
+        $this->certificateItemsList(
+            'certificateassociation',
+            'certificateAssoc',
+            'caCertificateID',
+            'caHostID',
+            'hostAssoc'
         );
     }
     /**
@@ -8497,6 +8537,13 @@ class HostManagement extends FOGPage
                             $this->hostBundles();
                         }
                     ],
+                    ...(!Authorization::can('certificate.view') ? [] : [[
+                        'name' => _('Client Certificates'),
+                        'id' => 'host-certificate',
+                        'generator' => function () {
+                            $this->hostCertificates();
+                        }
+                    ]]),
                 ]
             ]
         ];
@@ -8737,6 +8784,9 @@ class HostManagement extends FOGPage
                         break;
                     case 'host-bundle':
                         $this->hostBundlePost();
+                        break;
+                    case 'host-certificate':
+                        $this->hostCertificatePost();
                         break;
                     case 'host-module':
                         $this->hostModulePost();

@@ -444,6 +444,9 @@ const TABLE = [
     // was one of them. Same reasoning that puts SiteScope in Auth rather
     // than beside the sites row it reads. See ADR 0038 decision 8.
     'Resolver' => 'Assign',
+    // The one check and audit of a certificate grant change (#4440). It is
+    // policy over several association tables, not a row.
+    'CertificateGrants' => 'Assign',
     // The inventory action writes an existing host software assignment.
     'InstalledSoftwareRemoval' => 'Assign',
     // Assign, beside Resolver: it shapes Resolver's per-entry detail into

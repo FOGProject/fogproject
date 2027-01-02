@@ -30,6 +30,8 @@ use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Items\BundleItem;
+use FOG\Items\Certificate;
 use FOG\Items\Host;
 use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\Image;
@@ -44,6 +46,7 @@ use FOG\Managers\SnapinManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\HardwareCatalogJson;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePools;
 
@@ -223,6 +226,147 @@ trait FOGPageRender
         echo $createModal;
         echo '</div>';
         echo '</div>';
+    }
+
+    /**
+     * The Client Certificates tab of a host, a group or a bundle (#4440).
+     *
+     * Without certificate.edit the tab is locked and says why. The server
+     * refuses the change either way (Certificate::assertGrantable()).
+     *
+     * @param string $tabSlug the tab
+     * @param string $title   the title of the card, translated
+     * @param string $help    the translated help text, as plain text
+     * @param bool   $locked  another reason to lock the tab
+     *
+     * @return void
+     */
+    protected function renderCertificateTab($tabSlug, $title, $help, $locked = false)
+    {
+        $may = Authorization::can('certificate.edit');
+        if (!$may) {
+            $help .= ' ' . Certificate::grantRefusal();
+        }
+        $this->renderAssocTab(
+            $tabSlug,
+            $title,
+            _('Certificate Name'),
+            'certificate',
+            'btn btn-primary float-end',
+            \Initiator::e($help),
+            $may ? 'certificate' : '',
+            _('Certificate'),
+            true,
+            '',
+            $locked || !$may
+        );
+    }
+
+    /**
+     * The certificates list of such a tab. The names of certificates need
+     * certificate.view, as on their own page.
+     *
+     * @param string $listType    the association class
+     * @param string $assocTable  its table
+     * @param string $itemColumn  its certificate column
+     * @param string $ownerColumn its owner column
+     * @param string $flag        the name of the association column
+     * @param string $joinExtra   as for assocItemsList()
+     *
+     * @return void
+     */
+    protected function certificateItemsList(
+        $listType,
+        $assocTable,
+        $itemColumn,
+        $ownerColumn,
+        $flag,
+        $joinExtra = ''
+    ) {
+        Authorization::assertActorPermission(
+            'certificate.view',
+            _('You do not have permission to see client certificates.')
+        );
+        $this->assocItemsList(
+            'certificate',
+            $listType,
+            $assocTable,
+            '`certificates`.`certID`',
+            "`$assocTable`.`$itemColumn`",
+            "`$assocTable`.`$ownerColumn`",
+            [
+                [
+                    'db' => $flag,
+                    'dt' => 'association',
+                    'removeFromQuery' => true
+                ]
+            ],
+            null,
+            $joinExtra
+        );
+    }
+
+    /**
+     * Names the bundles that the user cannot grant, because they hold a
+     * certificate (#4440), for the help text of a bundle tab. '' when there
+     * are none.
+     *
+     * @return string plain text
+     */
+    protected static function certificateBundleNote()
+    {
+        if (Authorization::can('certificate.edit')) {
+            return '';
+        }
+        $names = array_column(
+            HardwareCatalogJson::rows(
+                'SELECT `bName` FROM `bundles` WHERE `bID` IN '
+                . '(SELECT `biBundleID` FROM `bundleItems` WHERE `biType` = ?) '
+                . 'ORDER BY `bName`',
+                [BundleItem::TYPE_CERTIFICATE]
+            ),
+            'bName'
+        );
+        if (!$names) {
+            return '';
+        }
+        return sprintf(
+            _('You cannot add or remove these bundles, because they hold a client certificate and you do not have the permission certificate.edit: %s.'),
+            implode(', ', $names)
+        );
+    }
+
+    /**
+     * The dialog that asks before an association tab adds: the confirmAdd
+     * option of $.registerAssociationTab().
+     *
+     * @param string $id    the ID of the dialog
+     * @param string $title the title, translated
+     * @param string $text  the question, translated
+     *
+     * @return string
+     */
+    protected static function addDialog($id, $title, $text)
+    {
+        return self::makeModal(
+            $id,
+            '<h4 class="card-title">' . \Initiator::e($title) . '</h4>',
+            \Initiator::e($text),
+            self::makeButton(
+                "$id-cancel",
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                ' type="button" data-bs-dismiss="modal" '
+            )
+            . self::makeButton(
+                "$id-confirm",
+                _('Add'),
+                'btn btn-primary float-end',
+                ' type="button" '
+            ),
+            '',
+            'warning'
+        );
     }
 
     /**

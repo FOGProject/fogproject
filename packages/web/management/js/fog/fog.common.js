@@ -3285,7 +3285,40 @@ $.registerAssociationTab = function(opts) {
     }
   }
   function onCheckboxSelect(e) {
-    $.checkItemUpdate(table, this, e, updateBtn, undefined, opts.afterCommit);
+    var box = this,
+      commit = function() {
+        $.checkItemUpdate(table, box, e, updateBtn, undefined, opts.afterCommit);
+      };
+    if (!box.checked) {
+      commit();
+      return;
+    }
+    // A cancel puts the box back. Setting the property sends no request.
+    askAdd(commit, function() {
+      box.checked = false;
+    });
+  }
+  // opts.confirmAdd: ask in that dialog before an add
+  // (FOGPageRender::addDialog()).
+  function askAdd(go, cancel) {
+    if (!opts.confirmAdd) {
+      go();
+      return;
+    }
+    var dialog = $(opts.confirmAdd),
+      confirmed = false;
+    dialog.off('hidden.bs.modal.fogadd').one('hidden.bs.modal.fogadd', function() {
+      if (!confirmed && cancel) {
+        cancel();
+      }
+    });
+    $(opts.confirmAdd + '-confirm').off('click.fogadd').one('click.fogadd', function(ev) {
+      ev.preventDefault();
+      confirmed = true;
+      $.hideModal(dialog);
+      go();
+    });
+    dialog.modal('show');
   }
 
   // The column of opts.single goes before the association column.
@@ -3519,20 +3552,23 @@ $.registerAssociationTab = function(opts) {
   updateBtn.on('click', function(e) {
     e.preventDefault();
     var method = $(this).attr('method'),
-      action = $(this).attr('action');
-    $.apiCall(method, action, {
-      confirmadd: 1,
-      additems: $.getSelectedIds(table)
-    }, function(err) {
-      disableButtons(false);
-      if (err) {
-        return;
-      }
-      table.draw(false);
-      table.rows({selected: true}).deselect();
-      if (typeof opts.afterCommit === 'function') {
-        opts.afterCommit();
-      }
+      action = $(this).attr('action'),
+      ids = $.getSelectedIds(table);
+    askAdd(function() {
+      $.apiCall(method, action, {
+        confirmadd: 1,
+        additems: ids
+      }, function(err) {
+        disableButtons(false);
+        if (err) {
+          return;
+        }
+        table.draw(false);
+        table.rows({selected: true}).deselect();
+        if (typeof opts.afterCommit === 'function') {
+          opts.afterCommit();
+        }
+      });
     });
   });
 

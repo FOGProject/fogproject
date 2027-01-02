@@ -13,9 +13,18 @@
 
 namespace FOG\Pages;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Items\Bundle;
+use FOG\Items\BundleItem;
 use FOG\Items\Certificate;
+use FOG\Items\Group;
+use FOG\Managers\BundleItemManager;
+use FOG\Managers\CertificateAssociationManager;
 use FOG\Managers\CertificateManager;
+use FOG\Managers\GroupCertificateAssociationManager;
+use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
 use FOG\Util\HardwareCatalogJson;
 use FOG\Util\UploadLimit;
 
@@ -121,6 +130,18 @@ class CertificateManagement extends FOGPage
             ];
         }
         $this->jsonSend(...HardwareCatalogJson::listing($data));
+    }
+    /**
+     * How many hosts lose the selected certificates, for the delete dialog of
+     * the list.
+     *
+     * @return void
+     */
+    public function getDeleteImpact()
+    {
+        $given = filter_input(INPUT_GET, 'ids', FILTER_DEFAULT, FILTER_REQUIRE_ARRAY);
+        $ids = self::positiveIntIds((array)$given);
+        $this->jsonSend(200, json_encode(['hosts' => Certificate::hostsReached($ids)]));
     }
     /**
      * The fields of the create form and the General tab.
@@ -352,8 +373,11 @@ class CertificateManagement extends FOGPage
         };
         // Always stored in UTC, also a date from before the server kept UTC. So
         // dateOrNever(), which doubts an old date, is wrong here.
+        // A value that is no date shows as it is, and the page still renders.
         $date = function ($value) {
-            return self::toDisplay($value)->format(self::displayFormat('datetime'));
+            return self::validDate($value)
+                ? self::toDisplay($value)->format(self::displayFormat('datetime'))
+                : (string)$value;
         };
         $rows = [
             [_('Kind'), \Initiator::e(Certificate::kindLabel((string)$this->obj->get('kind')))],
@@ -396,24 +420,281 @@ class CertificateManagement extends FOGPage
             ->set('description', trim((string)filter_input(INPUT_POST, 'description')));
     }
     /**
+     * The tabs of who gets the certificate. Each needs the right to see that
+     * kind of object, and a change needs its edit right and certificate.edit.
+     *
+     * @return array type => [tab name, column header, list sub, title, help]
+     */
+    private function _grantTabs(): array
+    {
+        return [
+            'host' => [
+                _('Hosts'),
+                _('Host Name'),
+                _('Certificate Host Assignment'),
+                _('Each host ticked here gets the certificate.')
+            ],
+            'group' => [
+                _('Groups'),
+                _('Group Name'),
+                _('Certificate Group Assignment'),
+                _('Each member of a group ticked here gets the certificate, also a host that joins later.')
+            ],
+            'bundle' => [
+                _('Bundles'),
+                _('Bundle Name'),
+                _('Certificate Bundle Assignment'),
+                _(
+                    'A bundle gives its certificate to every host that gets it: '
+                    . 'its hosts, each member of its groups, and each host of a '
+                    . 'hardware model that it is granted to.'
+                )
+            ]
+        ];
+    }
+    /**
+     * Prints one of those tabs.
+     *
+     * @param string $type host, group or bundle
+     *
+     * @return void
+     */
+    private function _grantTab(string $type): void
+    {
+        list(, $header, $title, $help) = $this->_grantTabs()[$type];
+        $mayGrant = Authorization::can('certificate.edit');
+        if (!$mayGrant) {
+            $help .= ' ' . Certificate::grantRefusal();
+        }
+        $may = $mayGrant && Authorization::can($type . '.edit');
+        $this->renderAssocTab(
+            "certificate-$type",
+            $title,
+            $header,
+            $type,
+            'btn btn-primary float-end',
+            \Initiator::e($help),
+            '',
+            '',
+            true,
+            '',
+            !$may
+        );
+        if ('bundle' === $type) {
+            echo self::addDialog(
+                'certificate-bundle-dialog',
+                _('Add the certificate to the bundles'),
+                _(
+                    'Each selected bundle then holds a client certificate. Only '
+                    . 'a user with the permission certificate.edit can grant '
+                    . 'such a bundle to a host, a group or a hardware model, or '
+                    . 'remove it from one.'
+                )
+            );
+        }
+    }
+    /**
+     * The posted add or remove of one of those tabs, as one write.
+     *
+     * Every selected object is checked before anything is written.
+     *
+     * @param string $type host, group or bundle
+     *
+     * @throws \Exception code 403 or 404
+     *
+     * @return void
+     */
+    private function _grantPost(string $type): void
+    {
+        self::checkAuthAndCSRF();
+        $adding = isset($_POST['confirmadd']);
+        if (!$adding && !isset($_POST['confirmdel'])) {
+            return;
+        }
+        $field = $adding ? 'additems' : 'remitems';
+        $posted = filter_input_array(INPUT_POST, [$field => ['flags' => FILTER_REQUIRE_ARRAY]]);
+        $ids = self::positiveIntIds((array)($posted[$field] ?? []));
+        $certificateID = (int)$this->obj->get('id');
+        if (!$ids || $certificateID < 1) {
+            return;
+        }
+        Authorization::assertActorPermission(
+            $type . '.edit',
+            _('You do not have permission to change these.')
+        );
+        Certificate::assertGrantable([$certificateID]);
+        foreach ($ids as $id) {
+            if (!Authorization::objectInScope($type, $id)) {
+                throw new \Exception(
+                    _('The selected item does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            if ('group' === $type && (new Group($id))->hasMembersOutsideScope()) {
+                throw new \Exception(
+                    _('A group has a host outside your sites, so you cannot change what it gets.'),
+                    HTTPResponseCodes::HTTP_FORBIDDEN
+                );
+            }
+            if ('bundle' === $type) {
+                (new Bundle($id))->assertItemsChangeable();
+            }
+        }
+        if (!$adding) {
+            $where = [
+                'host' => ['certificateassociation', ['certificateID' => $certificateID, 'hostID' => $ids]],
+                'group' => ['groupcertificateassociation', ['certificateID' => $certificateID, 'groupID' => $ids]],
+                'bundle' => [
+                    'bundleitem',
+                    ['bundleID' => $ids, 'type' => BundleItem::TYPE_CERTIFICATE, 'itemID' => $certificateID]
+                ]
+            ][$type];
+            Route::deletemass(...$where);
+            return;
+        }
+        $rows = [];
+        foreach ($ids as $id) {
+            $rows[] = 'bundle' === $type
+                ? [$id, BundleItem::TYPE_CERTIFICATE, $certificateID]
+                : [$id, $certificateID];
+        }
+        if ('host' === $type) {
+            (new CertificateAssociationManager())->insertBatch(['hostID', 'certificateID'], $rows);
+        } elseif ('group' === $type) {
+            (new GroupCertificateAssociationManager())->insertBatch(['groupID', 'certificateID'], $rows);
+        } else {
+            self::$DB->transaction(static function () use ($certificateID, $rows): void {
+                Certificate::lockForBundleAssignment($certificateID);
+                (new BundleItemManager())->insertBatch(['bundleID', 'type', 'itemID'], $rows);
+            });
+        }
+    }
+    /**
+     * One list of those tabs.
+     *
+     * @param string $type       host, group or bundle
+     * @param string $listType   the association class
+     * @param string $assocTable its table
+     * @param string $itemKey    the key of the listed object
+     * @param string $itemColumn the column of that object
+     * @param string $owner      the certificate column
+     * @param string $joinExtra  as for assocItemsList()
+     *
+     * @return void
+     */
+    private function _grantList(
+        string $type,
+        string $listType,
+        string $assocTable,
+        string $itemKey,
+        string $itemColumn,
+        string $owner,
+        string $joinExtra = ''
+    ): void {
+        Authorization::assertActorPermission(
+            $type . '.view',
+            _('You do not have permission to see these.')
+        );
+        $this->assocItemsList(
+            $type,
+            $listType,
+            $assocTable,
+            $itemKey,
+            "`$assocTable`.`$itemColumn`",
+            "`$assocTable`.`$owner`",
+            [
+                [
+                    'db' => 'certificateAssoc',
+                    'dt' => 'association',
+                    'removeFromQuery' => true
+                ]
+            ],
+            null,
+            $joinExtra
+        );
+    }
+    /**
+     * The hosts list, flagged with the ones granted the certificate.
+     *
+     * @return void
+     */
+    public function getHostsList()
+    {
+        $this->_grantList(
+            'host',
+            'certificateassociation',
+            'certificateAssoc',
+            '`hosts`.`hostID`',
+            'caHostID',
+            'caCertificateID'
+        );
+    }
+    /**
+     * The groups list, flagged the same way.
+     *
+     * @return void
+     */
+    public function getGroupsList()
+    {
+        $this->_grantList(
+            'group',
+            'groupcertificateassociation',
+            'groupCertificateAssoc',
+            '`groups`.`groupID`',
+            'gcaGroupID',
+            'gcaCertificateID'
+        );
+    }
+    /**
+     * The bundles list, flagged with the ones that hold the certificate.
+     *
+     * @return void
+     */
+    public function getBundlesList()
+    {
+        $this->_grantList(
+            'bundle',
+            'bundleitem',
+            'bundleItems',
+            '`bundles`.`bID`',
+            'biBundleID',
+            'biItemID',
+            "`bundleItems`.`biType` = '" . BundleItem::TYPE_CERTIFICATE . "'"
+        );
+    }
+    /**
      * The edit display method
      *
      * @return void
      */
     public function edit()
     {
-        $this->renderEditTabs(
+        $tabData = [
             [
-                [
-                    'name' => _('General'),
-                    'id' => 'certificate-general',
-                    'generator' => function () {
-                        $this->certificateGeneral();
-                    }
-                ]
-            ],
-            $this->obj
-        );
+                'name' => _('General'),
+                'id' => 'certificate-general',
+                'generator' => function () {
+                    $this->certificateGeneral();
+                }
+            ]
+        ];
+        $grants = [];
+        foreach ($this->_grantTabs() as $type => $texts) {
+            if (!Authorization::can($type . '.view')) {
+                continue;
+            }
+            $grants[] = [
+                'name' => $texts[0],
+                'id' => "certificate-$type",
+                'generator' => function () use ($type) {
+                    $this->_grantTab($type);
+                }
+            ];
+        }
+        if ($grants) {
+            $tabData[] = ['tabs' => ['name' => _('Associations'), 'tabData' => $grants]];
+        }
+        $this->renderEditTabs($tabData, $this->obj);
     }
     /**
      * Submit the edit function.
@@ -430,8 +711,19 @@ class CertificateManagement extends FOGPage
             _('Certificate Update Fail'),
             function (&$serverFault) {
                 global $tab;
-                if ('certificate-general' === $tab) {
-                    $this->certificateGeneralPost();
+                switch ($tab) {
+                    case 'certificate-general':
+                        $this->certificateGeneralPost();
+                        break;
+                    case 'certificate-host':
+                        $this->_grantPost('host');
+                        break;
+                    case 'certificate-group':
+                        $this->_grantPost('group');
+                        break;
+                    case 'certificate-bundle':
+                        $this->_grantPost('bundle');
+                        break;
                 }
                 if (!$this->obj->save()) {
                     $serverFault = true;

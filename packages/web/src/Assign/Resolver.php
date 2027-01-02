@@ -544,6 +544,69 @@ class Resolver extends FOGBase
     }
 
     /**
+     * Resolves the client certificates of each host (#4440, ADR 0073): the
+     * host's own grants, then its groups', then those of the bundles it and
+     * its groups and hardware model grant. Each certificate once. A
+     * certificate list has no order and no default.
+     *
+     * Membership needs no right: the right was asked when the grant was made.
+     *
+     * @param array $hostIDs the hosts to resolve for
+     *
+     * @return array hostID => [certificateID, ...]. Every host id passed in
+     *               is a key; see resolveSnapins() for why.
+     * @throws \RuntimeException on any query failure, so that a failed read
+     *                           never gives a shorter list
+     */
+    public static function resolveCertificates(array $hostIDs)
+    {
+        $hostIDs = self::_ids($hostIDs);
+        if (count($hostIDs) < 1) {
+            return [];
+        }
+        $direct = [];
+        $rows = self::_rows(
+            'SELECT `caHostID`, `caCertificateID` FROM `certificateAssoc` '
+            . 'WHERE `caHostID` IN (' . implode(',', $hostIDs) . ') '
+            . 'ORDER BY `caID`'
+        );
+        foreach ($rows as $row) {
+            $direct[(int)$row['caHostID']][] = (int)$row['caCertificateID'];
+        }
+        list($groupsByHost, $groupIDs) = self::_membership($hostIDs);
+        $byGroup = [];
+        if (count($groupIDs) > 0) {
+            $rows = self::_rows(
+                'SELECT `gcaGroupID`, `gcaCertificateID` FROM `groupCertificateAssoc` '
+                . 'WHERE `gcaGroupID` IN (' . implode(',', $groupIDs) . ') '
+                . 'ORDER BY `gcaID`'
+            );
+            foreach ($rows as $row) {
+                $byGroup[(int)$row['gcaGroupID']][] = (int)$row['gcaCertificateID'];
+            }
+        }
+        $ordered = self::_orderedGroupIDs($groupIDs);
+        $grants = self::_bundleGrants($hostIDs, $groupsByHost, $ordered);
+        $items = self::_bundleItems($grants, BundleItem::TYPE_CERTIFICATE);
+
+        $resolved = [];
+        foreach ($hostIDs as $hostID) {
+            $out = $direct[$hostID] ?? [];
+            foreach ($ordered as $groupID) {
+                if (isset($groupsByHost[$hostID][$groupID])) {
+                    $out = array_merge($out, $byGroup[$groupID] ?? []);
+                }
+            }
+            foreach ($grants[$hostID] ?? [] as $grant) {
+                $out = array_merge($out, array_column($items[$grant['bundleID']] ?? [], 'id'));
+            }
+            $resolved[$hostID] = array_values(array_unique($out));
+        }
+
+        return $resolved;
+    }
+
+    /**
      * The printer level a host with no level of its own gets.
      *
      * FOG_CLIENT_PRINTERMANAGER_DEFAULT_LEVEL (schema step 459). A value
@@ -1084,9 +1147,9 @@ class Resolver extends FOGBase
      * ONE query for all bundles, ordered by sequence then id.
      *
      * @param array  $grants _bundleGrants() result
-     * @param string $type   software, snapin or printer
+     * @param string $type   one of BundleItem::TYPES
      *
-     * @return array bundleID => [['id' => itemID, 'state' => mixed], ...]
+     * @return array bundleID =>[['id' => itemID, 'state' => mixed], ...]
      * @throws \InvalidArgumentException when $type is not a bundle item type
      * @throws \RuntimeException on any query failure
      */

@@ -1353,6 +1353,7 @@ class HardwareModelManagement extends FOGPage
                     . 'grants for any OS. A bundle that the host or its '
                     . 'groups already grant keeps its place.'
                 )
+                . ' ' . self::certificateBundleNote()
             )
             . '</p>';
         $this->headerData = [_('Bundle'), _('Image OS')];

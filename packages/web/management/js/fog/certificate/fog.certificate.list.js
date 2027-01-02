@@ -46,6 +46,21 @@
     noun: 'certificate'
   });
 
+  // The delete dialog says how many hosts lose the selected certificates.
+  // Delegated: the confirm helper clears the handlers of the dialog itself.
+  $(document).off('show.bs.modal.fogcert').on('show.bs.modal.fogcert', '#deleteModal', function() {
+    var note = $('#certificate-delete-impact'),
+      ids = $('#dataTable').DataTable().rows({selected: true}).ids().toArray();
+    note.text('');
+    $.getJSON(
+      '../management/index.php',
+      {node: Common.node, sub: 'getDeleteImpact', ids: ids},
+      function(answer) {
+        note.text(note.attr('data-text').replace('%s', answer.hosts));
+      }
+    );
+  });
+
   // Bound after registerListPage(), which clears the handlers of the dialog.
   $('#createnewModal').on('hidden.bs.modal', function() {
     $(this).find('input[type="file"]').val('');

@@ -74,11 +74,13 @@ class BundleManagement extends FOGPage
             _('Software'),
             _('Snapins'),
             _('Printers'),
+            _('Client Certificates'),
             _('Groups'),
             _('Hosts'),
             _('Hardware models')
         ];
         $this->attributes = [
+            [],
             [],
             [],
             [],
@@ -135,6 +137,7 @@ class BundleManagement extends FOGPage
             $decoded['data'][$i]['softwareCount'] = (int)($c['software'] ?? 0);
             $decoded['data'][$i]['snapinCount'] = (int)($c['snapin'] ?? 0);
             $decoded['data'][$i]['printerCount'] = (int)($c['printer'] ?? 0);
+            $decoded['data'][$i]['certificateCount'] = (int)($c['certificate'] ?? 0);
             $decoded['data'][$i]['groupCount'] = (int)($c['groups'] ?? 0);
             $decoded['data'][$i]['hostCount'] = (int)($c['hosts'] ?? 0);
             $decoded['data'][$i]['modelCount'] = (int)($c['models'] ?? 0);
@@ -149,8 +152,8 @@ class BundleManagement extends FOGPage
      *
      * @param array $ids the bundle ids
      *
-     * @return array bundleID => ['software', 'snapin', 'printer', 'groups',
-     *               'hosts', 'models'] => int
+     * @return array bundleID => ['software', 'snapin', 'printer',
+     *               'certificate', 'groups', 'hosts', 'models'] => int
      */
     public static function countsFor(array $ids)
     {
@@ -161,6 +164,7 @@ class BundleManagement extends FOGPage
                 'software' => 0,
                 'snapin' => 0,
                 'printer' => 0,
+                'certificate' => 0,
                 'groups' => 0,
                 'hosts' => 0,
                 'models' => 0
@@ -654,6 +658,60 @@ class BundleManagement extends FOGPage
         $this->_itemsPost(BundleItem::TYPE_PRINTER, 'printerorder');
     }
     /**
+     * The Client Certificates tab (#4440). A certificate list has no order.
+     *
+     * @return void
+     */
+    public function bundleCertificates()
+    {
+        $locked = $this->_itemsLocked();
+        $this->_lockCallout();
+        $this->renderCertificateTab(
+            'bundle-certificate',
+            _('Bundle Client Certificate Assignment'),
+            _(
+                'Every host that gets the bundle gets its certificates. A '
+                . 'bundle with a certificate needs the permission '
+                . 'certificate.edit to grant or remove it.'
+            ),
+            $locked
+        );
+        echo self::addDialog(
+            'bundle-certificate-dialog',
+            _('Add certificates to the bundle'),
+            _(
+                'This bundle then holds a client certificate. Only a user with '
+                . 'the permission certificate.edit can grant the bundle to a '
+                . 'host, a group or a hardware model, or remove it from one.'
+            )
+        );
+    }
+    /**
+     * Certificates tab post.
+     *
+     * @return void
+     */
+    public function bundleCertificatePost()
+    {
+        $this->_itemsPost(BundleItem::TYPE_CERTIFICATE, 'certificateorder');
+    }
+    /**
+     * The certificates list, flagged with the ones the bundle holds.
+     *
+     * @return void
+     */
+    public function getCertificatesList()
+    {
+        $this->certificateItemsList(
+            'bundleitem',
+            'bundleItems',
+            'biItemID',
+            'biBundleID',
+            'bundleAssoc',
+            "`bundleItems`.`biType` = '" . BundleItem::TYPE_CERTIFICATE . "'"
+        );
+    }
+    /**
      * Reads one posted array.
      *
      * @param string $field the POST field
@@ -939,6 +997,15 @@ class BundleManagement extends FOGPage
                 $this->bundlePrinters();
             }
         ];
+        if (Authorization::can('certificate.view')) {
+            $tabData[] = [
+                'name' => _('Client Certificates'),
+                'id' => 'bundle-certificate',
+                'generator' => function () {
+                    $this->bundleCertificates();
+                }
+            ];
+        }
         $tabData[] = [
             'name' => _('Granted to'),
             'id' => 'bundle-granted',
@@ -975,6 +1042,9 @@ class BundleManagement extends FOGPage
                         break;
                     case 'bundle-printer':
                         $this->bundlePrinterPost();
+                        break;
+                    case 'bundle-certificate':
+                        $this->bundleCertificatePost();
                         break;
                 }
                 if (!$this->obj->save()) {

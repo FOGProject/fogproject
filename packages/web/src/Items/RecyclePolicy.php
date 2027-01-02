@@ -142,8 +142,8 @@ class RecyclePolicy extends FOGBase
      * @var string[]
      */
     const CHILD = [
-        'agentwake', 'bundleassociation', 'bundleitem',
-        'groupassociation', 'groupbundleassociation',
+        'agentwake', 'bundleassociation', 'bundleitem', 'certificateassociation',
+        'groupassociation', 'groupbundleassociation', 'groupcertificateassociation',
         'groupmoduleassociation', 'groupprinterassociation',
         'groupsnapinassociation', 'groupsoftwareassociation', 'hardwaremanufactureralias',
         'hardwaremodelbundleassociation', 'hardwaremodelimageassociation',
@@ -271,7 +271,8 @@ class RecyclePolicy extends FOGBase
             [
                 BundleItem::TYPE_SOFTWARE => 'software',
                 BundleItem::TYPE_SNAPIN => 'snapin',
-                BundleItem::TYPE_PRINTER => 'printer'
+                BundleItem::TYPE_PRINTER => 'printer',
+                BundleItem::TYPE_CERTIFICATE => 'certificate'
             ]
         ],
         // The roles and groups that a directory gave a user. Without these

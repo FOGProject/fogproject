@@ -9,6 +9,7 @@
             {data: 'softwareCount'},
             {data: 'snapinCount'},
             {data: 'printerCount'},
+            {data: 'certificateCount'},
             {data: 'groupCount'},
             {data: 'hostCount'},
             {data: 'modelCount'}
@@ -23,7 +24,7 @@
                 // The counts are added to the page of rows after the query,
                 // so the server cannot sort on them.
                 orderable: false,
-                targets: [2, 3, 4, 5, 6, 7]
+                targets: [2, 3, 4, 5, 6, 7, 8]
             }
         ]
     });

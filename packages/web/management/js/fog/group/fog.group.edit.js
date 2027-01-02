@@ -352,6 +352,19 @@
     });
     $.registerCreateAndAssociate('group-bundle', groupBundlesTable);
 
+    // ---------------------------------------------------------------
+    // CLIENT CERTIFICATES TAB (#4440). The server leaves the tab out for a
+    // user without certificate.view, and locks it without certificate.edit.
+    if ($('#group-certificate-table').length) {
+        var groupCertificatesTable = $.registerAssociationTab({
+            slug: 'group-certificate',
+            item: 'certificate',
+            sub: 'getCertificatesList',
+            allowAdd: $('#group-certificate-send').attr('data-add-locked') !== '1'
+        });
+        $.registerCreateAndAssociate('group-certificate', groupCertificatesTable);
+    }
+
     // FOG CLIENT AREA
     // ---------------------------------------------------------------
     // CLIENT SETTINGS TAB

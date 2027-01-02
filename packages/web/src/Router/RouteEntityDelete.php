@@ -16,6 +16,7 @@
 
 namespace FOG\Router;
 
+use FOG\Assign\CertificateGrants;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
@@ -24,6 +25,7 @@ use FOG\Db\PDODB;
 use FOG\Items\BootPin;
 use FOG\Items\Bundle;
 use FOG\Items\BundleItem;
+use FOG\Items\Certificate;
 use FOG\Items\Group;
 use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareModel;
@@ -474,7 +476,9 @@ final class RouteEntityDelete extends FOGBase
                     'hostnetworkneighbor' => $findWhere,
                     'hostnetworkconnection' => $findWhere,
                     // The bundles the host grants (#2707).
-                    'bundleassociation' => $findWhere
+                    'bundleassociation' => $findWhere,
+                    // The client certificates it grants (#4440).
+                    'certificateassociation' => $findWhere
                 ];
                 break;
             case 'group':
@@ -483,6 +487,8 @@ final class RouteEntityDelete extends FOGBase
                     'groupassociation' => $findWhere,
                     // The bundles the group grants (#2707).
                     'groupbundleassociation' => $findWhere,
+                    // The client certificates the group grants (#4440).
+                    'groupcertificateassociation' => $findWhere,
                     // The group's own schedules. stGroupHostID holds a host
                     // ID when stIsGroup is 0, so match group schedules only,
                     // or deleting group N would delete host N's (#3208).
@@ -494,6 +500,15 @@ final class RouteEntityDelete extends FOGBase
                     'imageassociation' => ['imageID' => $itemIDs],
                     // The hardware models that deploy it (#3584).
                     'hardwaremodelimageassociation' => ['imageID' => $itemIDs]
+                ];
+                break;
+            case 'certificate':
+                // A certificate's grants and its items in bundles (#4440).
+                $findWhere = ['certificateID' => $itemIDs];
+                $removeItems = [
+                    'certificateassociation' => $findWhere,
+                    'groupcertificateassociation' => $findWhere,
+                    'bundleitem' => ['itemID' => $itemIDs, 'type' => BundleItem::TYPE_CERTIFICATE]
                 ];
                 break;
             case 'module':
@@ -1164,6 +1179,9 @@ final class RouteEntityDelete extends FOGBase
             // outside their sites (#2713). The archive arm judges the ids it
             // locked, so a member added after the request was read counts.
             'group' => [Group::class, 'assertDeleteInScope'],
+            // A bounded caller cannot delete a certificate that a host or a
+            // group outside their sites gets, as for a printer (#4440).
+            'certificate' => [Certificate::class, 'assertDeleteInScope'],
             'image' => static function (array $ids) {
                 // An image that FOG changes to the other engine stays (#3643).
                 Image::assertNoneChanging($ids);
@@ -1337,6 +1355,8 @@ final class RouteEntityDelete extends FOGBase
         $catchAllDeleted = null;
         // The printers a failed archive delete was about, for its History row.
         $failedPrinters = [];
+        // The certificate grants that this delete removes (#4440).
+        $certificateGrants = [];
         $entered = false;
         // Set when this call holds the last-administrator guard lock. A site
         // delete holds it too: Site::assertCatchAllDeletable() counts the
@@ -1423,6 +1443,22 @@ final class RouteEntityDelete extends FOGBase
                     );
                 }
                 self::_assertNoDirectoryReview($classname, (array)$itemIDs);
+                // #4440: to remove a certificate grant, or a bundle grant
+                // that gives one, needs certificate.edit. Only here, at the
+                // outermost call: the cascade of a deleted host, group,
+                // bundle, model or certificate needs only its own right.
+                // The ids are not narrowed to the caller's scope, as the
+                // DELETE is not.
+                if (!$archive && CertificateGrants::applies($classVars['databaseTable'])) {
+                    $certificateGrants = CertificateGrants::beforeDelete(
+                        $classVars['databaseTable'],
+                        self::_adminRowIds(
+                            $classVars,
+                            $whereItems ?: RouteListing::getsearchbody($classname),
+                            $operator
+                        )
+                    );
+                }
                 if ('nodeaddress' === $classname) {
                     // At the outermost call only: the delete of a node takes
                     // its addresses with it.
@@ -1669,6 +1705,7 @@ final class RouteEntityDelete extends FOGBase
                 $preRead
             );
             self::_afterDelete($classname, $heldHosts, $catchAllDeleted, (array)$itemIDs);
+            CertificateGrants::record($certificateGrants);
             // A deleted setting must not linger in other processes' cache
             // (#2684): the same flush Setting::save() does after a write.
             if ('setting' === $classname) {

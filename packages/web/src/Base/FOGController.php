@@ -16,6 +16,7 @@
 
 namespace FOG\Base;
 
+use FOG\Assign\CertificateGrants;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Items\Host;
@@ -1632,6 +1633,8 @@ abstract class FOGController extends FOGBase
         // Before the try: the refusal is the caller's to answer, not a
         // failed write to log.
         $this->assertRequiredWhen();
+        // #4440: a change to who gets a certificate needs its own right.
+        $certificateGrants = CertificateGrants::beforeSave($this->databaseTable, $this);
         // The server's code for the failed write. 0 when no write failed.
         $failCode = 0;
         try {
@@ -2190,6 +2193,7 @@ abstract class FOGController extends FOGBase
                 }
             }
             $this->_savedClean();
+            CertificateGrants::record($certificateGrants);
             // #3216: the row is stored. A host, an image or a snapin tells
             // the webhook outbox. Best effort: it never throws.
             if (null !== EntityEvents::keyOf($this)) {
@@ -2651,6 +2655,16 @@ abstract class FOGController extends FOGBase
         ) {
             return $this->_destroyThroughDeleteMass($short);
         }
+        // #4440: removing a certificate grant needs its own right. Before
+        // the try, so the refusal reaches the caller.
+        $keyName = $key ?: 'id';
+        $certificateGrants = isset($this->databaseFields[$keyName])
+            ? CertificateGrants::beforeDelete(
+                $this->databaseTable,
+                [$this->get($keyName)],
+                $this->databaseFields[$keyName]
+            )
+            : [];
         // Set when this call holds the last-administrator guard lock.
         $adminLocked = false;
         try {
@@ -2752,6 +2766,9 @@ abstract class FOGController extends FOGBase
             // DELETE that removed nothing announces nothing.
             $removed = (int) self::$DB->affectedRows();
             $this->_logDestroyed();
+            if ($removed > 0) {
+                CertificateGrants::record($certificateGrants);
+            }
             // #3216: the row is gone. Best effort: it never throws.
             if (null !== $eventKey && $removed > 0) {
                 EntityEvents::deleted(
@@ -3848,6 +3865,10 @@ abstract class FOGController extends FOGBase
             // owner's id, and never marked a granted site (#2556).
             if (isset($secvars[$itemassocID])) {
                 $secondRID = $secvars[$itemassocID];
+            } elseif ('bundleitem' === strtolower((string)$secondary)) {
+                // Seen from the item (a certificate's bundles, #4440), the
+                // owner is the item column. The join names the type.
+                $secondRID = $secvars['itemID'];
             } elseif (isset($secvars['grant' . $itemassocID])) {
                 $secondRID = $secvars['grant' . $itemassocID];
             } else {
