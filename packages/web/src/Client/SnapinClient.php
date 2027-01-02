@@ -118,7 +118,7 @@ class SnapinClient extends FOGClient
     /**
      * Function returns data that will be translated to json
      *
-     * @return array|string[]|void
+     * @return array{error: string}|array{snapins: list<array<string, mixed>>}|void
      * @throws Exception
      */
     public function json()
