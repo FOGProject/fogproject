@@ -389,6 +389,10 @@ $expected = [
     'certificateAssoc.caCertificateID',
     'groupCertificateAssoc.gcaGroupID',
     'groupCertificateAssoc.gcaCertificateID',
+    // Group 48 -- the certificate results (#4440): a result of a deleted host
+    // or certificate is about nothing.
+    'certificateStatus.cstHostID',
+    'certificateStatus.cstCertificateID',
     // Group 10 -- modules, the third declarative grant. Same CASCADE
     // reasoning as group 9.
     'groupModuleAssoc.gmaGroupID',

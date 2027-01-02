@@ -179,7 +179,7 @@ $pdo->exec(
 );
 // The service page reads one switch for each client module.
 foreach (['AUTOLOGOFF', 'HOSTNAMECHANGER', 'HOSTREGISTER', 'POWERMANAGEMENT', 'PRINTERMANAGER',
-    'SNAPIN', 'SOFTWARE', 'TASKREBOOT', 'USERTRACKER'] as $name
+    'SNAPIN', 'SOFTWARE', 'TASKREBOOT', 'USERTRACKER', 'CERTIFICATES'] as $name
 ) {
     $pdo->exec(
         "INSERT INTO `globalSettings` (`settingKey`, `settingDesc`, `settingValue`, `settingCategory`)

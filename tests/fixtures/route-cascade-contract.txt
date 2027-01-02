@@ -8,8 +8,10 @@ bundleassociation	(nothing)
 bundleitem	(nothing)	
 certificate	bundleitem	itemID,type
 certificate	certificateassociation	certificateID
+certificate	certificatestatus	certificateID
 certificate	groupcertificateassociation	certificateID
 certificateassociation	(nothing)	
+certificatestatus	(nothing)	
 filedeletequeue	(nothing)	
 group	groupassociation	groupID
 group	groupbundleassociation	groupID
@@ -30,6 +32,7 @@ history	(nothing)
 hookevent	(nothing)	
 host	bundleassociation	hostID
 host	certificateassociation	hostID
+host	certificatestatus	hostID
 host	groupassociation	hostID
 host	hostautologout	hostID
 host	hostnetworkconnection	hostID

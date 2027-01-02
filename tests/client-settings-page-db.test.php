@@ -110,17 +110,17 @@ $t = new FogChecks();
 const CMS_ALL = ['service.view', 'service.edit', 'module.view', 'module.edit'];
 const CMS_SHORT = [
     1 => 'autologout', 'hostnamechanger', 'hostregister', 'powermanagement',
-    'printermanager', 'snapinclient', 'software', 'taskreboot', 'usertracker'
+    'printermanager', 'snapinclient', 'software', 'taskreboot', 'usertracker', 'certificates'
 ];
 const CMS_SETTINGS = [
     'AUTOLOGOFF', 'HOSTNAMECHANGER', 'HOSTREGISTER', 'POWERMANAGEMENT',
-    'PRINTERMANAGER', 'SNAPIN', 'SOFTWARE', 'TASKREBOOT', 'USERTRACKER'
+    'PRINTERMANAGER', 'SNAPIN', 'SOFTWARE', 'TASKREBOOT', 'USERTRACKER', 'CERTIFICATES'
 ];
 // On by default, and off by default.
 const CMS_SNAPIN = 6;
 const CMS_REBOOT = 8;
 // A module of a plugin, for which the page has no settings.
-const CMS_PLUGIN = 10;
+const CMS_PLUGIN = 11;
 
 $pdo->exec('CREATE TABLE `cmsHeard` (`id` INT AUTO_INCREMENT PRIMARY KEY, `event` TEXT NOT NULL)');
 $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (2, 'one-site', 'x')");
@@ -280,7 +280,7 @@ foreach ($sets as $who => list($perms, $nodes)) {
         );
         $r = $ask(['node' => $node, 'sub' => 'getOverviewModules'], $perms);
         $list = array_column((array)($r['json']['modules'] ?? []), null, 'id');
-        $t->check("$who, node=$node: the list has every module: " . $short($r), 200 === $r['status'] && 10 === count($list));
+        $t->check("$who, node=$node: the list has every module: " . $short($r), 200 === $r['status'] && 11 === count($list));
         if ($hosts) {
             $t->check(
                 "$who, node=$node: the list has the counts, a 0 too: " . json_encode($list),
@@ -388,8 +388,8 @@ foreach (['service', 'module'] as $node) {
         array_merge(
             array_fill(0, 2, 'MODULE_SNAPINCLIENT_FIELDS fields,buttons,Module'),
             ['MODULE_SNAPINCLIENT_POST '],
-            array_fill(0, 9, 'SERVICE_EDIT_POST '),
-            array_fill(0, 9, 'SERVICE_EDIT_SUCCESS hook,code,msg')
+            array_fill(0, 10, 'SERVICE_EDIT_POST '),
+            array_fill(0, 10, 'SERVICE_EDIT_SUCCESS hook,code,msg')
         ) === $events
     );
 }

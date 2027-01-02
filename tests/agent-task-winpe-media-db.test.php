@@ -73,7 +73,7 @@ $pdo->exec("SET SESSION sql_mode = ''");
 // Only the taskreboot capability is on, for this host.
 foreach ([
     'AUTOLOGOFF', 'HOSTNAMECHANGER', 'HOSTREGISTER', 'POWERMANAGEMENT',
-    'PRINTERMANAGER', 'SNAPIN', 'SOFTWARE', 'TASKREBOOT', 'USERTRACKER'
+    'PRINTERMANAGER', 'SNAPIN', 'SOFTWARE', 'TASKREBOOT', 'USERTRACKER', 'CERTIFICATES'
 ] as $name) {
     $pdo->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_CLIENT_{$name}_ENABLED', '1')");
 }

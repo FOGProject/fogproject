@@ -604,6 +604,14 @@ certificateassociation.certificateID certificateId
 groupcertificateassociation.id id
 groupcertificateassociation.groupID groupId
 groupcertificateassociation.certificateID certificateId
+certificatestatus.id id
+certificatestatus.hostID hostId
+certificatestatus.certificateID certificateId
+certificatestatus.os os
+certificatestatus.status status
+certificatestatus.reason reason
+certificatestatus.sha256 sha256
+certificatestatus.checked checked
 hardwaremanufacturer.id id
 hardwaremanufacturer.name name
 hardwaremanufacturer.createdTime createdTime

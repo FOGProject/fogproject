@@ -50,6 +50,7 @@ class EfmModulePage extends \FOG\Pages\ModuleManagement
 // Short name => the setting that turns the module on.
 $modules = [
     'autologout' => 'FOG_CLIENT_AUTOLOGOFF_ENABLED',
+    'certificates' => 'FOG_CLIENT_CERTIFICATES_ENABLED',
     'hostnamechanger' => 'FOG_CLIENT_HOSTNAMECHANGER_ENABLED',
     'hostregister' => 'FOG_CLIENT_HOSTREGISTER_ENABLED',
     'powermanagement' => 'FOG_CLIENT_POWERMANAGEMENT_ENABLED',

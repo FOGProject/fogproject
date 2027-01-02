@@ -39,7 +39,7 @@ $pdo->exec('DELETE FROM tasks');
 $pdo->exec('DELETE FROM hostMAC');
 $pdo->exec("INSERT INTO hostMAC (hmHostID,hmMAC,hmPrimary,hmPending) VALUES (7,'02:00:00:00:00:71',1,0)");
 // The poll route reads the client module switches from the settings table.
-foreach (['AUTOLOGOFF', 'HOSTNAMECHANGER', 'HOSTREGISTER', 'POWERMANAGEMENT', 'PRINTERMANAGER', 'SNAPIN', 'SOFTWARE', 'TASKREBOOT', 'USERTRACKER'] as $module) {
+foreach (['AUTOLOGOFF', 'HOSTNAMECHANGER', 'HOSTREGISTER', 'POWERMANAGEMENT', 'PRINTERMANAGER', 'SNAPIN', 'SOFTWARE', 'TASKREBOOT', 'USERTRACKER', 'CERTIFICATES'] as $module) {
     $pdo->exec("REPLACE INTO globalSettings (settingKey,settingValue) VALUES ('FOG_CLIENT_" . $module . "_ENABLED','0')");
 }
 $pdo->exec('CREATE TABLE IF NOT EXISTS scHoldLdapCounts (id int NOT NULL PRIMARY KEY, connects int NOT NULL, moves int NOT NULL) ENGINE=InnoDB');
