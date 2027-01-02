@@ -2381,6 +2381,9 @@ msgstr ""
 msgid "A scheduled task can only use the Auto multicast IP family"
 msgstr ""
 
+msgid "A scheduled task runs on every host of the group. To leave hosts out, start the task now."
+msgstr ""
+
 #, fuzzy
 msgid "A scheduled time is required"
 msgstr "An image name is required!"
@@ -4904,6 +4907,9 @@ msgstr "Image Association"
 msgid "Assuming this is the intended host to resolve the MAC conflict"
 msgstr ""
 
+msgid "At least one host must stay in the task"
+msgstr ""
+
 #, php-format
 msgid "At most %d rows, without the header row."
 msgstr ""
@@ -5602,6 +5608,10 @@ msgid "Cancel queued snapins first"
 msgstr ""
 
 #, fuzzy
+msgid "Cancel selected tasks"
+msgstr "Delete Selected"
+
+#, fuzzy
 msgid "Cancel session"
 msgstr "Latest Version"
 
@@ -5631,6 +5641,9 @@ msgstr ""
 msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
 
+msgid "Cancel this queued task before it starts?"
+msgstr ""
+
 msgid "Cancel this task and create a new one."
 msgstr ""
 
@@ -5641,6 +5654,10 @@ msgstr "Cancelled task"
 #, fuzzy
 msgid "Canceled due to new tasking."
 msgstr "Cancelled due to new tasking."
+
+#, php-format
+msgid "Canceled tasks: %d. Review the form and submit it again."
+msgstr ""
 
 #, fuzzy
 msgid "Cannot Run"
@@ -6761,6 +6778,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Confirm new pin"
+msgstr "Unknown upload error occurred.  Return code: "
+
+#, fuzzy
+msgid "Confirm one exact task to cancel."
 msgstr "Unknown upload error occurred.  Return code: "
 
 #, fuzzy
@@ -14396,6 +14417,14 @@ msgstr ""
 msgid "Leave it out when the web UI uses a public or corporate certificate the host already trusts."
 msgstr ""
 
+#, fuzzy
+msgid "Leave out all busy hosts"
+msgstr "Enabled"
+
+#, fuzzy
+msgid "Leave selected hosts out"
+msgstr "Approve selected Hosts"
+
 msgid "Leave them out"
 msgstr ""
 
@@ -18314,6 +18343,9 @@ msgstr "No Active Task found for Host"
 msgid "Other storage nodes are not shown"
 msgstr "Could not read temp file"
 
+msgid "Other tasks that you cannot see are also in the way."
+msgstr ""
+
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
 
@@ -20212,6 +20244,9 @@ msgstr ""
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
 
+msgid "Remove this queued computer from its multicast session? The session can end if this is its last participant."
+msgstr ""
+
 #, fuzzy
 msgid "Remove {0} selected"
 msgstr "Remove selected snapins"
@@ -20449,6 +20484,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Requested By"
+msgstr "Created By"
+
+#, fuzzy
+msgid "Requested task"
 msgstr "Created By"
 
 msgid "Requested, awaiting a pull"
@@ -20744,6 +20783,10 @@ msgstr "Printer Management"
 
 msgid "Retry incomplete hosts"
 msgstr ""
+
+#, fuzzy
+msgid "Retry task creation"
+msgstr "Host Registration"
 
 msgid "Retry? FOG deletes the files that are still in the folders confirmed at the start, also files that came back."
 msgstr ""
@@ -21945,8 +21988,20 @@ msgid "Select the secret and copy it by hand."
 msgstr ""
 
 #, fuzzy
+msgid "Select the task to cancel it."
+msgstr "has been successfully updated"
+
+#, fuzzy
+msgid "Select the tasks to cancel, or the hosts to leave out."
+msgstr "No Active Task found for Host"
+
+#, fuzzy
 msgid "Select two or more hosts"
 msgstr "Failed to create Host"
+
+#, fuzzy
+msgid "Select valid host IDs."
+msgstr "Select a cron type"
 
 #, fuzzy
 msgid "Selectable on"
@@ -21970,6 +22025,12 @@ msgstr "Removed"
 #, fuzzy
 msgid "Selected tasks canceled!"
 msgstr "has been successfully updated"
+
+msgid "Selecting group hosts requires reportTaskConflicts."
+msgstr ""
+
+msgid "Selection updated. Review the form and submit it again."
+msgstr ""
 
 msgid "Self-signed"
 msgstr ""
@@ -22005,6 +22066,9 @@ msgstr "Invalid storage node"
 #, fuzzy
 msgid "Send automaticStoragePool or storagePoolId, not both."
 msgstr "Invalid storage node"
+
+msgid "Send conflicts or reportTaskConflicts, not both."
+msgstr ""
 
 msgid "Send one of these fields: imageId, multicastSessionId."
 msgstr ""
@@ -24304,6 +24368,10 @@ msgid "Task Cancel Success"
 msgstr "User created"
 
 #, fuzzy
+msgid "Task Conflict"
+msgstr "Invalid task"
+
+#, fuzzy
 msgid "Task History"
 msgstr "Image History"
 
@@ -24483,6 +24551,10 @@ msgid "Task not created as there are no associated Tasks"
 msgstr ""
 
 #, fuzzy
+msgid "Task not found"
+msgstr "Record not found, Error: %s"
+
+#, fuzzy
 msgid "Task sent to"
 msgstr "Task State"
 
@@ -24532,6 +24604,10 @@ msgid "Tasking created for %d host"
 msgid_plural "Tasking created for %d hosts"
 msgstr[0] "Task Started"
 msgstr[1] "Task Started"
+
+#, fuzzy
+msgid "Tasking created for the hosts that were free"
+msgstr "Task Started"
 
 msgid "Tasks"
 msgstr "Tasks"
@@ -28630,6 +28706,9 @@ msgstr "Task type is not valid"
 msgid "The request was refused"
 msgstr "No file was uploaded"
 
+msgid "The requested task conflicts with existing work."
+msgstr ""
+
 #, fuzzy
 msgid "The requesting user was disabled or deleted."
 msgstr " no longer exists"
@@ -28934,6 +29013,10 @@ msgstr "No file was uploaded"
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
 msgstr "No Image defined for this host"
+
+#, fuzzy
+msgid "The selected hosts are unavailable. Review the selection and try again."
+msgstr "Could not read temp file"
 
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
@@ -30002,6 +30085,9 @@ msgstr " | File or path cannot be reached"
 msgid "The task cannot run there, because the computer does not start FOS. Use the boot menu or the USB stick. For HTTPS netboot with a private CA, only the USB stick works, and only when this server has the folder %s. See \"HTTPS netboot with a certificate from a private CA\" below."
 msgstr ""
 
+msgid "The task changed. Refresh its details and confirm again."
+msgstr ""
+
 msgid "The task does not start: the FOG server could not read its database. This computer tries again at its next network boot."
 msgstr ""
 
@@ -30641,6 +30727,12 @@ msgstr ""
 #, fuzzy
 msgid "This computer has already joined the multicast session."
 msgstr "Failed to create task"
+
+msgid "This computer is being imaged. Its disk may be unusable if the task is canceled."
+msgstr ""
+
+msgid "This computer is capturing an image. Stopping now can leave the capture incomplete."
+msgstr ""
 
 msgid "This computer is reserved for firmware maintenance. Register it when the reservation ends."
 msgstr ""
@@ -31703,6 +31795,9 @@ msgstr ""
 msgid "This software package is unavailable or disabled."
 msgstr ""
 
+msgid "This stops this computer’s multicast task. Its disk may be unusable. The session can end if this is its last participant."
+msgstr ""
+
 msgid "This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ."
 msgstr ""
 
@@ -31792,6 +31887,9 @@ msgstr ""
 msgid "This task deploys one edition of a WIM file. Its type cannot change to %s."
 msgstr ""
 
+msgid "This task involves firmware. Canceling cannot undo or safely interrupt firmware writes already in progress."
+msgstr ""
+
 msgid "This task is a Partclone image; it boots FOS, not WinPE."
 msgstr ""
 
@@ -31803,6 +31901,9 @@ msgid "This task is already forced to start."
 msgstr "Printer already exists"
 
 msgid "This task is not waiting to start."
+msgstr ""
+
+msgid "This task may already be running. Cancel it?"
 msgstr ""
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
@@ -38045,10 +38146,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "Service Updated!"
-
-#, fuzzy
-#~ msgid "User not found"
-#~ msgstr "Record not found, Error: %s"
 
 #, fuzzy
 #~ msgid "WIM (WinPE imaging unavailable)"

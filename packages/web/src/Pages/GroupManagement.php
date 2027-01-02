@@ -15,6 +15,8 @@
 
 namespace FOG\Pages;
 
+use FOG\Router\RouteProblem;
+use FOG\TaskHandling\TaskConflicts;
 use FOG\Assign\SoftwareGrid;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
@@ -4365,6 +4367,14 @@ class GroupManagement extends FOGPage
                 }
             }
 
+            // The hosts the admin kept in the conflict dialog. A schedule has
+            // no column for them, and must not run on the whole group.
+            $selection = filter_input(INPUT_POST, 'targetHostIds');
+            if (null !== $selection && 'instant' !== $scheduleType) {
+                throw new \Exception(
+                    _('A scheduled task runs on every host of the group. To leave hosts out, start the task now.')
+                );
+            }
             // A scheduled task splits at run time, not here (#2466).
             $speedSplit = 'keep';
             $speedCounts = ['slow' => 0, 'total' => 0];
@@ -4386,6 +4396,10 @@ class GroupManagement extends FOGPage
                 // choice posted, answer 409 and list them so the admin can
                 // cancel their queued tasks or leave them out.
                 $conflictMode = (string)filter_input(INPUT_POST, 'conflicts');
+                // The two choices for all busy hosts are the answer to the
+                // dialog, so the native path below takes them.
+                $reportConflicts = '' === $conflictMode
+                    && '1' === filter_input(INPUT_POST, 'reportTaskConflicts');
                 if (!in_array($conflictMode, ['', 'replace', 'exclude'], true)) {
                     throw new \Exception(
                         _('Invalid choice for hosts that already have a task')
@@ -4399,13 +4413,22 @@ class GroupManagement extends FOGPage
                 if ('ask' === $speedSplit && $this->obj->get('autoSpeedSplit')) {
                     $speedSplit = 'auto';
                 }
+                $selected = null === $selection ? null : json_decode((string)$selection);
+                if (null !== $selection && !is_array($selected)) {
+                    throw RouteProblem::message(_('Select valid host IDs.'), 400);
+                }
+                $targets = TaskConflicts::targets($this->obj->targetHostIDs(), $selected);
                 // Imaging types only: the others never skip a host, so there
                 // is nothing to choose.
                 // $imagingTasks comes from the TaskType object: $tasktype
                 // is getItem()'s plain object and has no methods.
-                $conflicts = $imagingTasks
+                $conflicts = $imagingTasks && !$reportConflicts
                     ? $this->obj->getTaskConflicts((array)$tasktype->initIDs)
                     : [];
+                $conflicts = array_values(array_filter(
+                    $conflicts,
+                    static fn ($conflict) => in_array((int)$conflict['hostID'], array_map('intval', $targets), true)
+                ));
                 $canReplace = Authorization::can('task.task');
                 if ($conflicts && '' === $conflictMode) {
                     $conflictCode = HTTPResponseCodes::HTTP_CONFLICT;
@@ -4486,40 +4509,68 @@ class GroupManagement extends FOGPage
                     false,
                     $TaskType->isMulticast()
                 );
-                $made = $this->obj->createImagePackage(
-                    $tasktype,
-                    $taskName,
-                    $enableShutdown,
-                    $enableDebug,
-                    $enableSnapins,
-                    true,
-                    self::$FOGUser->get('name'),
-                    $passreset,
-                    false,
-                    $wol,
-                    false,
-                    $snapinAbortOnFailure,
-                    0,
-                    0,
+                $create = function (?callable $guard = null) use (
+                    $archiveGeneration,
                     $cancelSnapins,
+                    $enableDebug,
+                    $enableShutdown,
+                    $enableSnapins,
                     $family,
-                    $imageID,
-                    $replaceTaskIDs,
-                    $leftOutIDs,
-                    // The admin's answer to the 409 below, which asks before
-                    // a multicast deploy makes one session per storage group
-                    // (#2313). Re-posted with the conflicts choice above.
-                    '1' === (string)filter_input(
-                        INPUT_POST,
-                        'splitByStorageGroup'
-                    ),
-                    // Asks, then re-posted with the conflicts choice and the
-                    // storage group confirmation above.
-                    $speedSplit,
-                    $slowHostIDs,
                     $firmwareFirst,
-                    $archiveGeneration
-                );
+                    $imageID,
+                    $passreset,
+                    $replaceTaskIDs,
+                    $reportConflicts,
+                    $selected,
+                    $slowHostIDs,
+                    $snapinAbortOnFailure,
+                    $speedSplit,
+                    $targets,
+                    $taskName,
+                    $tasktype,
+                    $wol,
+                    &$leftOutIDs
+                ) {
+                    return $this->obj->createImagePackage(
+                        $tasktype,
+                        $taskName,
+                        $enableShutdown,
+                        $enableDebug,
+                        $enableSnapins,
+                        true,
+                        self::$FOGUser->get('name'),
+                        $passreset,
+                        false,
+                        $wol,
+                        false,
+                        $snapinAbortOnFailure,
+                        0,
+                        0,
+                        $cancelSnapins,
+                        $family,
+                        $imageID,
+                        $replaceTaskIDs,
+                        $leftOutIDs,
+                        // The admin's answer to the 409 below, which asks before
+                        // a multicast deploy makes one session per storage group
+                        // (#2313). Re-posted with the conflicts choice above.
+                        '1' === (string)filter_input(
+                            INPUT_POST,
+                            'splitByStorageGroup'
+                        ),
+                        // Asks, then re-posted with the conflicts choice and the
+                        // storage group confirmation above.
+                        $speedSplit,
+                        $slowHostIDs,
+                        $firmwareFirst,
+                        $archiveGeneration,
+                        $reportConflicts || null !== $selected ? $targets : null,
+                        $guard
+                    );
+                };
+                $made = $reportConflicts
+                    ? TaskConflicts::admit($targets, $tasktype, true, $create)
+                    : $create();
                 // Hosts whose task checked in before the cancel ran were
                 // left out too.
                 foreach ($conflicts as $conflict) {
@@ -4614,6 +4665,10 @@ class GroupManagement extends FOGPage
                     )
                 )
             );
+        } catch (RouteProblem $e) {
+            $code = $e->getCode();
+            $hook = 'GROUP_DEPLOY_FAIL';
+            $msg = TaskConflicts::webReply($e, true);
         } catch (MulticastSplitRequired $e) {
             // The hosts span storage groups and nothing was created. Answer
             // 409 with the groups, so the browser asks, then posts again

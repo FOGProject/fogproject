@@ -126,6 +126,11 @@ class NckPull extends ImagePull
     /** @var string the root of the storage pool of the image, '' for the path of the node */
     public static $pool = '';
 
+    // Another disk than the master: see tests/image-pull-same-store-db.test.php.
+    protected function askMaster($target, \FOG\Service\ImagePullSource $src, int $imageID, string $folder): array
+    {
+        return [\FOG\Util\StoreProof::UNSEEN, ''];
+    }
     protected function copySpaceRefusal($node, int $imageID): ?array
     {
         return null;
@@ -1155,9 +1160,10 @@ foreach (['one', 'two'] as $path) {
     $counts[] = $asked() - $before - 3;
     $t->check("an image in sync on two nodes: nothing is sent ($path)", [] === $got['sent'] && [] === preg_grep('/^delete/', $got['did']));
 }
+// For each node, one asks whether both folders lead to one store (#4248).
 $t->check(
-    '50 entries, one image in sync on two nodes: about 20 statements, and fewer for the next image of the pass (' . json_encode($counts) . ')',
-    $counts[0] <= 20 && $counts[1] < $counts[0]
+    '50 entries, one image in sync on two nodes: about 22 statements, and fewer for the next image of the pass (' . json_encode($counts) . ')',
+    $counts[0] <= 22 && $counts[1] < $counts[0]
 );
 // The entries are read by now, and one more comes directly before a delete.
 $old = $addImage('secret', 'late', [2]);

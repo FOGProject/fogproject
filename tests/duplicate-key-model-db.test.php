@@ -519,6 +519,9 @@ $overrides = [
     'Role' => ['allowednetworks' => ''],
     'RolePermission' => ['name' => 'host.view'],
     'Software' => ['backend' => 'winget'],
+    // The replication address is an IP address or empty (ADR 0076); a filler is
+    // a 400.
+    'StorageNode' => ['replicationIP' => ''],
     'SyncPath' => ['deleteOnTarget' => 0],
 ];
 // A unique key the model cannot reach: a column that is not one of its

@@ -176,6 +176,19 @@ $t->check(
     && $g < strpos($main, 'Infrastructure')
 );
 
+// Image Stores (#4248) has no permission of its own: it shows with Storage Nodes.
+foreach (['storagenode.view' => true, 'storagenode.edit' => false, 'storagegroup.view' => false, 'settings.view' => false] as $permString => $want) {
+    list($main, $resources) = asvSidebar([$permString]);
+    $t->check("$permString: Image Stores " . ($want ? 'shows' : 'does not show'), $want === (false !== strpos($main . $resources, 'node=imagestores')));
+}
+list($main, $resources) = asvSidebar(['*']);
+preg_match_all('/\?node=(\w+)/', $main, $links);
+// Storage Nodes has a link for each of its subs, and Image Stores has one.
+$t->check(
+    '* sees Image Stores with one entry, directly after Storage Nodes: ' . implode(' ', $links[1]),
+    1 === substr_count(implode(' ', $links[1]), 'imagestores') && false !== strpos(implode(' ', $links[1]), 'storagenode imagestores syncpath')
+);
+
 // The About page's own sub-menu no longer lists the three that left.
 $aboutSrc = (string)file_get_contents(
     dirname(__DIR__) . '/packages/web/src/Base/FOGPage.php'

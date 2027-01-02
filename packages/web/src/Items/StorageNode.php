@@ -91,6 +91,7 @@ class StorageNode extends FOGController
         'snapinpath',
         'sslpath',
         'ip',
+        'replicationIP',
         'webroot',
         'user',
         'pass',
@@ -263,7 +264,13 @@ class StorageNode extends FOGController
         // only with serveHttps = 1 and a pin.
         'acceptUpload' => 'ngmAcceptUpload',
         // 1 marks a NAS or other storage that runs no FOG software (#3257).
-        'isExternal' => 'ngmIsExternal'
+        'isExternal' => 'ngmIsExternal',
+        // The address of this node on a separate network for image copies, one
+        // IP literal. '' uses the normal network (ADR 0076).
+        'replicationIP' => 'ngmReplicationIP',
+        // 1 lets the pull of this node use the normal network when no
+        // connection can be made on the replication network.
+        'replicationFallback' => 'ngmReplicationFallback'
     ];
     /**
      * The required fields.
@@ -488,21 +495,27 @@ class StorageNode extends FOGController
      * asks the nodes, so it runs before any row is locked.
      *
      * @throws \Exception as assertAssignable() and _assertOnlyMaster(); code
-     *                    409 for such a folder or such a store
+     *                    409 for such a folder or such a store; code 400 for
+     *                    a replication address that is refused
      *
      * @return bool|object
      */
     public function save()
     {
         $this->assertAssignable();
-        // Before the checks that ask the nodes, and for each way to save.
-        $this->_assertOnlyMaster();
+        $this->_settleReplicationAddress();
+        // A save that can add a master is checked later, under the lock.
+        $adds = !$this->_replacesMaster && $this->_mayAddMaster();
+        // Any other save is checked here, before the checks that ask the nodes.
+        if (!$adds) {
+            $this->_assertOnlyMaster();
+        }
         $nodeID = (int)$this->get('id');
         $this->_assertNoStoreClash($nodeID);
         $this->_replacedMasters = [];
         $isPlaced = ($nodeID < 1 || [] !== array_filter(self::PLACE_FIELDS, [$this, 'isDirty']))
             && DatabaseManager::tableColumns('storageNodePaths');
-        if (!$isPlaced && !$this->_replacesMaster) {
+        if (!$isPlaced && !$this->_replacesMaster && !$adds) {
             return parent::save();
         }
 
@@ -515,12 +528,26 @@ class StorageNode extends FOGController
                 StoragePaths::lookUpNames((string)$this->get('ip'));
             }
             // All or nothing: the group never keeps two masters, or none.
-            return self::$DB->transaction(function () use ($nodeID, $isPlaced, &$saved) {
+            return self::$DB->retryTransaction(function () use ($nodeID, $isPlaced, $adds, $state, &$saved) {
+                // A run that starts again must write what this one was asked to.
+                [$this->data, $this->original, $this->dirty, $this->editWritten] = $state;
+                $this->_replacedMasters = [];
+                $saved = null;
                 if (!$isPlaced) {
-                    $saved = $this->_saveAndReplaceMaster();
+                    if ($this->_replacesMaster) {
+                        $saved = $this->_saveAndReplaceMaster();
+                        return $saved;
+                    }
+                    // Locked until the COMMIT, so the next save sees this one (#4703).
+                    $this->_assertOnlyMaster(self::lockRoles());
+                    $saved = parent::save();
                     return $saved;
                 }
                 $places = StoragePaths::lockPlaces();
+                if ($adds) {
+                    // Every node first, in ID order, before the row below.
+                    $this->_assertOnlyMaster(self::lockRoles());
+                }
                 // The columns of PLACE_FIELDS.
                 $paths = self::$DB->link()->prepare(
                     'SELECT ngmRootPath, ngmFTPPath, ngmHostname, ngmIsExternal, ngmSnapinPath, ngmSSLPath'
@@ -569,6 +596,55 @@ class StorageNode extends FOGController
             }
             throw $e;
         }
+    }
+    /**
+     * Whether this save can give a group a second master. A stored node: it
+     * turns the master or the enabled box on, or it moves the node. What this
+     * object read of the other two can be old, so it does not count. A new
+     * node: it is an enabled master.
+     *
+     * @return bool
+     */
+    private function _mayAddMaster(): bool
+    {
+        if (!$this->found) {
+            return 1 === (int)$this->get('isMaster') && 1 === (int)$this->get('isEnabled');
+        }
+        $pending = $this->_pendingRole();
+        return isset($pending['storagegroupID'])
+            || 1 === ($pending['isMaster'] ?? 0)
+            || 1 === ($pending['isEnabled'] ?? 0);
+    }
+    /**
+     * The master, enabled and group values that this save writes, as
+     * FOGController::save() chooses them: for a stored node, set by the
+     * caller and not what the node held when it was read.
+     *
+     * @return array field => value
+     */
+    private function _pendingRole(): array
+    {
+        $pending = [];
+        foreach (['isMaster', 'isEnabled', 'storagegroupID'] as $key) {
+            if (!$this->found) {
+                if (array_key_exists($key, $this->data)) {
+                    $pending[$key] = (int)$this->get($key);
+                }
+                continue;
+            }
+            if (!$this->isDirty($key) || $this->editUntouched($key)) {
+                continue;
+            }
+            $value = $this->get($key);
+            $value = is_bool($value) ? (int)$value : $value;
+            if (array_key_exists($key, $this->original)
+                && trim((string)$value) === trim((string)$this->original[$key])
+            ) {
+                continue;
+            }
+            $pending[$key] = (int)$value;
+        }
+        return $pending;
     }
     /**
      * Locks each node until the COMMIT, in ID order, and reads its role. All of
@@ -737,24 +813,60 @@ class StorageNode extends FOGController
      * Two masters replace each other's images. A node that is one of two
      * enabled masters of this group already can still be saved.
      *
+     * @param array|null $nodes rows of lockRoles(), or null to read the masters
+     *                          with no lock. A transaction can hold an old view,
+     *                          so a locked save must give the locked rows. Its
+     *                          result is then the locked row of this node with
+     *                          the values that the save writes.
+     *
      * @throws \Exception code 409
      *
      * @return void
      */
-    private function _assertOnlyMaster(): void
+    private function _assertOnlyMaster(?array $nodes = null): void
     {
-        if ($this->_replacesMaster
-            || 1 !== (int)$this->get('isMaster')
-            || 1 !== (int)$this->get('isEnabled')
-        ) {
+        if ($this->_replacesMaster) {
             return;
         }
-        $masters = self::$DB->link()->prepare(
-            'SELECT `ngmID`, `ngmMemberName` FROM `nfsGroupMembers` WHERE `ngmGroupID` = ?'
-            . " AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' ORDER BY `ngmMemberName`"
-        );
-        $masters->execute([(int)$this->get('storagegroupID')]);
-        $masters = $masters->fetchAll(\PDO::FETCH_KEY_PAIR);
+        $role = [
+            'isMaster' => (int)$this->get('isMaster'),
+            'isEnabled' => (int)$this->get('isEnabled'),
+            'storagegroupID' => (int)$this->get('storagegroupID')
+        ];
+        $row = $nodes[(int)$this->get('id')] ?? null;
+        if ($row) {
+            $role = array_merge(
+                [
+                    'isMaster' => (int)$row['master'],
+                    'isEnabled' => (int)$row['enabled'],
+                    'storagegroupID' => (int)$row['group']
+                ],
+                $this->_pendingRole()
+            );
+        }
+        if (1 !== $role['isMaster'] || 1 !== $role['isEnabled']) {
+            return;
+        }
+        if (null === $nodes) {
+            $masters = self::$DB->link()->prepare(
+                'SELECT `ngmID`, `ngmMemberName` FROM `nfsGroupMembers` WHERE `ngmGroupID` = ?'
+                . " AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' ORDER BY `ngmMemberName`"
+            );
+            $masters->execute([$role['storagegroupID']]);
+            $masters = $masters->fetchAll(\PDO::FETCH_KEY_PAIR);
+        } else {
+            $masters = [];
+            foreach ($nodes as $id => $node) {
+                if ($role['storagegroupID'] === (int)$node['group']
+                    && 1 === (int)$node['master']
+                    && 1 === (int)$node['enabled']
+                ) {
+                    $masters[$id] = (string)$node['name'];
+                }
+            }
+            asort($masters, SORT_STRING | SORT_FLAG_CASE);
+            reset($masters);
+        }
         if (!$masters || isset($masters[(int)$this->get('id')])) {
             return;
         }
@@ -1123,6 +1235,118 @@ class StorageNode extends FOGController
         }
 
         return null;
+    }
+    /**
+     * Why this save may not store its replication address (ADR 0076).
+     *
+     * Only a save that changes the address is checked, with the other fields as
+     * that save leaves them. So a node whose stored address is no longer valid
+     * still takes a change of another field, and the installer can move the
+     * records of one machine one at a time.
+     *
+     * Two records with one registered address are one machine, and may share
+     * the address. The message never names the other node: this reads every
+     * node, and the user may not be allowed to see it.
+     *
+     * @throws \PDOException when the nodes cannot be read
+     *
+     * @return string|null The message, or null when the address can be stored.
+     */
+    public function replicationAddressRefusal(): ?string
+    {
+        if (!$this->isDirty('replicationIP') || $this->editUntouched('replicationIP')) {
+            return null;
+        }
+        $address = self::canonicalIP($this->get('replicationIP'));
+        if ('' === $address || $address === self::canonicalIP($this->original['replicationIP'] ?? '')) {
+            return null;
+        }
+        if (!NodeAddress::isFamily(NodeAddress::familyOf($address))) {
+            return _('The replication address must be an IPv4 or IPv6 address, not a hostname');
+        }
+        $refusal = NodeAddress::refusal($address);
+        if ('' !== $refusal) {
+            return $refusal;
+        }
+        $plain = static function ($host): string {
+            return strtolower(self::canonicalIP($host));
+        };
+        // save() keeps the stored address when this edit did not change it.
+        $own = $plain($this->editUntouched('ip') ? $this->original['ip'] : $this->get('ip'));
+        if ($own === $address) {
+            return _('The replication address must not be the address that this storage node is registered with.');
+        }
+        $others = self::$DB->link()->prepare(
+            'SELECT `ngmHostname`, `ngmReplicationIP`, `naAddress` FROM `nfsGroupMembers`'
+            . ' LEFT JOIN `nodeAddresses` ON `naStorageNodeID` = `ngmID` WHERE `ngmID` <> ?'
+        );
+        $others->execute([(int)$this->get('id')]);
+        foreach ($others->fetchAll(\PDO::FETCH_NUM) as $row) {
+            $row = array_map($plain, $row);
+            if ($row[0] !== $own && in_array($address, $row, true)) {
+                return _('Another storage node already uses this address.');
+            }
+        }
+        return null;
+    }
+    /**
+     * Refuses a replication address that replicationAddressRefusal() refuses,
+     * and stores the others in the one spelling of canonicalIP().
+     *
+     * @throws \Exception code 400
+     *
+     * @return void
+     */
+    private function _settleReplicationAddress(): void
+    {
+        $refusal = $this->replicationAddressRefusal();
+        if (null !== $refusal) {
+            throw new \Exception($refusal, HTTPResponseCodes::HTTP_BAD_REQUEST);
+        }
+        if ($this->isDirty('replicationIP') && !$this->editUntouched('replicationIP')) {
+            $this->set('replicationIP', self::canonicalIP($this->get('replicationIP')));
+        }
+    }
+    /**
+     * The replication settings of storage nodes, for a pull (ADR 0076).
+     *
+     * A read of its own: groupMasterRow() and its callers work on a database
+     * that does not have these columns yet. A node whose stored address is not
+     * an IP address has none.
+     *
+     * @param int[] $nodeIDs The nodes.
+     *
+     * @return array|null node ID => ['ip' => the address or '', 'fallback' => bool];
+     *                    [] when the columns are not there; null when the
+     *                    database gave no answer, so nobody knows the settings
+     */
+    public static function replicationSettings(array $nodeIDs): ?array
+    {
+        $hasColumns = DatabaseManager::getColumns('nfsGroupMembers', 'ngmReplicationIP') > 0;
+        if (!empty(self::$DB->error)) {
+            return null;
+        }
+        if (!$hasColumns) {
+            return [];
+        }
+        // A query that fails goes to the fault log and gives no rows.
+        $rows = ContentToken::rows(
+            'SELECT `ngmID`, `ngmReplicationIP`, `ngmReplicationFallback` FROM `nfsGroupMembers`'
+            . ' WHERE `ngmID` IN (' . implode(',', array_map('intval', $nodeIDs)) . ')',
+            []
+        );
+        if (!empty(self::$DB->error)) {
+            return null;
+        }
+        $settings = [];
+        foreach ($rows as $row) {
+            $address = self::canonicalIP($row['ngmReplicationIP']);
+            $settings[(int)$row['ngmID']] = [
+                'ip' => NodeAddress::isFamily(NodeAddress::familyOf($address)) ? $address : '',
+                'fallback' => 1 === (int)$row['ngmReplicationFallback']
+            ];
+        }
+        return $settings;
     }
     /**
      * The storage nodes that the signed-in user may see.

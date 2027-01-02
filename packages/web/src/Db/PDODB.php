@@ -790,7 +790,7 @@ class PDODB extends DatabaseManager
                 );
                 self::debug($failedSql);
                 self::error($msg);
-                if (1146 !== (int)$failedCode || !self::_hasNoTables()) {
+                if (1146 !== (int)$failedCode || !self::hasNoTables()) {
                     self::_faultLine($failedInfo, $e->getMessage(), $failedSql);
                 }
             } finally {
@@ -1773,10 +1773,11 @@ class PDODB extends DatabaseManager
      *
      * Asked on the connection itself, not through query(), which is what
      * calls this. A question that fails answers no, so the fault is logged.
+     * FOGController::save() asks it too (#4715).
      *
      * @return bool
      */
-    private static function _hasNoTables(): bool
+    public static function hasNoTables(): bool
     {
         try {
             $answer = self::$_link->query(

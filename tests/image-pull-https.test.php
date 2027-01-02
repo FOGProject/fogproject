@@ -60,6 +60,13 @@ require_once $script;
  */
 class TestPull extends ImagePull
 {
+    // Another disk than the master. The question needs a database: see
+    // tests/image-pull-same-store-db.test.php.
+    protected function askMaster($target, \FOG\Service\ImagePullSource $src, int $imageID, string $folder): array
+    {
+        return [\FOG\Util\StoreProof::UNSEEN, ''];
+    }
+
     protected function copySpaceRefusal($node, int $imageID): ?array
     {
         return null;
@@ -588,8 +595,8 @@ $t->check(
 unlink($root . '/win11');
 
 // A planted temp-file symlink pointing outside, and a symlinked .fog-pull.
-mkdir($root . '/.fog-pull/10', 0700, true);
-symlink($outside . '/keep.txt', $root . '/.fog-pull/10/' . hash('sha256', 'd1p1.img') . '.part');
+mkdir($root . '/.fog-pull/10.7', 0700, true);
+symlink($outside . '/keep.txt', $root . '/.fog-pull/10.7/' . hash('sha256', 'd1p1.img') . '.part');
 $reset();
 $pass();
 $t->check(
@@ -741,19 +748,19 @@ $t->check(
     [] === TestPull::$records && [' * Image Win11: pull paused, continues next cycle'] === $log
 );
 $t->check(
-    'the time bound: one file was fetched and is staged (.ok and sidecar) in .fog-pull/10; nothing is live',
+    'the time bound: one file was fetched and is staged (.ok and sidecar) in .fog-pull/10.7; nothing is live',
     1 === count(array_filter($requests, function ($r) {
         return 'file' === $r['q']['op'];
     }))
     && 4 === count(preg_grep('#^\.fog-pull#', $filesBelow($root)))
-    && 2 === count(preg_grep('#^\.fog-pull/10/[0-9a-f]{64}\.ok(\.json)?$#', $filesBelow($root)))
+    && 2 === count(preg_grep('#^\.fog-pull/10\.7/[0-9a-f]{64}\.ok(\.json)?$#', $filesBelow($root)))
     && [] === preg_grep('/\.part$/', $filesBelow($root))
     && [] === preg_grep('#^win11/.#', $filesBelow($root))
 );
 $reset();
 $pass();
 $t->check(
-    'the next cycle resumes: 3 file requests, 4 moved, Verified, and .fog-pull/10 is gone',
+    'the next cycle resumes: 3 file requests, 4 moved, Verified, and .fog-pull/10.7 is gone',
     [' * Image Win11: pulled over HTTPS, 4 fetched, 0 kept'] === $log && $same()
     && 3 === count(array_filter($requests, function ($r) {
         return 'file' === $r['q']['op'];
@@ -1054,6 +1061,31 @@ mkdir($root . '/.fog-pull/10', 0700, true);
 chmod($root . '/.fog-pull', 0700);
 list($code, $lines) = $runChild($job);
 $t->check('the child: an existing 0700 temporary folder of this uid is used', ['listed' => 1] === end($lines));
+// Storage where no folder can be made, such as a read-only share (#4725). Root
+// can write everywhere.
+$noFolder = ['failed' => 'The temporary folder cannot be made: Permission denied'];
+foreach (0 === posix_geteuid() ? [] : [
+    'nothing to change: the image is right' => ['zzzz', [], ['done' => true]],
+    'a file is needed: the reason is named' => ['old!', [], $noFolder],
+    'a file is too much: the reason is named' => ['zzzz', ['more.img'], $noFolder],
+] as $label => list($content, $more, $want)) {
+    $fresh();
+    exec('rm -rf ' . escapeshellarg($root . '/.fog-pull'));
+    is_dir($root . '/img') || mkdir($root . '/img', 0755, true);
+    file_put_contents($root . '/img/z.img', $content);
+    foreach ($more as $name) {
+        file_put_contents($root . '/img/' . $name, 'x');
+    }
+    chmod($root, 0555);
+    list($code, $lines) = $runChild($job, json_encode(['move' => true]) . "\n");
+    chmod($root, 0755);
+    $last = end($lines);
+    $t->check(
+        "the child, no temporary folder can be made, $label: " . json_encode($last),
+        $want === $last
+    );
+    $t->check("$label: the file stays", md5($content) === md5_file($root . '/img/z.img'));
+}
 
 // The daemon and the child check a path with the same rule, and name the
 // temporary folder the same.

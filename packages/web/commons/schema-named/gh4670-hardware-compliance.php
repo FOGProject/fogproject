@@ -20,7 +20,7 @@ return [
             'CREATE TABLE IF NOT EXISTS `hardwareComplianceGroups`' . $association . $engine,
             'CREATE TABLE IF NOT EXISTS `hardwareComplianceModels`' . $association . $engine,
             static function () {
-                return SchemaReconciler::applyConstraints(46);
+                return SchemaReconciler::applyConstraints(47);
             }
         ];
     }

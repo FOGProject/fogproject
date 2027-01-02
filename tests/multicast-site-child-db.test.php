@@ -18,7 +18,7 @@
  *    get the same child, and the two children hold different ports.
  *
  * FOG_TEST_SERIAL: races four workers at one instant and holds GET_LOCK
- * ('fog_mc_port'), so a neighbor's CPU load could skew the race.
+ * (the multicast port lock), so a neighbor's CPU load could skew the race.
  *
  * Needs FOG_TEST_DSN. A run without it prints SKIP. The database is
  * fog_named_<pid>, made by tests/lib/named-schema-db.php; the workers join it.
@@ -404,8 +404,8 @@ $depth = MulticastSession::withPortLock(
 $t->check('withPortLock() is re-entrant', 'inner' === $depth);
 $t->check(
     'and holds no lock after it returns',
-    null === $pdo->query("SELECT IS_USED_LOCK('fog_mc_port')")->fetchColumn()
-    || false === $pdo->query("SELECT IS_USED_LOCK('fog_mc_port')")->fetchColumn()
+    null === $pdo->query("SELECT IS_USED_LOCK(CONCAT('fog_mc_port_', MD5(DATABASE())))")->fetchColumn()
+    || false === $pdo->query("SELECT IS_USED_LOCK(CONCAT('fog_mc_port_', MD5(DATABASE())))")->fetchColumn()
 );
 
 // B1: two admin-style allocations from distinct connections, at one instant.

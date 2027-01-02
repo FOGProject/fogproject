@@ -749,6 +749,11 @@ return [
     // Recently Deleted does not keep them: FOG reads the folder again. The
     // table is new, so there is nothing to sweep.
     ['child' => 'imageStorePlaces', 'column' => 'ispNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 42],
+    // The image store that this folder is proven to lead to
+    // (gh4248-image-store-records, #4248). SET NULL: a folder without a store
+    // record is a folder that FOG did not prove, and the next pass attaches it
+    // again. The column is new and NULL, so there is nothing to sweep.
+    ['child' => 'imageStorePlaces', 'column' => 'ispAttachedStoreID', 'parent' => 'imageStores', 'pcolumn' => 'istID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 46],
     // The last Sync now of a sync item on a storage node (gh3848-sync-now,
     // #3848). `work`, so Recently Deleted does not keep them: a restored item
     // or node must not start an old copy. A row with no source node does
@@ -778,11 +783,15 @@ return [
     // move. The table is new, so there is nothing to sweep.
     ['child' => 'imageMoveJobs', 'column' => 'imjImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 45],
     ['child' => 'imageMoveJobs', 'column' => 'imjNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 45],
+    // The last screen that FOS sent for a task (gh4012-task-screens, #4012).
+    // `work`, so Recently Deleted does not keep it. The table is new, so there
+    // is nothing to sweep.
+    ['child' => 'taskScreens', 'column' => 'tscTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
     // Compliance assignments follow native target deletion. Revisions stay
     // with the independent profile and never reference a host observation.
-    ['child' => 'hardwareComplianceGroups', 'column' => 'hcaTargetID', 'parent' => 'groups', 'pcolumn' => 'groupID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
-    ['child' => 'hardwareComplianceModels', 'column' => 'hcaTargetID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
-    ['child' => 'hardwareComplianceGroups', 'column' => 'hcaProfileID', 'parent' => 'hardwareComplianceProfiles', 'pcolumn' => 'hcpID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
-    ['child' => 'hardwareComplianceModels', 'column' => 'hcaProfileID', 'parent' => 'hardwareComplianceProfiles', 'pcolumn' => 'hcpID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
-    ['child' => 'hardwareComplianceRevisions', 'column' => 'hcrProfileID', 'parent' => 'hardwareComplianceProfiles', 'pcolumn' => 'hcpID', 'class' => 'satellite', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 46],
+    ['child' => 'hardwareComplianceGroups', 'column' => 'hcaTargetID', 'parent' => 'groups', 'pcolumn' => 'groupID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
+    ['child' => 'hardwareComplianceModels', 'column' => 'hcaTargetID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
+    ['child' => 'hardwareComplianceGroups', 'column' => 'hcaProfileID', 'parent' => 'hardwareComplianceProfiles', 'pcolumn' => 'hcpID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
+    ['child' => 'hardwareComplianceModels', 'column' => 'hcaProfileID', 'parent' => 'hardwareComplianceProfiles', 'pcolumn' => 'hcpID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
+    ['child' => 'hardwareComplianceRevisions', 'column' => 'hcrProfileID', 'parent' => 'hardwareComplianceProfiles', 'pcolumn' => 'hcpID', 'class' => 'satellite', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 47],
 ];

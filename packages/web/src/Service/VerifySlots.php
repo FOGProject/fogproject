@@ -13,6 +13,7 @@
 namespace FOG\Service;
 
 use FOG\Base\FOGBase;
+use FOG\Db\NodeReadSchema;
 
 /**
  * Slots for IMAGEVERIFYMAXJOBS (#2429): at most N verifications run at one
@@ -21,8 +22,8 @@ use FOG\Base\FOGBase;
  * Each machine verifies one image after another, so one machine is never the
  * problem. The cluster is: every node starts its scheduled re-read at the same
  * minute, and all of them read the same NAS. A slot is a named lock of the
- * database, `fog_imageverify_slot_<i>` for i in 1..N, taken with GET_LOCK()
- * and no wait. The database is the one thing every node already shares, and a
+ * database, `fog_imageverify_slot_<md5 of the main database>_<i>` for i in
+ * 1..N, taken with GET_LOCK() and no wait. The database is the one thing every node already shares, and a
  * lock needs no schema.
  *
  * A lock is released when its connection ends, so a crashed service leaves no
@@ -80,8 +81,9 @@ class VerifySlots extends FOGBase
         if ($max < 1) {
             return self::UNCAPPED;
         }
+        $start = self::_prefix();
         for ($i = 1; $i <= $max; $i++) {
-            $name = self::PREFIX . $i;
+            $name = $start . $i;
             if (self::_lock('get', $name)) {
                 return $name;
             }
@@ -101,6 +103,19 @@ class VerifySlots extends FOGBase
             return;
         }
         self::_lock('release', (string)$name);
+    }
+    /**
+     * The start of the names for this FOG: a lock name counts for the whole
+     * database server. A storage node reads another database, whose name ends
+     * in _node, so it takes the name of the main one.
+     *
+     * @return string
+     */
+    private static function _prefix(): string
+    {
+        $db = (string)self::$DB->dbName();
+        $db = NodeWrites::active() ? NodeReadSchema::mainDb($db) : $db;
+        return self::PREFIX . md5($db) . '_';
     }
     /**
      * One lock call.

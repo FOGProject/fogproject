@@ -375,6 +375,7 @@ final class RouteJoining extends FOGBase
                         RouteEntityWrite::_assertTaskTypeOf($c, $classname);
                         RouteEntityWrite::_assertFirmwarePolicyOf($c, $classname, $policyBefore);
                         RouteEntityWrite::_assertNodeComplete($c);
+                        RouteEntityWrite::_assertReplicationAddress($c);
                         self::_applyJoiningAssociations(
                             $c,
                             $classname,

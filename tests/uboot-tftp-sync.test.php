@@ -614,7 +614,7 @@ $callSites = [
     'packages/web/src/Items/Host.php' => [
         'createImagePackage() materializes the new task' =>
             '#\$this->set\(.task., \$Task\);'
-            . '.{0,800}?UbootTftpSync::materialize\(\$this\);#s',
+            . '.*?if \(null !== \$newTask && !\$deferArchiveBoot\) \{\s*UbootTftpSync::materialize\(\$this\);#s',
     ],
     'packages/web/src/Items/Group.php' => [
         'createImagePackage() materializes every tasked host in one batch' =>
@@ -628,7 +628,7 @@ $callSites = [
             // caller's transaction (#3402).
             '#\$ended = \$this->endOnce\(self::getCancelledState\(\), Outbox::TASK_CANCELED\);'
             . '\s*if \(true !== \$ended\) \{\s*return [^;]*;\s*\}'
-            . '.{0,2500}?UbootTftpSync::remove\(\$this->getHost\(\)\);'
+            . '.{0,2900}?UbootTftpSync::remove\(\$this->getHost\(\)\);'
             . '.{0,200}?PDODB::afterCommit\(\$work\).{0,100}?return \$this;#s',
     ],
     'packages/web/src/Managers/TaskManager.php' => [
