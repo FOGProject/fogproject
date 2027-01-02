@@ -164,6 +164,44 @@ final class TaskOrder extends FOGBase
         ], true);
     }
 
+    /**
+     * Selects the current job from a host's native, ID-ordered job list.
+     * Exact standalone associations can use their owning task's order. Queues
+     * with unbound jobs or deployment jobs retain their existing FIFO order.
+     *
+     * @param array $jobIDs Live snapin job IDs for one host in native order.
+     */
+    public static function snapinJob(array $jobIDs): SnapinJob
+    {
+        $jobs = array_map(static function ($id): SnapinJob {
+            return new SnapinJob((int)$id);
+        }, array_values($jobIDs));
+        $first = $jobs[0] ?? new SnapinJob();
+        if (count($jobs) < 2) {
+            return $first;
+        }
+        foreach ($jobs as $job) {
+            if (self::jobStarted($job)) {
+                return $job;
+            }
+        }
+        $tasks = [];
+        $byTask = [];
+        foreach ($jobs as $job) {
+            $taskID = (int)$job->get('taskID');
+            $task = new Task($taskID);
+            if (!$task->isSnapinTasking()
+                || (int)$task->get('hostID') !== (int)$job->get('hostID')
+                || !in_array((int)$task->get('stateID'), TaskState::getLiveStates(), true)
+            ) {
+                return $first;
+            }
+            $tasks[] = $task;
+            $byTask[$taskID] = $byTask[$taskID] ?? $job;
+        }
+        return $byTask[(int)self::select($tasks, false)->get('id')] ?? $first;
+    }
+
     /** Checks the exact parent again before handing a job to a client. */
     public static function mayHandOffSnapinJob(SnapinJob $job): bool
     {

@@ -257,4 +257,18 @@ $t->check('a leftover job of a canceled deploy is withheld from the Agent', [] =
 $t->check('a leftover job of a canceled deploy is withheld from the Legacy Client', ['error' => 'ns'] === $legacy->json());
 $t->check('the refused client polls left the child queued', 1 === (int)$pdo->query('SELECT stState FROM snapinTasks WHERE stID = 1')->fetchColumn());
 
+// Standalone jobs can have IDs in a different order than their owning tasks.
+$pdo->exec('DELETE FROM tasks');
+$insertTask->execute($snapin);
+$insertTask->execute([86, 'z-older-snapin', 1, TaskType::SINGLE_SNAPIN, '2026-01-01 09:00:00']);
+$pdo->exec('UPDATE snapinJobs SET sjTaskID = 85, sjStateID = 1 WHERE sjID = 5');
+$pdo->exec('INSERT INTO snapinJobs (sjID, sjHostID, sjStateID, sjTaskID) VALUES (6, 1, 1, 86)');
+$pdo->exec('INSERT INTO snapinTasks (stID, stJobID, stState, stSnapinID) VALUES (2, 6, 1, 2)');
+$state = State::desired($agentHost());
+$t->check('P06: Agent offers the job of the older standalone task', 2 === ($state['snapins'][0]['task'] ?? null));
+FOGBase::$Host = $host();
+$answer = json_decode(json_encode($legacy->json(), JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+$t->check('P06: legacy offers the same job with its original task ID', 2 === (int)($answer['snapins'][0]['jobtaskid'] ?? 0));
+$t->check('P06: the younger job stays queued', 1 === (int)$pdo->query('SELECT sjStateID FROM snapinJobs WHERE sjID = 5')->fetchColumn());
+
 $t->finish();

@@ -1988,8 +1988,7 @@ class Host extends FOGController
             'AND',
             'id'
         );
-        $sjID = array_shift($snapinjobs);
-        $this->set('snapinjob', new SnapinJob($sjID));
+        $this->set('snapinjob', TaskOrder::snapinJob($snapinjobs));
     }
     /**
      * Loads the current task
