@@ -350,6 +350,11 @@ class CertificateManagement extends FOGPage
         $code = function ($key) {
             return '<code class="text-break">' . \Initiator::e((string)$this->obj->get($key)) . '</code>';
         };
+        // Always stored in UTC, also a date from before the server kept UTC. So
+        // dateOrNever(), which doubts an old date, is wrong here.
+        $date = function ($value) {
+            return self::toDisplay($value)->format(self::displayFormat('datetime'));
+        };
         $rows = [
             [_('Kind'), \Initiator::e(Certificate::kindLabel((string)$this->obj->get('kind')))],
             [_('Subject'), \Initiator::e((string)$this->obj->get('subject'))],
@@ -358,9 +363,9 @@ class CertificateManagement extends FOGPage
             [_('SHA-256'), $code('sha256')],
             [
                 _('Valid from'),
-                \Initiator::e(self::dateOrNever($this->obj->get('validFrom'), 'certificates', 'certValidFrom'))
+                \Initiator::e($date($this->obj->get('validFrom')))
             ],
-            [_('Valid to'), \Initiator::e(self::dateOrNever($end, 'certificates', 'certValidTo')) . $mark]
+            [_('Valid to'), \Initiator::e($date($end)) . $mark]
         ];
         echo '<div class="card card-primary card-outline" id="certificate-read">';
         echo '<div class="card-header"><h4 class="card-title">' . _('Certificate') . '</h4></div>';

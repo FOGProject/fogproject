@@ -73,6 +73,8 @@ $same('the end', $info['validTo_time_t'], $fields['validTo']);
 $same('the certificate, as DER in base64', base64_encode($sub['der']), $fields['der']);
 
 // --- refused ----------------------------------------------------------------
+$twoNames = certMake('Another name', $root, true, 400, ['key' => $root['key']]);
+$t->check('a root that names another issuer: the agent refuses it', $refused($twoNames['pem'], 'names another issuer'));
 openssl_pkey_export($root['key'], $keyPem, null, certConfig());
 openssl_pkey_export($root['key'], $lockedPem, 'not a secret', certConfig());
 openssl_pkcs12_export($root['x509'], $p12, $root['key'], 'not a secret');

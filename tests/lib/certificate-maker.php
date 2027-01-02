@@ -36,7 +36,8 @@ function certConfig($comment = 'x')
  *                            signs it. null signs it with its own key
  * @param bool       $ca      whether it is a CA
  * @param int        $days    the days until it ends, 0 for an ended one
- * @param array      $options `comment`, and `ec` for an elliptic curve key
+ * @param array      $options `comment`, `ec` for an elliptic curve key, and
+ *                            `key` for a key that exists
  *
  * @return array pem, der, key and x509
  */
@@ -47,7 +48,7 @@ function certMake($name, $signer = null, $ca = true, $days = 400, array $options
     if (!empty($options['ec'])) {
         $keyOptions += ['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1'];
     }
-    $key = openssl_pkey_new($keyOptions);
+    $key = $options['key'] ?? openssl_pkey_new($keyOptions);
     $csr = openssl_csr_new(
         ['commonName' => $name, 'organizationName' => 'FOG <b>test</b>'],
         $key,

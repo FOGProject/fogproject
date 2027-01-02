@@ -180,6 +180,12 @@ class Certificate extends FOGController
                 _('This is not a CA certificate. Upload the CA certificate that signed it: the computers need that one.')
             );
         }
+        // The agent compares the two names of a root, and refuses this one.
+        if ($signedByItself && ($info['subject'] ?? null) !== ($info['issuer'] ?? null)) {
+            return self::_refused(
+                _('This certificate is signed by its own key, but it names another issuer. Computers do not trust it.')
+            );
+        }
         return [
             'kind' => $signedByItself ? self::ROOT : self::INTERMEDIATE,
             'subject' => self::_nameText((array)($info['subject'] ?? [])),
