@@ -37,6 +37,7 @@ use FOG\Util\ImageChunker;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoreId;
+use FOG\Util\StorePlaces;
 
 /**
  * Serves one image to the task that holds its read token (ADR 0046, step 1).
@@ -141,7 +142,7 @@ class ContentEndpoint extends FOGBase
      *                           for a snapin download; task, path, offset,
      *                           size and sha256 for a capture upload
      * @param array       $io    seams: rows, readPool, isLocal, liveStates,
-     *                           secret, now, pulls, storageNow,
+     *                           secret, now, pulls, shares, storageNow,
      *                           transferAllowed, snapinStates, snapinSecret,
      *                           openSnapin, markSnapin, sendSnapin, log; for
      *                           a capture upload method, length (the
@@ -648,6 +649,26 @@ class ContentEndpoint extends FOGBase
         return false !== filter_var($address, FILTER_VALIDATE_IP) && inet_pton($address) === inet_pton($source);
     }
     /**
+     * Whether an enabled image of the storage group of a node is, on the node
+     * and on its master, in folders that are attached to one image store (ADR
+     * 0076), and the master serves images over HTTPS. The caller checked the
+     * node, its key and its master.
+     *
+     * @return bool
+     */
+    private static function _isOnStore(int $nodeID, int $masterID, int $imageID): bool
+    {
+        $rows = ContentToken::rows(
+            'SELECT 1 FROM `images` JOIN `imageGroupAssoc` ON `igaImageID` = `imageID`'
+            . ' JOIN `nfsGroupMembers` AS `n` ON `n`.`ngmGroupID` = `igaStorageGroupID`'
+            . ' JOIN `nfsGroupMembers` AS `m` ON `m`.`ngmGroupID` = `igaStorageGroupID`'
+            . " WHERE `imageID` = :image AND `n`.`ngmID` = :node AND `m`.`ngmID` = :master AND `imageEnabled` = '1'"
+            . " AND `m`.`ngmServeHttps` = '1' AND TRIM(`m`.`ngmTlsPin`) <> '' LIMIT 1",
+            [':image' => $imageID, ':node' => $nodeID, ':master' => $masterID]
+        );
+        return [] !== $rows && StorePlaces::isImageShared($imageID, $nodeID, $masterID);
+    }
+    /**
      * Answer one node request: a storage node pulls an image of its group
      * from the group's master (ADR 0046, step 2).
      *
@@ -672,7 +693,9 @@ class ContentEndpoint extends FOGBase
      *  - 403 op=probe from a node with no enrolled key;
      *  - 403 an image id that is not a number;
      *  - 404 no such image;
-     *  - 403 the node does not pull this image (StorageNode::pullEligible());
+     *  - 403 the node does not pull this image (StorageNode::pullEligible()),
+     *    and for op=probe does not have it on the store of this master either
+     *    (_isOnStore());
      *  - 503 FOG changes the engine of the image, or its selected storage
      *    pool cannot be read or has no send path (_readablePool());
      *  - for op=probe, 400 a path that is not the name of a probe file, else
@@ -810,7 +833,11 @@ class ContentEndpoint extends FOGBase
         if (null === $image) {
             return self::_text(404, 'not found');
         }
-        if (!$io['pulls']((int)$id, (int)$imageID)) {
+        // A node that pulls nothing asks this too, for an image that it has on
+        // the store of this master: it takes over the check of the image then.
+        if (!$io['pulls']((int)$id, (int)$imageID)
+            && ('probe' !== $op || !$io['shares']((int)$id, (int)$nodeID, (int)$imageID))
+        ) {
             return self::_text(403, 'forbidden');
         }
         $who = sprintf('node %d', (int)$id);
@@ -1283,6 +1310,9 @@ class ContentEndpoint extends FOGBase
                     $imageID,
                     [ContentToken::class, 'rows']
                 );
+            },
+            'shares' => function (int $nodeID, int $masterID, int $imageID): bool {
+                return self::_isOnStore($nodeID, $masterID, $imageID);
             },
             // A transfer token (ADR 0055, D4): the clock the grant stored
             // ctExpires in, which is the one APIToken uses for atExpires.

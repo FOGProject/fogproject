@@ -15,6 +15,9 @@
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
  *
+ * FOG_TEST_SERIAL: it forces lock waits between two connections, and fails at
+ * random beside other tests.
+ *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/image-verified-inherit-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
  */
@@ -160,14 +163,14 @@ $reset = static function (?array $node = null) use ($pdo, $rows): void {
     null === $node || $rows->record(10, 2, $node);
 };
 /** One try of the node. Answers what it logged. */
-$take = static function (int $node = 2, int $master = 1): string {
+$take = static function (int $node = 2, int $master = 1, int $generation = 3): string {
     $log = '';
     $pull = new ImagePull(['uid' => 1, 'gid' => 1, 'name' => 'f', 'dir' => '/'], '/bin/false', [], '', static function ($line) use (&$log): void {
         $log .= $line . "\n";
     });
     $method = new \ReflectionMethod(ImagePull::class, '_takeVerified');
     $method->setAccessible(true);
-    $method->invoke($pull, 10, $node, $master, time());
+    $method->invoke($pull, 10, $node, $master, time(), $generation);
     InheritLink::$at = '';
     return $log;
 };

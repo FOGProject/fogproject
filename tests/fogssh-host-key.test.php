@@ -1195,8 +1195,8 @@ namespace {
             }
         }
     }
-    // FOGPage 2, Snapin 4, and one in each of 12 other files.
-    $t->check("the search finds each caller: $shown", 18 === $shown);
+    // FOGPage 2, Snapin 4, FOGItemScanner 2, and one in each of 11 other files.
+    $t->check("the search finds each caller: $shown", 19 === $shown);
 
     // ---- who else could write the table -----------------------------------------
     $named = trim((string)shell_exec('grep -rl nodeSshKnownKeys ' . escapeshellarg($web . 'src') . ' ' . escapeshellarg($web . 'service') . ' ' . escapeshellarg($web . 'lib')));
