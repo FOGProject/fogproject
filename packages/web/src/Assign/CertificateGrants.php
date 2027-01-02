@@ -184,14 +184,21 @@ final class CertificateGrants extends FOGBase
             }
             $added[] = $row;
         }
-        // Only the rows that carry a certificate need the read of what is held.
-        $changes = [];
+        // Most batches carry no certificate: that is one read, or none.
+        $changes = self::_changes($table, $added, true);
+        if (!$changes) {
+            return [];
+        }
+        $columns = self::TABLES[$table]['columns'];
+        $owners = array_values(array_unique(array_column($changes, 'ownerID')));
+        $held = self::_rows($table, $columns[self::TABLES[$table]['owner'][1]], $owners);
+        $new = [];
         foreach ($added as $row) {
-            $of = self::_changes($table, [$row], true);
-            if ($of && !self::_held($table, $row)) {
-                $changes = array_merge($changes, $of);
+            if (!in_array($row, $held, true)) {
+                $new[] = $row;
             }
         }
+        $changes = self::_changes($table, $new, true);
         return self::_checked($changes);
     }
 
