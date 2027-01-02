@@ -12,6 +12,7 @@
 
 namespace FOG\Items;
 
+use FOG\Assign\CertificateGrants;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
@@ -890,6 +891,12 @@ class RowSnapshot extends FOGBase
                     ];
                     continue;
                 }
+                // A restore is a grant of a certificate too (#4440).
+                $granted = CertificateGrants::restoring($child, $dependent, $entry['table']);
+                if (null !== $granted['skip']) {
+                    $report['skipped'][] = $granted['skip'];
+                    continue;
+                }
                 // A rule comes back at the end of the list, not at a place
                 // that another rule may have now (#3829).
                 if ('hardwareModelRules' === $child) {
@@ -897,6 +904,7 @@ class RowSnapshot extends FOGBase
                     $dependent['hwrOrder'] = null;
                 }
                 self::_insertRestored($child, $dependent, null, $pluginKeys);
+                CertificateGrants::record($granted['changes']);
                 $restored[$child][] = $dependent;
             }
         }

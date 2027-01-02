@@ -598,6 +598,12 @@ certificate.validTo validTo
 certificate.der der
 certificate.createdBy createdBy
 certificate.createdTime createdTime
+certificateassociation.id id
+certificateassociation.hostID hostId
+certificateassociation.certificateID certificateId
+groupcertificateassociation.id id
+groupcertificateassociation.groupID groupId
+groupcertificateassociation.certificateID certificateId
 hardwaremanufacturer.id id
 hardwaremanufacturer.name name
 hardwaremanufacturer.createdTime createdTime

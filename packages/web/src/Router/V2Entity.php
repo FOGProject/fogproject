@@ -259,6 +259,7 @@ final class V2Entity extends FOGBase
                 'software' => ['software', 'swID'],
                 'snapin' => ['snapins', 'sID'],
                 'printer' => ['printers', 'pID'],
+                'certificate' => ['certificates', 'certID'],
             ],
         ],
     ];

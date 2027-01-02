@@ -74,7 +74,7 @@ class Bundle extends FOGController
      * member is outside it, and objectInScope() passes a '*' holder. Both
      * apply plugin scope boundaries. SiteScope is never asked directly.
      *
-     * @param string $type   software, snapin or printer
+     * @param string $type   one of BundleItem::TYPES
      * @param int    $itemID the item id in that table
      *
      * @throws \Exception code 403 when a grantor is outside the scope
@@ -270,7 +270,7 @@ class Bundle extends FOGController
      * sequence or state, so a held item keeps its order and its state; the
      * sweep after it numbers only the new rows.
      *
-     * @param string $type    software, snapin or printer
+     * @param string $type    one of BundleItem::TYPES
      * @param array  $itemIDs the item ids
      *
      * @throws \Exception code 403 when a grantor is outside the scope
@@ -317,7 +317,7 @@ class Bundle extends FOGController
      * Refused for a bounded caller when a grantor is outside their sites:
      * a removed item reaches every grantor's hosts (absent uninstalls).
      *
-     * @param string $type    software, snapin or printer
+     * @param string $type    one of BundleItem::TYPES
      * @param array  $itemIDs the item ids
      *
      * @throws \Exception code 403 when a grantor is outside the scope

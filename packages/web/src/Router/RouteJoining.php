@@ -181,6 +181,17 @@ final class RouteJoining extends FOGBase
         $ids = self::_joinIds($vars);
         RouteFieldPolicy::assertListSize('ids', $vars->ids ?? null);
         RouteEntityWrite::_assertListSizes($classname, $vars);
+        // The join of a host or a group writes no certificate grant, so a
+        // body that names one is refused and not answered with success
+        // (#4440).
+        if (('host' === $classname || 'group' === $classname)
+            && property_exists($vars, 'certificates')
+        ) {
+            RouteEntityWrite::_refuseUnwrittenLists(
+                $classname,
+                (object)['certificates' => $vars->certificates]
+            );
+        }
         // Before _assertEditReferences() below reads it.
         RouteEntityWrite::_normalizeGroupFlag($classname, $vars);
         // Before the first object is touched (#2295).
@@ -550,6 +561,16 @@ final class RouteJoining extends FOGBase
                     RouteEntityWrite::_fieldProblem('names', 'validation.invalid', $message)
                 );
             }
+        }
+        // No certificate grant is written here, so the body that names one is
+        // refused (#4440).
+        if (('host' === $classname || 'group' === $classname)
+            && property_exists($vars, 'certificates')
+        ) {
+            RouteEntityWrite::_refuseUnwrittenLists(
+                $classname,
+                (object)['certificates' => $vars->certificates]
+            );
         }
         // Before any group is created (#2295).
         RouteFieldPolicy::assertListSize('hosts', $vars->hosts ?? null);

@@ -1541,7 +1541,11 @@ final class RouteEntityWrite extends FOGBase
             'softwares' => 'softwareassociation',
             'bundles' => 'bundleassociation',
             'powermanagementtasks' => 'powermanagement',
+            'certificates' => 'certificateassociation',
         ],
+        // A certificate grant needs its own right, so only its own rows
+        // write one (#4440).
+        'group' => ['certificates' => 'groupcertificateassociation'],
         'module' => ['hosts' => 'moduleassociation'],
         'powermanagement' => ['hosts' => ''],
         'regprofile' => ['groups' => ''],
@@ -1588,7 +1592,7 @@ final class RouteEntityWrite extends FOGBase
      *
      * @return void
      */
-    private static function _refuseUnwrittenLists($classname, $vars)
+    public static function _refuseUnwrittenLists($classname, $vars)
     {
         foreach (self::$_unwrittenLists[$classname] ?? [] as $key => $route) {
             if (!property_exists($vars, $key)) {

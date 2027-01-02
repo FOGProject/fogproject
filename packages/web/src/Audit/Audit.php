@@ -306,6 +306,10 @@ class Audit extends FOGBase
     // Recently Deleted.
     const CERTIFICATE_UPLOADED = 'certificate.uploaded';
     const CERTIFICATE_RENAMED = 'certificate.renamed';
+    // A grant of a certificate to a host, a group, a hardware model or a
+    // bundle, or its removal (FOG\Assign\CertificateGrants).
+    const CERTIFICATE_GRANTED = 'certificate.granted';
+    const CERTIFICATE_REMOVED = 'certificate.removed';
     // The authSource of those service rows: the daemon that wrote them.
     const SOURCE_IMAGE_VERIFY = 'image-verify';
     const SOURCE_REPLICATOR = 'replicator';

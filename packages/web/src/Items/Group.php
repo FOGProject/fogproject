@@ -26,6 +26,7 @@ use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Exception\ServerFault;
 use FOG\Managers\GroupBundleAssociationManager;
+use FOG\Managers\GroupCertificateAssociationManager;
 use FOG\Managers\GroupModuleAssociationManager;
 use FOG\Managers\GroupPrinterAssociationManager;
 use FOG\Managers\GroupSnapinAssociationManager;
@@ -535,6 +536,69 @@ class Group extends FOGController
             'groupprinterassociation',
             [
                 'printerID' => $removeArray,
+                'groupID' => $this->get('id')
+            ]
+        );
+        return $this;
+    }
+    /**
+     * Grants client certificates to this group (#4440). Every member gets
+     * them; FOG\Assign\Resolver reads the grant. The write needs
+     * certificate.edit (FOG\Assign\CertificateGrants).
+     *
+     * @param array $addArray the certificate ids
+     *
+     * @return object
+     */
+    public function addCertificate($addArray)
+    {
+        $addArray = self::positiveIntIds($addArray);
+        $groupID = (int)$this->get('id');
+        if ($groupID < 1 || count($addArray) < 1) {
+            return $this;
+        }
+        // Before the write: a grant reaches every member (#2384).
+        $this->assertNewGrantInScope(
+            'groupcertificateassociation',
+            'certificateID',
+            $addArray
+        );
+        $insert_values = [];
+        foreach ($addArray as $certificateID) {
+            $insert_values[] = [$groupID, $certificateID];
+        }
+        (new GroupCertificateAssociationManager())
+            ->insertBatch(
+                ['groupID', 'certificateID'],
+                $insert_values
+            );
+
+        return $this;
+    }
+    /**
+     * Revokes client certificates from this group.
+     *
+     * A removed CA can cut off a computer outside the user's sites, so a
+     * group with such a member is refused, as for a bundle (#2707).
+     *
+     * @param array $removeArray the certificate ids
+     *
+     * @return object
+     */
+    public function removeCertificate($removeArray)
+    {
+        $this->assertVisibleInScope();
+        $this->assertNoMembersOutsideScope(
+            _(
+                'This group has hosts outside your sites. Removing a client '
+                . 'certificate from it reaches every member, so you cannot '
+                . 'remove one from this group. Ask an administrator.'
+            )
+        );
+        Route::deletemass(
+            'groupcertificateassociation',
+            [
+                'certificateID' => $removeArray,
                 'groupID' => $this->get('id')
             ]
         );

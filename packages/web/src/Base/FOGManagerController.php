@@ -13,6 +13,7 @@
 
 namespace FOG\Base;
 
+use FOG\Assign\CertificateGrants;
 use FOG\Auth\Authorization;
 use FOG\Db\DatabaseManager;
 use FOG\Items\Schema;
@@ -2395,6 +2396,12 @@ abstract class FOGManagerController extends FOGBase
         // Before the loop below, which rewrites $fields from friendly names
         // to column names in place.
         $this->_assertBatchForeignKeys($fields, $values);
+        // #4440: a grant of a certificate needs its own right.
+        $certificateGrants = CertificateGrants::beforeInsert(
+            (string)($table ?: $this->databaseTable),
+            (array)$fields,
+            (array)$values
+        );
         // The positions of the sealed fields (#3156), before the loop below
         // rewrites $fields to column names.
         $sealedAt = [];
@@ -2553,6 +2560,7 @@ abstract class FOGManagerController extends FOGBase
             }
             unset($v, $vals, $insertVals);
         }
+        CertificateGrants::record($certificateGrants);
         return [
             $insertID,
             $affectedRows,
