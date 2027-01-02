@@ -97,7 +97,10 @@ $t->check('a restarted computer can capture again',
 $db->exec('UPDATE images SET imageDetectOS = 0, imageOSID = 9 WHERE imageID = 1');
 $t->check('an edit before the capture starts asks for a new decision',
     null === CaptureOSAdmission::authorize(new Task(6), new Image(1), $second, '/dev/vda', '9', null, true));
+$t->check('a new report in the same boot gives that decision',
+    9 === (CaptureOSAdmission::authorize(new Task(6), new Image(1), $second, '/dev/vda', '9', $json)['osID'] ?? null));
 $db->exec('UPDATE images SET imageDetectOS = 1, imageOSID = NULL WHERE imageID = 1');
+CaptureOSAdmission::authorize(new Task(6), new Image(1), $second, '/dev/vda', '9', $json);
 CaptureOSAdmission::authorize(new Task(6), new Image(1), $second, '/dev/vda', '9', null, true);
 $db->exec('UPDATE images SET imageDetectOS = 0, imageOSID = 9 WHERE imageID = 1');
 $t->check('an edit after the capture starts does not refuse its checkout',

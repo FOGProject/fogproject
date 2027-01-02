@@ -3690,6 +3690,7 @@ class TaskQueue extends TaskingElement
                 // while this capture ran.
                 if (($this->Image->detectsOS() && (int)$this->Image->get('osID') < 1)
                     || 'checkout' === (string)self::requestParam('captureos')
+                    || CaptureOSAdmission::isBound((int)$this->Task->get('id'))
                 ) {
                     if ((int)self::requestParam('capturetask') !== (int)$this->Task->get('id')) {
                         throw new \RuntimeException(_('The capture operating system admission belongs to another task.'));

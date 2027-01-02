@@ -71,10 +71,17 @@ final class CaptureOSAdmission extends FOGBase
                 if (is_array($stored) && $row['taskReportTokenHash'] !== ($stored['boot'] ?? null)) {
                     $stored = null;
                 }
+                // Until the capture starts, a change of the image needs a
+                // new decision, and a new report gives it. After the start,
+                // the files exist, and an edit of the image must not lose
+                // them.
+                if (is_array($stored) && true !== ($stored['admitted'] ?? false) && null !== $document
+                    && ($binding['auto'] !== ($stored['auto'] ?? null)
+                    || $binding['configuredOS'] !== ($stored['configuredOS'] ?? null))
+                ) {
+                    $stored = null;
+                }
                 if (is_array($stored)) {
-                    // Until the capture starts, a change of the image asks
-                    // for a new decision. After it, the files exist, and an
-                    // edit of the image must not lose them.
                     if (true === ($stored['admitted'] ?? false)) {
                         unset($binding['auto'], $binding['configuredOS']);
                     }
@@ -108,6 +115,24 @@ final class CaptureOSAdmission extends FOGBase
                 return $receipt;
             }
         );
+    }
+
+    /**
+     * Whether the running boot of a task has a decision. Its checkout must
+     * then prove the disk, also when it does not say that it has one. The
+     * decision of an earlier boot does not count.
+     */
+    public static function isBound(int $taskID): bool
+    {
+        $query = self::$DB->link()->prepare('SELECT taskCaptureOS, taskReportTokenHash FROM tasks WHERE taskID = ?');
+        if (false === $query || !$query->execute([$taskID])) {
+            throw new \RuntimeException('Could not read the capture OS admission.');
+        }
+        $row = $query->fetch(\PDO::FETCH_ASSOC);
+        $query->closeCursor();
+        $stored = $row ? json_decode((string)$row['taskCaptureOS'], true) : null;
+        return is_array($stored) && '' !== (string)$row['taskReportTokenHash']
+            && $row['taskReportTokenHash'] === ($stored['boot'] ?? null);
     }
 
     private static function saveReceipt(int $taskID, array $receipt): void
