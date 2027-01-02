@@ -374,6 +374,12 @@ foreach ($writers as list($name, $before, $probe, $after, $writer)) {
     );
 }
 
+// --- a bundle takes no certificate that is deleted ------------------------------
+$reset([]);
+$held = $state();
+$r = $act('page.bundle.certificates.add', $add([999]))($with);
+$t->check("a bundle takes no certificate that is deleted ({$r['status']} " . substr(trim($r['body']), 0, 200) . ')', $held === $state());
+
 // --- the bodies that write no grant, also with the right -------------------------
 $reset([]);
 $held = $state();

@@ -110,6 +110,31 @@ class Certificate extends FOGController
     ];
 
     /**
+     * Locks a certificate that goes into a bundle, until the write ends.
+     *
+     * bundleItems has no foreign key to certificates. Without the lock, a
+     * delete at the same time leaves an item with no certificate, and the
+     * hosts of the bundle then get no list at all (ADR 0073).
+     *
+     * @param int $id the certificate
+     *
+     * @throws \RuntimeException code 409 when it is deleted
+     *
+     * @return void
+     */
+    public static function lockForBundleAssignment(int $id): void
+    {
+        $row = self::$DB->query(
+            'SELECT `certID` FROM `certificates` WHERE `certID` = :id FOR UPDATE',
+            [],
+            [':id' => $id]
+        )->fetch()->get();
+        if (empty($row['certID'])) {
+            throw new \RuntimeException(_('The certificate no longer exists.'), 409);
+        }
+    }
+
+    /**
      * The one check of a change to who gets a certificate (ADR 0073).
      *
      * A grant to a host or a group, a certificate put into a bundle, and a

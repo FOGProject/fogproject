@@ -130,6 +130,12 @@ class BundleItem extends FOGController
         ) {
             throw new \Exception(_('A referenced object does not exist.'), 400);
         }
+        if (self::TYPE_CERTIFICATE === $type) {
+            return self::$DB->transaction(function () {
+                Certificate::lockForBundleAssignment((int)$this->get('itemID'));
+                return parent::save();
+            });
+        }
         return parent::save();
     }
 }

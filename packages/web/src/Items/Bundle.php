@@ -300,11 +300,15 @@ class Bundle extends FOGController
             (new BundleItemManager())->insertBatch(['bundleID', 'type', 'itemID'], $insert_values);
             return $this->_appendItemSequence();
         };
-        if (BundleItem::TYPE_PRINTER === $type) {
-            return self::$DB->transaction(static function () use ($itemIDs, $save) {
+        if (in_array($type, [BundleItem::TYPE_PRINTER, BundleItem::TYPE_CERTIFICATE], true)) {
+            return self::$DB->transaction(static function () use ($type, $itemIDs, $save) {
                 sort($itemIDs, SORT_NUMERIC);
                 foreach ($itemIDs as $itemID) {
-                    Printer::lockForBundleAssignment($itemID);
+                    if (BundleItem::TYPE_PRINTER === $type) {
+                        Printer::lockForBundleAssignment($itemID);
+                    } else {
+                        Certificate::lockForBundleAssignment($itemID);
+                    }
                 }
                 return $save();
             });

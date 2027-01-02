@@ -563,7 +563,10 @@ class CertificateManagement extends FOGPage
         } elseif ('group' === $type) {
             (new GroupCertificateAssociationManager())->insertBatch(['groupID', 'certificateID'], $rows);
         } else {
-            (new BundleItemManager())->insertBatch(['bundleID', 'type', 'itemID'], $rows);
+            self::$DB->transaction(static function () use ($certificateID, $rows): void {
+                Certificate::lockForBundleAssignment($certificateID);
+                (new BundleItemManager())->insertBatch(['bundleID', 'type', 'itemID'], $rows);
+            });
         }
     }
     /**
