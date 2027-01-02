@@ -364,6 +364,21 @@ foreach (['stopped, such as no free space' => ImageVerificationManager::STOPPED,
 $reset();
 $rows->record(10, 2, ['generation' => 3, 'state' => ImageIntegrity::VERIFIED, 'failures' => '[]', 'readAt' => '2026-12-31 00:00:00', 'requested' => 0]);
 $t->check('a node with its own Verified result keeps it', $isSkipped($pull()) && '2026-12-31 00:00:00' === $row()[2]);
+// The proof is for one version and one folder (the review of #4679).
+foreach ([
+    'the image gets a new version, Verified on the master' => ['`imageGeneration` = 4', 4, '`imageGeneration` = 3'],
+    'the image gets another folder' => ["`imagePath` = 'other'", 3, "`imagePath` = 'win11'"]
+] as $label => list($change, $generation, $back)) {
+    $reset();
+    $got = $pull(FILES, static function () use ($pdo, $rows, $change, $generation): array {
+        $pdo->exec("UPDATE `images` SET $change WHERE `imageID` = 10");
+        $rows->record(10, 1, ['generation' => $generation]);
+        // The master saw the file before the change.
+        return [200, '{"seen":true}', ''];
+    });
+    $t->check("$label during the question: the node takes nothing: " . json_encode([$row(), $got]), null === $row());
+    $pdo->exec("UPDATE `images` SET $back WHERE `imageID` = 10");
+}
 $reset();
 SameStorePull::$answers = [true, false];
 $t->check('a node that stopped to pull the image in the meantime gets no row', $isSkipped($pull()) && null === $row());

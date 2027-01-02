@@ -357,6 +357,57 @@ class ImageVerificationManager extends FOGManagerController
         return $st->execute(array_merge($args, $updArgs)) ? $st->rowCount() : false;
     }
     /**
+     * Seconds that a node on the image store of its master waits for the check
+     * of the master, before it reads the files itself: after a capture or a
+     * repair, and for the schedule, which reads every image.
+     *
+     * @var int
+     */
+    const MASTER_WAIT = 21600;
+    const MASTER_WAIT_SCHEDULED = 86400;
+    /**
+     * What a node that is attached to the image store of its master does about
+     * its own check (#4248, ADR 0076). It says nothing about the files: before
+     * 'take', the caller proves that the two folders are one.
+     *
+     * @param int $imageID    The image.
+     * @param int $nodeID     The node.
+     * @param int $masterID   Its master.
+     * @param int $generation The image's generation now.
+     *
+     * @return string 'own' for a check of its own, 'wait' when the master has to
+     *                check first, 'take' for the result of the master
+     */
+    public function masterCheck(int $imageID, int $nodeID, int $masterID, int $generation): string
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT `m`.`ivState` = ? AND `m`.`ivGeneration` = ? AND `m`.`ivReadAt` IS NOT NULL AS `isDone`,'
+            . ' `m`.`ivRequested` <> 0 AS `isOpen`, IFNULL(`n`.`ivRequested`, 0) AS `flag`,'
+            . ' IFNULL(`m`.`ivReadAt` >= `n`.`ivRequestedAt`, 0) AS `isNew`,'
+            . ' IFNULL(`m`.`ivRequestedAt` > NOW() - INTERVAL ? SECOND, 0) AS `isSoon`,'
+            . ' IFNULL(`n`.`ivRequestedAt` > NOW() - INTERVAL ? SECOND, 0) AS `isSoonScheduled`'
+            . ' FROM `imageVerifications` AS `m` LEFT JOIN `imageVerifications` AS `n`'
+            . ' ON `n`.`ivImageID` = `m`.`ivImageID` AND `n`.`ivNodeID` = ?'
+            . ' WHERE `m`.`ivImageID` = ? AND `m`.`ivNodeID` = ?'
+        );
+        $st->execute([ImageIntegrity::VERIFIED, $generation, self::MASTER_WAIT, self::MASTER_WAIT_SCHEDULED, $nodeID, $imageID, $masterID]);
+        $row = $st->fetch(\PDO::FETCH_ASSOC);
+        $st->closeCursor();
+        // A person who asks for a check of this node gets one.
+        if (!is_array($row) || ImageIntegrity::REQUESTED === (int)$row['flag']) {
+            return 'own';
+        }
+        if (ImageIntegrity::SCHEDULED === (int)$row['flag']) {
+            // Only a read of the master from after the request answers it.
+            if ((int)$row['isOpen'] || !(int)$row['isNew']) {
+                return (int)$row['isSoonScheduled'] ? 'wait' : 'own';
+            }
+        } elseif ((int)$row['isOpen'] && (int)$row['isSoon']) {
+            return 'wait';
+        }
+        return (int)$row['isDone'] ? 'take' : 'own';
+    }
+    /**
      * Gives a node the Verified result of the master whose files it uses
      * (#4248, ADR 0076), with the time at which the master read them.
      *
@@ -425,7 +476,7 @@ class ImageVerificationManager extends FOGManagerController
      * What takeVerified() writes, or null when there is nothing to take: the
      * image has another generation, the master is not confirmed
      * (FOGService::copyConfirmed()) or its read time is not known, the node is
-     * confirmed already, a check found problems in it, or it has a repair mark
+     * confirmed already with a read that is not older, a check found problems in it, or it has a repair mark
      * since $since.
      *
      * @param int    $imageID    The image.
@@ -468,7 +519,10 @@ class ImageVerificationManager extends FOGManagerController
         $master = $rows[$masterID] ?? null;
         $node = $rows[$nodeID] ?? null;
         if (null === $master || !(int)$master['isConfirmed'] || null === $master['ivReadAt']
-            || (null !== $node && ((int)$node['isConfirmed'] || (int)$node['hasProblems'] || (int)$node['isMarked']))
+            || (null !== $node && (
+                ((int)$node['isConfirmed'] && (string)$node['ivReadAt'] >= (string)$master['ivReadAt'])
+                || (int)$node['hasProblems'] || (int)$node['isMarked']
+            ))
         ) {
             return null;
         }

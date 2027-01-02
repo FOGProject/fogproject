@@ -507,6 +507,66 @@ class ImagePull extends FOGBase
         return $this->_timeUp();
     }
     /**
+     * The master of a node as the source of one image.
+     *
+     * @param object $node    The record.
+     * @param array  $master  The group's master, as masterRow().
+     * @param int    $imageID The image.
+     *
+     * @return ImagePullNodeSource
+     */
+    private function _nodeSource($node, array $master, int $imageID): ImagePullNodeSource
+    {
+        return new ImagePullNodeSource(
+            $node,
+            $master,
+            $imageID,
+            [
+                'now' => function (): int {
+                    return $this->now();
+                },
+                'secret' => function (): string {
+                    return $this->secret();
+                },
+                'eligible' => function (int $nodeID, int $id): bool {
+                    return $this->eligible($nodeID, $id);
+                },
+                'record' => function (int $id, int $nodeID, array $values): void {
+                    $this->record($id, $nodeID, $values);
+                },
+                'log' => function (string $line): void {
+                    $this->line($line);
+                }
+            ]
+        );
+    }
+    /**
+     * Whether the folder of an image on this node is the one of its master now,
+     * with a live file (StoreProof). For ImageVerify, also on a node that pulls
+     * nothing. The caller knows from the records that the two are one store. It
+     * throws nothing: each doubt is a no.
+     *
+     * @param object $node    The record: id, storagegroupID.
+     * @param int    $imageID The image.
+     * @param string $folder  The folder of the image on this node.
+     *
+     * @return bool
+     */
+    public function isFolderOfMaster($node, int $imageID, string $folder): bool
+    {
+        try {
+            $master = $this->masterRow((int)$node->storagegroupID);
+            return null !== $master
+                && null !== $this->_runAs
+                && null !== $this->_setpriv
+                && 1 === (int)$master['ngmServeHttps']
+                && '' !== trim((string)$master['ngmTlsPin'])
+                && StoreProof::SEEN === $this->askMaster($node, $this->_nodeSource($node, $master, $imageID), $imageID, $folder)[0];
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+    /**
      * Pulls the eligible images of one record, by id.
      *
      * @param object $node The record: id, name, ftppath, storagegroupID.
@@ -534,28 +594,7 @@ class ImagePull extends FOGBase
             }
             $result = $this->pullImage(
                 $node,
-                new ImagePullNodeSource(
-                    $node,
-                    $master,
-                    (int)$imageID,
-                    [
-                        'now' => function (): int {
-                            return $this->now();
-                        },
-                        'secret' => function (): string {
-                            return $this->secret();
-                        },
-                        'eligible' => function (int $nodeID, int $id): bool {
-                            return $this->eligible($nodeID, $id);
-                        },
-                        'record' => function (int $id, int $nodeID, array $values): void {
-                            $this->record($id, $nodeID, $values);
-                        },
-                        'log' => function (string $line): void {
-                            $this->line($line);
-                        }
-                    ]
-                ),
+                $this->_nodeSource($node, $master, (int)$imageID),
                 (int)$imageID
             );
             if (!in_array($result, ['done', 'failed'], true)) {
@@ -718,7 +757,7 @@ class ImagePull extends FOGBase
         if ($isAsked
             && StoreProof::SEEN === $this->askMaster($target, $src, $imageID, $folder)[0]
         ) {
-            return $this->_endAsSameStore($target, $src, $imageID, $name, $started);
+            return $this->_endAsSameStore($target, $src, $imageID, $image, $folder, $started);
         }
         // The manifest.
         $body = '';
@@ -916,7 +955,7 @@ class ImagePull extends FOGBase
                 if (0 === $at && $isLinked && !$isAsked
                     && StoreProof::SEEN === $this->askMaster($target, $src, $imageID, $folder)[0]
                 ) {
-                    return $this->_endAsSameStore($target, $src, $imageID, $name, $started);
+                    return $this->_endAsSameStore($target, $src, $imageID, $image, $folder, $started);
                 }
                 // Once, before the first file (#4097). The staged files stay
                 // for the pass that finds the space. A pull that stops above
@@ -1059,7 +1098,7 @@ class ImagePull extends FOGBase
                 ? $this->askMaster($target, $src, $imageID, $folder)
                 : ['', ''];
             if (StoreProof::SEEN === $answer) {
-                return $this->_endAsSameStore($target, $src, $imageID, $name, $started);
+                return $this->_endAsSameStore($target, $src, $imageID, $image, $folder, $started);
             }
             if ('' === $why && '' !== $link) {
                 $why = $this->_linkRefusal($target, $src, $imageID, rtrim((string)$receiver->ftppath, '/') . '/' . $link);
@@ -1157,19 +1196,44 @@ class ImagePull extends FOGBase
      * @param object          $target  The target record.
      * @param ImagePullSource $src     The source.
      * @param int             $imageID The image.
-     * @param string          $name    The image name, for the log.
+     * @param array           $image   Its imageRow() from before the question.
+     * @param string          $folder  The folder that the master answered for.
      * @param int             $started When the image started.
      *
      * @return string done
      */
-    private function _endAsSameStore($target, ImagePullSource $src, int $imageID, string $name, int $started): string
+    private function _endAsSameStore($target, ImagePullSource $src, int $imageID, array $image, string $folder, int $started): string
     {
         $this->_endChild();
-        $this->_line(sprintf(_('Image %1$s: this node uses the same image store as its master, so nothing is pulled'), $name));
-        if ($src instanceof ImagePullNodeSource && $src->eligible()) {
-            $this->_takeVerified($imageID, (int)$target->id, $src->masterID(), $started);
+        $this->_line(sprintf(
+            _('Image %1$s: this node uses the same image store as its master, so nothing is pulled'),
+            addcslashes((string)$image['name'], "\0..\37\177")
+        ));
+        if ($src instanceof ImagePullNodeSource && $src->eligible() && $this->_isSameFolder($target, $imageID, $image, $folder)) {
+            $this->_takeVerified($imageID, (int)$target->id, $src->masterID(), $started, (int)$image['generation']);
         }
         return 'done';
+    }
+    /**
+     * Whether an image still has the folder on this node for which the master
+     * answered. The answer says nothing about another one.
+     *
+     * @param object $target  The record that pulls.
+     * @param int    $imageID The image.
+     * @param array  $image   Its imageRow() from before the question.
+     * @param string $folder  The folder of the question.
+     *
+     * @return bool
+     */
+    private function _isSameFolder($target, int $imageID, array $image, string $folder): bool
+    {
+        try {
+            $path = (string)($this->imageRow($imageID)['path'] ?? '');
+            return $path === (string)$image['path']
+                && $folder === ImageVerify::imageFolder($this->receiverRoot($target, $imageID), $path);
+        } catch (\RuntimeException $e) {
+            return false;
+        }
     }
     /**
      * Ends a pull whose image folder holds files that are not the source's to
@@ -1792,14 +1856,14 @@ class ImagePull extends FOGBase
      * @param int $nodeID   The record that pulls.
      * @param int $masterID The record of its master.
      * @param int $started  When the image started.
+     * @param int $generation The generation from before the proof. A newer one
+     *                        needs a proof of its own, so nothing is taken then.
      *
      * @return void
      */
-    private function _takeVerified(int $imageID, int $nodeID, int $masterID, int $started): void
+    private function _takeVerified(int $imageID, int $nodeID, int $masterID, int $started, int $generation): void
     {
         try {
-            // Read again: a pull can take hours.
-            $generation = (int)($this->imageRow($imageID)['generation'] ?? 0);
             $rows = new ImageVerificationManager();
             // When the image started, on the clock of the database, and so
             // before the proof. One second more, because both clocks give

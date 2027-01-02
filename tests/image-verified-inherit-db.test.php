@@ -160,14 +160,14 @@ $reset = static function (?array $node = null) use ($pdo, $rows): void {
     null === $node || $rows->record(10, 2, $node);
 };
 /** One try of the node. Answers what it logged. */
-$take = static function (int $node = 2, int $master = 1): string {
+$take = static function (int $node = 2, int $master = 1, int $generation = 3): string {
     $log = '';
     $pull = new ImagePull(['uid' => 1, 'gid' => 1, 'name' => 'f', 'dir' => '/'], '/bin/false', [], '', static function ($line) use (&$log): void {
         $log .= $line . "\n";
     });
     $method = new \ReflectionMethod(ImagePull::class, '_takeVerified');
     $method->setAccessible(true);
-    $method->invoke($pull, 10, $node, $master, time());
+    $method->invoke($pull, 10, $node, $master, time(), $generation);
     InheritLink::$at = '';
     return $log;
 };

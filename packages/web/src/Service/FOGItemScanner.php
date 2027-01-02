@@ -466,6 +466,27 @@ abstract class FOGItemScanner extends FOGService
     {
     }
     /**
+     * The nodes to read from when a remote master does not answer, the lowest
+     * ID first. None by default.
+     *
+     * @param \FOG\Items\StorageNode $master The master.
+     *
+     * @return \FOG\Items\StorageNode[]
+     */
+    protected function standIns($master): array
+    {
+        return [];
+    }
+    /**
+     * Whether a node of standIns() has the files of the master for an item.
+     *
+     * @return bool
+     */
+    protected function isOnOneStore($master, $other, $item): bool
+    {
+        return false;
+    }
+    /**
      * Scans everything one remote master's group is primary for.
      *
      * The remote master is another FOG storage node or a NAS with no FOG
@@ -487,8 +508,19 @@ abstract class FOGItemScanner extends FOGService
                 $StorageNode->get('name')
             )
         );
+        $reader = $StorageNode;
+        $why = '';
         if (!$StorageNode->sftpConnect(self::$FOGSSH)) {
             $why = self::$FOGSSH->failureText('');
+            $reader = null;
+            foreach ($this->standIns($StorageNode) as $other) {
+                if ($other->sftpConnect(self::$FOGSSH)) {
+                    $reader = $other;
+                    break;
+                }
+            }
+        }
+        if (null === $reader) {
             self::outall(
                 sprintf(
                     ' * %s',
@@ -500,6 +532,18 @@ abstract class FOGItemScanner extends FOGService
             );
             return;
         }
+        if ($reader !== $StorageNode) {
+            self::outall(
+                sprintf(
+                    ' * %s',
+                    sprintf(
+                        _('%1$s does not answer, so %2$s is read for the images that both have on one image store'),
+                        $StorageNode->get('name'),
+                        $reader->get('name')
+                    )
+                )
+            );
+        }
         try {
             $myStorageGroupID = $StorageNode->get('storagegroupID');
             $items = self::unscannedItems(
@@ -507,6 +551,9 @@ abstract class FOGItemScanner extends FOGService
                 $scanned
             );
             foreach ($items as $Item) {
+                if ($reader !== $StorageNode && !$this->isOnOneStore($StorageNode, $reader, $Item)) {
+                    continue;
+                }
                 self::outall(
                     sprintf(
                         ' * %s: %s, %s: %d',
@@ -517,7 +564,7 @@ abstract class FOGItemScanner extends FOGService
                     )
                 );
                 try {
-                    $this->updateItemRemote(self::$FOGSSH, $StorageNode, $Item);
+                    $this->updateItemRemote(self::$FOGSSH, $reader, $Item);
                 } catch (\Exception $e) {
                     // Writes nothing: the item keeps its last known value.
                     self::outall(

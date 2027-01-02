@@ -32,6 +32,7 @@ use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
+use FOG\Util\StorePlaces;
 use FOG\Util\SyncNow;
 use FOG\Util\SyncPathRules;
 use FOG\Util\Timer;
@@ -334,6 +335,14 @@ class ImageVerify extends FOGService
      * @var array
      */
     private $_chunkSweepDue = [];
+    /**
+     * The images of this pass that are in the folder of the master, on one
+     * image store (#4248): node id => image id => the root of the store here.
+     * The master builds their chunk index, and sweeps that root.
+     *
+     * @var array<int, array<int, string>>
+     */
+    private $_ofMaster = [];
     /**
      * The node id and the pool id of the last sweep, so the folders and the
      * pools of one machine take turns.
@@ -1678,7 +1687,7 @@ class ImageVerify extends FOGService
                 )
             );
         }
-        unset($this->verifiedPlacements[(int)$StorageNode->id]);
+        unset($this->verifiedPlacements[(int)$StorageNode->id], $this->_ofMaster[(int)$StorageNode->id]);
         $this->verifyImages($StorageNode, $imageIDs);
         // After the loop, and only from the full pass: never from
         // serveImage(), _verifyImage() or the 60 second look (#2487).
@@ -1761,6 +1770,9 @@ class ImageVerify extends FOGService
         foreach ($this->chunkIndexImages($nodeID, $imageIDs) as $imageID => $candidate) {
             $path = $candidate['path'];
             $imageID = (int)$imageID;
+            if (isset($this->_ofMaster[$nodeID][$imageID])) {
+                continue;
+            }
             $placement = $this->imageWorkPlacement(new Image($imageID), $StorageNode);
             if (null === $placement
                 || $path !== $placement['path']
@@ -1805,7 +1817,8 @@ class ImageVerify extends FOGService
         // unresolved placement does not prove that root is due. A pool keeps
         // its index in its own root, which has a sweep of its own (#4000).
         unset($this->chunkIndexFailed[$nodeID]);
-        if (!$deferred) {
+        $ofMaster = $this->_ofMaster[$nodeID] ?? [];
+        if (!$deferred && !in_array(rtrim($ftppath, '/'), $ofMaster, true)) {
             $this->_chunkSweepDue[$nodeID][0] = [
                 'ftppath' => $ftppath,
                 'label' => $nodeLabel
@@ -1814,6 +1827,9 @@ class ImageVerify extends FOGService
         // An error here must not stop the rest of the pass.
         try {
             foreach (StoragePaths::archivePools([$nodeID])['extra'] as $root => $pools) {
+                if (in_array(rtrim((string)$root, '/'), $ofMaster, true)) {
+                    continue;
+                }
                 foreach (array_keys($pools) as $poolID) {
                     $this->_chunkSweepDue[$nodeID][$poolID] = [
                         'ftppath' => (string)$root,
@@ -4906,7 +4922,10 @@ class ImageVerify extends FOGService
      */
     protected function _verifyImage($StorageNode, $imageID, $tick = false)
     {
-        unset($this->verifiedPlacements[(int)$StorageNode->id][$imageID]);
+        unset(
+            $this->verifiedPlacements[(int)$StorageNode->id][$imageID],
+            $this->_ofMaster[(int)$StorageNode->id][$imageID]
+        );
         // Before the image is read: a request that comes after this moment
         // is not cleared below.
         $passStart = (new ImageVerificationManager())->dbNow();
@@ -4916,6 +4935,11 @@ class ImageVerify extends FOGService
         }
         $name = (string)$Image->get('name');
         $generation = (int)$Image->get('generation');
+        $fromMaster = $this->_masterCheck($StorageNode, $imageID, $generation);
+        if ('wait' === $fromMaster['do']) {
+            // No line: the look comes here each minute. The flag stays.
+            return true;
+        }
         self::outall(
             sprintf(
                 ' * %s: %s, %s: %d',
@@ -4981,6 +5005,11 @@ class ImageVerify extends FOGService
                 unset($this->busyLogged[$nodeID][$imageID]);
                 return $isCurrent();
             };
+            if ('take' === $fromMaster['do']
+                && $this->_takeFromMaster($StorageNode, $imageID, $name, $generation, $placement, $fromMaster['master'], $passStart, $lockCurrent, $free)
+            ) {
+                return true;
+            }
             $manifests = static::archiveWrites([$nodeID])->manifests($nodeID);
             self::withSlot(
                 function () use (
@@ -5082,6 +5111,125 @@ class ImageVerify extends FOGService
             }
         }
         return true;
+    }
+
+    /**
+     * What a node does about its own check when it has the image on the image
+     * store of its master (#4248, ADR 0076): the files are read once.
+     *
+     * @param object $StorageNode The node this machine is.
+     * @param int    $imageID     The image.
+     * @param int    $generation  Its generation now.
+     *
+     * @return array{do: string, master: int} do: as
+     *               ImageVerificationManager::masterCheck(), 'own' on each error
+     */
+    private function _masterCheck($StorageNode, int $imageID, int $generation): array
+    {
+        $own = ['do' => 'own', 'master' => 0];
+        if (1 === (int)$StorageNode->isMaster) {
+            return $own;
+        }
+        try {
+            $nodeID = (int)$StorageNode->id;
+            $master = StorageNode::groupMasterID((int)$StorageNode->storagegroupID);
+            if (null === $master || $master === $nodeID) {
+                return $own;
+            }
+            $do = (new ImageVerificationManager())->masterCheck($imageID, $nodeID, $master, $generation);
+            return 'own' !== $do && StorePlaces::isImageShared($imageID, $nodeID, $master)
+                ? ['do' => $do, 'master' => $master]
+                : $own;
+        } catch (\Throwable $e) {
+            return $own;
+        }
+    }
+    /**
+     * Takes the Verified result of the master for a node that has the same
+     * files now. The proof is for one generation and one folder, so both must be
+     * the same after it, while the lock on the image files is held.
+     *
+     * @param object        $StorageNode The node this machine is.
+     * @param int           $imageID     The image.
+     * @param string        $name        Its name, for the log.
+     * @param int           $generation  Its generation from before the proof.
+     * @param array         $placement   imageWorkPlacement() from before it.
+     * @param int           $masterID    The master.
+     * @param string        $passStart   The database clock from before the proof.
+     * @param callable      $lockCurrent Takes the lock, and says whether the
+     *                                   placement is the same.
+     * @param callable|null $free        Ends the lock; null while there is none.
+     *
+     * @return bool false when the node must check the files itself
+     */
+    private function _takeFromMaster(
+        $StorageNode,
+        int $imageID,
+        string $name,
+        int $generation,
+        array $placement,
+        int $masterID,
+        string $passStart,
+        callable $lockCurrent,
+        ?callable &$free
+    ): bool {
+        $nodeID = (int)$StorageNode->id;
+        if (null === $placement['folder']
+            || $generation !== $placement['generation']
+            || !$this->isFolderOfMaster($StorageNode, $imageID, $placement['folder'])
+        ) {
+            return false;
+        }
+        $rows = new ImageVerificationManager();
+        try {
+            if (!$lockCurrent()) {
+                return false;
+            }
+            // One second less: the clock gives whole seconds.
+            $since = gmdate('Y-m-d H:i:s', (int)strtotime($passStart . ' UTC') - 1);
+            if (false === $rows->takeVerified($imageID, $nodeID, $masterID, $generation, 0, $since)) {
+                return false;
+            }
+            $row = $rows->currentRow($imageID, $nodeID);
+            // A check that found a problem here, or a new mark of a repair,
+            // stays, and then the node reads the files itself.
+            if (null === $row
+                || ImageIntegrity::VERIFIED !== $row['state']
+                || $generation !== $row['generation']
+                || $rows->repairedAfter($imageID, $nodeID, $since)
+            ) {
+                return false;
+            }
+            $this->_ofMaster[$nodeID][$imageID] = rtrim($placement['root'], '/');
+            // A storage node asks the main server for each write.
+            if (0 !== $row['requested']) {
+                $rows->clearRequested($imageID, $nodeID, $passStart);
+            }
+        } finally {
+            if (null !== $free) {
+                $free();
+                $free = null;
+            }
+        }
+        self::outall(
+            sprintf(
+                ' | %s: %s',
+                $name,
+                _('This node uses the image store of its master, so the result of the master counts here')
+            )
+        );
+        return true;
+    }
+    /**
+     * ImagePull::isFolderOfMaster(). A test replaces it.
+     *
+     * @return bool
+     */
+    protected function isFolderOfMaster($StorageNode, int $imageID, string $folder): bool
+    {
+        return static::imagePull(static function ($line): void {
+            self::outall($line);
+        })->isFolderOfMaster($StorageNode, $imageID, $folder);
     }
 
     /**
