@@ -298,7 +298,8 @@ class MenuPinDeployHost extends Host
         $diskSelect = false,
         $firmwareFirst = false,
         ?int $archiveGeneration = null,
-        ?callable $guard = null
+        ?callable $guard = null,
+        ?int $captureImageID = null
     ) {
         $this->calls[] = func_get_args();
         if ('' !== $this->throws) {

@@ -1619,6 +1619,34 @@ if (!$registrationLines) {
 foreach (preg_grep('/ hostless=1\b/', $registrationLines) as $n => $line) {
     $checkFailures[] = 'registration: hostless=1 must NOT appear on line ' . ($n + 1);
 }
+$capture = $scenarios['task-capture'];
+$capture['captureReceipt'] = ['ccUser' => 1, 'ccSelection' => 'fixture'];
+$capture['captureInit'] = 'compatible FOS fixture';
+$capture['settings'] = ['FOG_CLIENT_CAPTURE_INIT_SHA256' => hash('sha256', $capture['captureInit'])];
+$captureBoot = renderScenario($renderer, $capture, $classFile);
+if (false === strpos($captureBoot, 'clientcapture=1') || false === strpos($captureBoot, 'boot || goto capturehold')) {
+    $checkFailures[] = 'menu capture: the confirmed task id and no-local-boot fallback must reach iPXE';
+}
+if (false === strpos($captureBoot, ' raid=noautodetect ')) {
+    $checkFailures[] = 'menu capture: the kernel may not start an old software RAID before the detection';
+}
+$capture['settings']['FOG_CLIENT_CAPTURE_INIT_SHA256'] = str_repeat('0', 64);
+$captureBoot = renderScenario($renderer, $capture, $classFile);
+if (false !== strpos($captureBoot, 'type=up') || false === strpos($captureBoot, 'goto captureleavewait')) {
+    $checkFailures[] = 'menu capture: changing to an unsupported FOS must refuse the boot';
+}
+$capture['settings']['FOG_CLIENT_CAPTURE_INIT_SHA256'] = hash('sha256', $capture['captureInit']);
+unset($capture['host']['task']);
+$capture['extraItems'] = ['fog.captureimage' => 1];
+$captureMenu = renderScenario($renderer, $capture, $classFile);
+if (false === strpos($captureMenu, 'param captureMenu list')) {
+    $checkFailures[] = 'menu capture: a registered host with the compatible init can post the native login';
+}
+unset($capture['host']);
+$captureMenu = renderScenario($renderer, $capture, $classFile);
+if (false !== strpos($captureMenu, 'param captureMenu list')) {
+    $checkFailures[] = 'menu capture: unregistered hosts must not receive the capture entry';
+}
 if ($checkFailures) {
     fwrite(STDERR, "\nFAIL: behavior checks\n");
     foreach ($checkFailures as $f) {

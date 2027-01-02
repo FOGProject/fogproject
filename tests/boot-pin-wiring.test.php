@@ -807,14 +807,14 @@ $t->check(
 $t->check(
     'Host::createImagePackage() keeps the image, disk and firmware parameters before the optional archive generation',
     1 === preg_match(
-        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0,\s*\$diskSelect = false,\s*\$firmwareFirst = false,\s*\?int \$archiveGeneration = null,\s*\?callable \$guard = null\s*\) \{/',
+        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0,\s*\$diskSelect = false,\s*\$firmwareFirst = false,\s*\?int \$archiveGeneration = null,\s*\?callable \$guard = null,\s*\?int \$captureImageID = null\s*\) \{/',
         $hostSrc
     )
 );
 $t->check(
-    'a picked image applies to a unicast Deploy only',
+    'a picked image applies to a unicast Deploy, and to a capture from the boot menu',
     false !== strpos($hostSrc, '$isUnicastDeploy = $TaskType->isDeploy && !$TaskType->isMulticast;')
-    && false !== strpos($hostSrc, '$chosenImageID = $isUnicastDeploy ? (int)$taskImageID : 0;')
+    && false !== strpos($hostSrc, '$chosenImageID = $captureImageID ?? ($isUnicastDeploy ? (int)$taskImageID : 0);')
 );
 $t->check(
     'the task checks run against the picked image',
@@ -892,7 +892,8 @@ $t->check(
     // The host task call in TaskScheduler stays at 17; only the $gbased
     // branch is wide (tests/multicast-auto-speed-split.test.php pins it).
     && [21] === ($wide['TaskScheduler.php'] ?? [])
-    && 6 === count($wide)
+    && [23] === ($wide['ClientCapture.php'] ?? [])
+    && 7 === count($wide)
 );
 $t->check(
     'the REST route sends $replaceTaskIDs only on the Group branch, as a spread',

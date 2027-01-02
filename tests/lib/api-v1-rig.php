@@ -340,6 +340,11 @@ function v1GoldenMarkerRow($table)
     foreach ((array)$vars['databaseFieldsRequired'] as $required) {
         $row[$vars['databaseFields'][$required]] = 1;
     }
+    if ('images' === $table) {
+        // This fixture represents a captured image with a configured operating system.
+        $row['imageOSID'] = 1;
+        $row['imageDetectOS'] = 0;
+    }
     $row[$vars['databaseFields']['name']] = 'one';
     foreach (v1GoldenOverrides() as $over) {
         foreach ($over as $col => $value) {

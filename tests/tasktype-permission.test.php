@@ -92,6 +92,8 @@ $mustCheck = [
     // create() saves the object of _checkedCreate(): the check below.
     'src/Router/Route.php' => ['task', '_checkedCreate', 'edit'],
     'src/Boot/IpxeBootMenu.php' => ['verifyCreds'],
+    // confirm() asks mayCapture() before it starts the task.
+    'src/Boot/ClientCapture.php' => ['mayCapture'],
     'src/Boot/Registration.php' => ['_deployHost'],
     'src/Base/FOGPageRender.php' => ['renderQuickTaskActions', 'taskTypeRows'],
     // Retry incomplete hosts (#2259): Multi-Cast for two or more hosts,
@@ -127,6 +129,14 @@ $check(
     'Route::create() saves an object that _checkedCreate() did not check'
 );
 
+$check(
+    1 === preg_match(
+        '/\$host = new Host\(\$hostID\);\s*if \(!self::mayCapture\(\$host, \$user\).*?\$host->createImagePackage\(/s',
+        (string)file_get_contents($webroot . '/src/Boot/ClientCapture.php')
+    ),
+    'ClientCapture::confirm() starts a capture without asking mayCapture() for the locked host'
+);
+
 // Every caller of createImagePackage(), outside comments. A caller not
 // listed here is a new way to start a task: give it the check, and add it
 // to $mustCheck above. Exempt only with a reason.
@@ -140,6 +150,7 @@ $known = [
     'src/Pages/GroupManagement.php',
     'src/Router/Route.php',
     'src/Boot/IpxeBootMenu.php',
+    'src/Boot/ClientCapture.php',
     'src/Boot/Registration.php',
     // Runs a task a user scheduled. The check ran when it was scheduled,
     // and the daemon has no user to check.

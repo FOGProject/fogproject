@@ -2994,6 +2994,8 @@ class Host extends FOGController
      *                                asks a node or a plugin comes before it,
      *                                the Wake-on-LAN after it
      *                                (TaskConflicts::admit()). Null: no lock.
+     * @param int|null $captureImageID the authorized image selected for a
+     *                                 Capture task. Null uses the host image.
      *
      * @return string
      */
@@ -3019,20 +3021,20 @@ class Host extends FOGController
         $diskSelect = false,
         $firmwareFirst = false,
         ?int $archiveGeneration = null,
-        ?callable $guard = null
+        ?callable $guard = null,
+        ?int $captureImageID = null
     ) {
         if ($this->isMaintenanceOnly()) {
             throw new DeployRefused(_('A temporary maintenance host cannot receive a regular task.'));
         }
-        // Only a unicast Deploy takes a picked image: a capture writes INTO
-        // the host's image, and a multicast session carries its own.
+        // A multicast session carries its own image.
         $isUnicastDeploy = $TaskType->isDeploy && !$TaskType->isMulticast;
         $multicastGeneration = $TaskType->isMulticast ? $archiveGeneration : null;
         if (null !== $multicastGeneration) {
             $archiveGeneration = null;
         }
         $deferArchiveBoot = (null !== $archiveGeneration && $isGroupTask) || null !== $multicastGeneration;
-        $chosenImageID = $isUnicastDeploy ? (int)$taskImageID : 0;
+        $chosenImageID = $captureImageID ?? ($isUnicastDeploy ? (int)$taskImageID : 0);
         // The disk-select mode the task row stores (#2640): 0, 1 or 2. A
         // bool true is the web tick, mode 1. Mode 2 is never refused, so a
         // task type it does not apply to stores 0, not a stray 2.
@@ -3059,6 +3061,9 @@ class Host extends FOGController
         // A task that is not imaging has neither.
         $StorageGroup = $StorageNode = null;
         try {
+            if (null !== $captureImageID && (!$TaskType->isCapture || $captureImageID < 1)) {
+                throw new DeployRefused(_('Select a valid image for the capture'));
+            }
             if (null !== $archiveGeneration && (!$isUnicastDeploy || $archiveGeneration < 0)) {
                 throw new DeployRefused(_('Select an archived generation only for a unicast deploy'));
             }
@@ -3069,6 +3074,9 @@ class Host extends FOGController
             }
             if (!$this->isValid()) {
                 throw new DeployRefused(_('Host is not valid'));
+            }
+            if (null !== $captureImageID && $this->get('pending')) {
+                throw new DeployRefused(_('A pending host cannot start a client-initiated capture'));
             }
             // The task of an edition names the image that holds the WIM file
             // (#3571). From here on that image is the picked one, so the
@@ -3608,6 +3616,7 @@ class Host extends FOGController
                 $wol,
                 $bypassbitlocker,
                 $capturePoolID,
+                $captureImageID,
                 $chosenImageID,
                 $edition,
                 $diskSelectMode,
@@ -3757,12 +3766,14 @@ class Host extends FOGController
                     if (null !== $capturePoolID) {
                         $Task->pinCapturePool($capturePoolID);
                     }
-                    // The task names the image it deploys: the picked one, else
-                    // the host's own (#2213).
+                    // The task uses the selected image or the host's own.
                     $Task->set(
                         'imageID',
                         $chosenImageID > 0 ? $chosenImageID : $this->get('imageID')
                     );
+                    if (null !== $captureImageID) {
+                        $Task->set('image', $Image);
+                    }
                     if ($edition['wimIndex'] > 0) {
                         $Task->set('image', $edition['image']);
                         foreach (array_keys(WimEdition::TASK_FIELDS) as $field) {
@@ -3920,7 +3931,7 @@ class Host extends FOGController
             // itself -- UbootTftpSync::materialize() swallows its own
             // errors, and Service/TaskScheduler.php's reconcile() picks
             // up anything this misses.
-            if (null !== $newTask && !$deferArchiveBoot) {
+            if (null !== $newTask && !$deferArchiveBoot && null === $captureImageID) {
                 UbootTftpSync::materialize($this);
             }
             if ($TaskType->id == 14) {

@@ -75,6 +75,7 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
     foreach ((array)$imageVars['databaseFieldsRequired'] as $required) {
         $imageRow[$imageVars['databaseFields'][$required]] = 1;
     }
+    $imageRow['imageOSID'] = 1;
     $imageRow[$imageVars['databaseFields']['name']] = 'before';
     // The task an edit loads, built the same way.
     $taskVars = \FOG\Base\FOGCore::getClass('Task', '', true);

@@ -423,4 +423,21 @@ $t->check('archive-only script metadata follows the host-info hook',
     false !== $hook && false !== $metadata && $metadata > $hook
     && 1 === preg_match('/if \(null !== \$archive\) \{[^}]+ArchiveUnicast::scriptMetadata/s', $source));
 
+$autoCapture = parityScenario(PARITY_CAPTURE, [], [
+    'capture' => true,
+    'image' => parityImage(['osID' => null, 'detectOS' => 1]),
+]);
+[$kernel, $fields, $output] = renderParity($autoCapture);
+$args = kernelVars($kernel);
+$t->check('automatic capture disables kernel and FOS RAID assembly',
+    '1' === ($args['fogcaptureauto'] ?? null) && 'noautodetect' === ($args['raid'] ?? null)
+    && 'false' === ($args['mdraid'] ?? null));
+$t->check('older FOS receives an explicit refusal for automatic capture',
+    null === $fields && false !== strpos($output, 'use a compatible FOS build'));
+$autoCapture['request'] += ['captureos' => '1', 'report' => '1'];
+[, $fields] = renderParity($autoCapture);
+$t->check('capable FOS receives the contract and task report token',
+    1 === ($fields['fogcaptureauto'] ?? null) && 1 === ($fields['fogcaptureos'] ?? null)
+    && 1 === preg_match('/^[0-9a-f]{64}$/', (string)($fields['fogreporttoken'] ?? '')));
+
 $t->finish();

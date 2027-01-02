@@ -614,7 +614,7 @@ $callSites = [
     'packages/web/src/Items/Host.php' => [
         'createImagePackage() materializes the new task' =>
             '#\$this->set\(.task., \$Task\);'
-            . '.*?if \(null !== \$newTask && !\$deferArchiveBoot\) \{\s*UbootTftpSync::materialize\(\$this\);#s',
+            . '.*?if \(null !== \$newTask && !\$deferArchiveBoot && null === \$captureImageID\) \{\s*UbootTftpSync::materialize\(\$this\);#s',
     ],
     'packages/web/src/Items/Group.php' => [
         'createImagePackage() materializes every tasked host in one batch' =>

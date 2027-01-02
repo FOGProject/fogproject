@@ -28,6 +28,8 @@
  * Exit status 0 = pass or skip, 1 = fail.
  */
 
+use FOG\Boot\ClientCapture;
+use FOG\Items\Image;
 use FOG\Items\Schema;
 use FOG\Items\Task;
 use FOG\TaskHandling\FosProgress;
@@ -333,6 +335,151 @@ $pdo->exec("UPDATE `images` SET `imageSize` = '1500:' WHERE `imageID` = $id");
 $report($id, 2500);
 $checkout($id);
 $t->check('a capture from before the upgrade keeps all its sizes: ' . json_encode($now($id)), ['1500:2500:', '5', '4'] === $now($id));
+
+$pdo->exec("INSERT INTO os (osID,osName,osFamily) VALUES (50,'Linux','linux')");
+$id = $add();
+$pdo->exec("UPDATE images SET imageDetectOS = 1, imageOSID = NULL WHERE imageID = $id");
+$capture = [
+    'capturetask' => $id,
+    'capturesource' => '/dev/vda',
+    'capturediskseq' => '81',
+];
+$detected = [
+    'schema_version' => 1, 'disk' => '/dev/vda', 'status' => 'detected', 'issues' => [],
+    'candidates' => [[
+        'name' => 'Debian GNU/Linux 12', 'family' => 'linux', 'distribution_id' => 'debian',
+        'distribution' => 'Debian GNU/Linux', 'version' => '12'
+    ]]
+];
+$storedOS = static function (int $id) use ($pdo): array {
+    $row = $pdo->query("SELECT imageOSID, imageDetectedOS, imageGeneration FROM images WHERE imageID = $id")
+        ->fetch(\PDO::FETCH_ASSOC);
+    return [
+        null === $row['imageOSID'] ? null : (int)$row['imageOSID'],
+        json_decode((string)$row['imageDetectedOS'], true),
+        (int)$row['imageGeneration'],
+    ];
+};
+$oldFos = $request('checkin', $id);
+$t->check('an old FOS is refused for an automatic image', 0 === strpos(trim($oldFos['body']), '##@FAIL '));
+$preflight = $request('checkin', $id, [
+    'captureos' => 'prepare',
+    'capturereport' => json_encode($detected)
+] + $capture);
+$t->check('an authorized preflight returns the native ID', '##@OS 50' === trim($preflight['body']));
+$t->check('a preflight does not set the image OS', [null, null, 4] === $storedOS($id));
+$unadmitted = $checkout($id, ['captureos' => 'checkout'] + $capture);
+$t->check('a prepared response alone cannot publish an automatic capture', '##' !== trim($unadmitted['body']));
+$admitted = $request('checkin', $id, ['captureos' => 'admit'] + $capture);
+$t->check("the normal capture check-in admits the prepared source ({$admitted['body']})", '##@GO' === trim($admitted['body']));
+$moved = $checkout($id, ['captureos' => 'checkout', 'capturediskseq' => '82'] + $capture);
+$t->check('checkout with a changed source does not publish', '##' !== trim($moved['body']));
+$t->check('checkout with a changed source keeps the prior generation', [null, null, 4] === $storedOS($id));
+$accepted = $checkout($id, ['captureos' => 'checkout'] + $capture);
+$t->check("checkout with the bound source publishes ({$accepted['body']})", '##' === trim($accepted['body']));
+$imageOS = $storedOS($id);
+$t->check('the new generation has the native ID and the detailed Linux name',
+    50 === $imageOS[0] && 'Debian GNU/Linux 12' === ($imageOS[1]['name'] ?? null) && 5 === $imageOS[2]);
+
+$pdo->exec("INSERT INTO os (osID,osName,osFamily) VALUES (9,'Windows 10','windows')");
+$id = $add();
+$pdo->prepare('UPDATE images SET imageOSID = 50, imageDetectedOS = ? WHERE imageID = ?')
+    ->execute([json_encode($imageOS[1]), $id]);
+$manualCapture = ['capturetask' => $id] + $capture;
+$windows = [
+    'family' => 'windows', 'kind' => 'client', 'generation' => '10',
+    'name' => 'Windows 10 Enterprise LTSC 21H2', 'product_name' => 'Windows 10 Enterprise LTSC Evaluation',
+    'edition_id' => 'EnterpriseSEval', 'build' => 19044, 'version' => '21H2',
+];
+$preflight = $request('checkin', $id, [
+    'captureos' => 'prepare',
+    'capturereport' => json_encode(['candidates' => [$windows]] + $detected)
+] + $manualCapture);
+$t->check('a Windows report keeps the explicitly selected Linux ID', '##@OS 50' === trim($preflight['body']));
+$admitted = $request('checkin', $id, ['captureos' => 'admit'] + $manualCapture);
+$t->check('the explicit choice admits the capture', '##@GO' === trim($admitted['body']));
+$log = $pdo->query("SELECT logText FROM taskLog WHERE taskID = $id ORDER BY id DESC LIMIT 1")->fetchColumn();
+$t->check('the task log names the configured and observed OS',
+    'Image operating system: Linux. Detected on the source: Windows 10 Enterprise LTSC 21H2.' === $log);
+$moved = $checkout($id, ['captureos' => 'checkout', 'capturediskseq' => '82'] + $manualCapture);
+$t->check('a failed manual recapture retains the OS, existing metadata, and generation',
+    '##' !== trim($moved['body']) && [50, $imageOS[1], 4] === $storedOS($id));
+$accepted = $checkout($id, ['captureos' => 'checkout'] + $manualCapture);
+$manualOS = $storedOS($id);
+$t->check('a successful manual recapture stores Windows metadata separately',
+    '##' === trim($accepted['body']) && 50 === $manualOS[0] && 5 === $manualOS[2]
+    && 9 === ($manualOS[1]['osID'] ?? null)
+    && $windows['product_name'] === ($manualOS[1]['productName'] ?? null)
+    && $windows['edition_id'] === ($manualOS[1]['editionID'] ?? null)
+    && 19044 === ($manualOS[1]['build'] ?? null));
+
+// A person edits the image while the capture runs. The capture still lands.
+$id = $add();
+$pdo->exec("UPDATE images SET imageDetectOS = 1, imageOSID = NULL WHERE imageID = $id");
+$edited = ['capturetask' => $id] + $capture;
+$request('checkin', $id, ['captureos' => 'prepare', 'capturereport' => json_encode($detected)] + $edited);
+$request('checkin', $id, ['captureos' => 'admit'] + $edited);
+$pdo->exec("UPDATE images SET imageDetectOS = 0, imageOSID = 9 WHERE imageID = $id");
+$silent = $checkout($id);
+$t->check('a checkout that leaves out its admission does not publish', '##' !== trim($silent['body']) && 4 === $storedOS($id)[2]);
+$landed = $checkout($id, ['captureos' => 'checkout'] + $edited);
+$t->check("an operating system that a person picks during the capture stays ({$landed['body']})",
+    '##' === trim($landed['body']) && 9 === $storedOS($id)[0] && 5 === $storedOS($id)[2]);
+$id = $add();
+$pdo->exec("UPDATE images SET imageDetectOS = 0, imageOSID = 50 WHERE imageID = $id");
+$edited = ['capturetask' => $id] + $capture;
+$request('checkin', $id, ['captureos' => 'prepare', 'capturereport' => json_encode($detected)] + $edited);
+$request('checkin', $id, ['captureos' => 'admit'] + $edited);
+$pdo->exec("UPDATE images SET imageDetectOS = 1, imageOSID = NULL WHERE imageID = $id");
+$landed = $checkout($id, ['captureos' => 'checkout'] + $edited);
+$t->check("a capture whose image lost its system lands with the one it was captured as ({$landed['body']})",
+    '##' === trim($landed['body']) && 50 === $storedOS($id)[0] && 5 === $storedOS($id)[2]);
+$id = $add();
+$pdo->exec("UPDATE images SET imageDetectOS = 1, imageOSID = 50 WHERE imageID = $id");
+$waiting = $request('checkin', $id);
+$t->check("nor does it stop one that waits ({$waiting['body']})", false === strpos($waiting['body'], '##@FAIL'));
+$landed = $checkout($id);
+$t->check("the detection turned on during a plain capture does not lose it ({$landed['body']})",
+    '##' === trim($landed['body']) && 50 === $storedOS($id)[0] && 5 === $storedOS($id)[2]);
+$id = $add();
+$pdo->prepare('UPDATE tasks SET taskCaptureOS = ? WHERE taskID = ?')->execute(['{"boot":"earlier","admitted":true}', $id]);
+$landed = $checkout($id);
+$t->check("the decision of an earlier boot does not stop a plain capture ({$landed['body']})", '##' === trim($landed['body']));
+
+// A capture that a person started from the boot menu (#4495): always with a
+// decision, also for an image that has an operating system.
+$pdo->exec("INSERT INTO users (uId,uName,uPass) VALUES (900,'menu','x')");
+$pdo->exec("INSERT INTO roles (rID,rName) VALUES (900,'menu')");
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (900,'host.task'),(900,'tasktype.2')");
+$pdo->exec('INSERT INTO roleUserAssoc (ruaRoleID,ruaUserID) VALUES (900,900)');
+$menu = static function () use ($add, $pdo): int {
+    $id = $add();
+    $pdo->exec("UPDATE images SET imageOSID = 50 WHERE imageID = $id");
+    $pdo->exec("UPDATE hosts SET hostImage = $id WHERE hostID = $id");
+    $pdo->prepare('INSERT INTO clientCaptureRequests (ccToken,ccHost,ccUser,ccSelection,ccStage,ccExpires,ccTask)'
+        . " VALUES (?, ?, 900, ?, 1, '2026-01-02 00:00:00', ?)")
+        ->execute([hash('sha256', "menu$id"), $id, ClientCapture::fingerprint(new Image($id)), $id]);
+    return $id;
+};
+$id = $menu();
+$field = ['clientcapture' => $id];
+$report = ['captureos' => 'prepare', 'capturereport' => json_encode($detected)];
+$edited = ['capturetask' => $id] + $capture;
+$got = $request('checkin', $id, $report + $edited);
+$t->check("a menu capture without clientcapture is refused ({$got['body']})", 0 === strpos(trim($got['body']), '##@FAIL'));
+$got = $request('checkin', $id, $field);
+$t->check("a menu capture without a report is refused ({$got['body']})", 0 === strpos(trim($got['body']), '##@FAIL'));
+$got = $request('checkin', $id, ['fogreporttoken' => str_repeat('0', 64)] + $field + $report + $edited);
+$t->check("a menu capture of another boot is refused ({$got['body']})", 0 === strpos(trim($got['body']), '##@FAIL'));
+$got = $checkout($id);
+$t->check("a menu capture without a decision does not publish ({$got['body']})", '##' !== trim($got['body']) && 4 === $storedOS($id)[2]);
+$got = $request('checkin', $id, $field + $report + $edited);
+$t->check("a menu capture with its report goes on ({$got['body']})", '##@OS 50' === trim($got['body']));
+$pdo->exec("UPDATE images SET imageDesc = 'corrected' WHERE imageID = $id");
+$got = $request('checkin', $id, $field + ['captureos' => 'admit'] + $edited);
+$t->check("and an edit of the description does not stop it ({$got['body']})", '##@GO' === trim($got['body']));
+$got = $checkout($id, ['captureos' => 'checkout'] + $edited);
+$t->check("and it publishes ({$got['body']})", '##' === trim($got['body']) && 5 === $storedOS($id)[2]);
 
 $id = $sized('1500:');
 $pdo->exec('ALTER TABLE `tasks` DROP COLUMN `taskCapturedSize`');

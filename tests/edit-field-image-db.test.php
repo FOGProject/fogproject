@@ -234,9 +234,11 @@ foreach ([true, false] as $checked) {
         list($status, $error, $changed, $sib) = efiPost($pdo, $checked, 'image-general', efdChanged($rows, $i, $known));
         $shown = ' [' . ($changed ? implode(',', $changed) : 'nothing') . ('' !== $error ? ", $status $error" : '') . ']';
         if (null !== $tag) {
+            // The first alternative for the OS select is Detect at capture.
+            $columns = 'os' === $r['name'] ? ['imageDetectOS'] : [$keys[$tag]];
             $t->check(
-                "$label writes exactly the column of $tag ({$keys[$tag]})$shown",
-                202 === $status && [$keys[$tag]] === $changed
+                "$label writes only " . implode(', ', $columns) . $shown,
+                202 === $status && $columns === $changed
             );
         } else {
             $allowed = EFI_OPTOUT[$r['name']] ?? null;

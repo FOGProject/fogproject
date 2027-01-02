@@ -259,6 +259,23 @@ foreach (['down' => 83, 'up' => 84] as $type => $want) {
 $fresh([81 => ['taskStateID' => COMPLETE, 'taskTypeID' => 1]]);
 $t->check('hostinfo, no active task: the answer as before', 'Invalid tasking!' === $ask(['taskid' => '81'])[0]);
 
+// A USB boot has no kernel line of the boot menu. So the reply says that a
+// person started the capture there, and FOS holds after an error (#4495).
+$pdo->exec('DELETE FROM `clientCaptureRequests`');
+$pdo->exec(
+    'INSERT INTO `clientCaptureRequests` (`ccToken`, `ccHost`, `ccUser`, `ccSelection`, `ccExpires`, `ccTask`)'
+    . " VALUES ('" . str_repeat('a', 64) . "', 1, 1, 'x', '2030-01-01 00:00:00', 84)"
+);
+foreach ([84 => '84', 87 => null] as $id => $want) {
+    $fresh([$id => ['taskStateID' => RUNS, 'taskTypeID' => 16, 'taskImageID' => 2]]);
+    [$body, $set, $log] = $ask(['captureos' => '1']);
+    $t->check(
+        "hostinfo, capture $id: " . (null === $want ? 'a capture from the web page does not hold ' : 'a capture from the boot menu holds ')
+        . substr($body, 0, 200) . $log,
+        (string)$id === ($set['fogtaskid'] ?? '') && $want === ($set['clientcapture'] ?? null)
+    );
+}
+
 // --------------------------------------------------------- firmware-cache.php
 $file = ['mac' => MAC, 'file' => CAB, 'sha256' => hash('sha256', CABBYTES)];
 $opens = static function (array $tasks) use ($fresh, $send, $file): bool {

@@ -99,6 +99,10 @@ class IpxeBootMenu extends BootMenuBase
      * @var string
      */
     private $_initrd;
+    private $_captureInit = '';
+    private $_captureCompatible = null;
+    private $_clientCaptureTask = 0;
+    private const CAPTURE_ITEM = 'fog.captureimage';
     /**
      * The imgfetch line that loads the kernel from a site node (#2892 phase
      * 2), or '' when the kernel comes from this server. Kept apart from
@@ -1356,6 +1360,7 @@ class IpxeBootMenu extends BootMenuBase
         // (see _initrdLine()), so there is exactly one image for the init
         // and a plugin that rewrites _initrd is not followed by a node fetch.
         $this->_initrd = "imgfetch $initrd";
+        $this->_captureInit = (string)$initrd;
         $this->_initrdDefault = $this->_initrd;
         $this->_initrdFetch = null === $siteBoot
             ? ''
@@ -1388,6 +1393,10 @@ class IpxeBootMenu extends BootMenuBase
         if (self::hasRequestParam('archiveBoot')) {
             $token = self::requestParam('archiveBoot');
             $this->_bootPxeArchive(is_string($token) ? $token : '');
+            return;
+        }
+        if (self::hasRequestParam('captureMenu') && self::hasRequestParam('username')) {
+            $this->verifyCreds();
             return;
         }
         if (self::$Host->isValid() && self::$Host->get('task')->isValid()) {
@@ -2007,6 +2016,10 @@ class IpxeBootMenu extends BootMenuBase
      */
     protected function _printDeployRefused($reason)
     {
+        if ($this->_clientCaptureTask > 0) {
+            $this->_captureStop((string)$reason);
+            return;
+        }
         // First: with FOG_NO_MENU on, printDefault() ends the request.
         $this->_refusedReason = (string)$reason;
         $this->_endPinRow(Audit::DENIED, $reason);
@@ -2147,6 +2160,18 @@ class IpxeBootMenu extends BootMenuBase
     /** A reserved MAC with a granted write boots only into readback. */
     public function getTasking()
     {
+        if (self::$Host->isValid()) {
+            $task = self::$Host->get('task');
+            if ($task->isValid() && $task->isCapture()
+                && ClientCapture::taskReceipt((int)$task->get('id'))['user'] > 0
+            ) {
+                $this->_clientCaptureTask = (int)$task->get('id');
+                if (!$this->_clientCaptureCompatible() || self::$Host->get('mac')->isImageIgnored()) {
+                    $this->_captureStop(_('A compatible FOS init is required for this capture.'));
+                    return;
+                }
+            }
+        }
         if (!self::$renderOnly && self::$Host->isMaintenanceOnly()
             && 'https' === parse_url($this->_kernelWeb[0], PHP_URL_SCHEME)
         ) {
@@ -2191,6 +2216,10 @@ class IpxeBootMenu extends BootMenuBase
      */
     protected function _printTasking($kernelArgsArray, array $messages = [])
     {
+        if ($this->_clientCaptureTask > 0) {
+            $this->_bootClientCapture($kernelArgsArray, $messages, $this->_clientCaptureTask);
+            return;
+        }
         $kernelArgs = self::flattenKernelArgs($kernelArgsArray);
         $Send['task'][(
             self::$Host->isValid() ?
@@ -2202,6 +2231,39 @@ class IpxeBootMenu extends BootMenuBase
             [$this->_initrdLine(), 'boot']
         );
         $this->_parseMe($Send);
+    }
+
+    private function _clientCaptureCompatible(): bool
+    {
+        if (null === $this->_captureCompatible) {
+            $this->_captureCompatible = ClientCapture::compatibleInit($this->_captureInit);
+        }
+        return $this->_captureCompatible;
+    }
+
+    private function _bootClientCapture(array $args, array $messages, int $taskID): void
+    {
+        $lines = ['clear username', 'clear password'];
+        if ($this->_clientCaptureCompatible() && $this->_initrd === $this->_initrdDefault) {
+            // FOS identifies the disk before any array starts, so the kernel
+            // may not start an old software RAID either.
+            if (!in_array('raid=noautodetect', $args, true)) {
+                $args[] = 'raid=noautodetect';
+            }
+            $kernelArgs = self::flattenKernelArgs($args);
+            foreach ($this->_kernelLines("$this->_kernel $kernelArgs clientcapture=$taskID") as $line) {
+                $lines[] = $line . ' || goto capturehold';
+            }
+            $lines[] = $this->_initrdLine() . ' || goto capturehold';
+            $lines[] = 'boot || goto capturehold';
+        }
+        $this->_parseMe(['clientcaptureboot' => array_merge($messages, $lines, [
+            ':capturehold',
+            'echo ' . self::_setSafe(_('The capture could not boot a compatible FOS. The local operating system will stay stopped.')),
+            ':capturewait',
+            'sleep 3600 || goto capturewait',
+            'goto capturewait',
+        ])]);
     }
     /**
      * The lines that load the kernel: the site node fetch when there is one,
@@ -4515,20 +4577,18 @@ class IpxeBootMenu extends BootMenuBase
                 'image',
                 $imgFind
             );
-            // Only the images the account may deploy, by the same rule
-            // setTasking() refuses with. scopedObjectIDs() does not read
-            // OBJECT_SCOPE_CHECK, so it could list an image the deploy then
-            // refuses.
-            if (null !== $userID) {
-                $Images = array_values(
-                    array_filter(
-                        (array)$Images,
-                        function ($Image) use ($userID) {
-                            return BootPin::imageInScope((int)$Image->id, $userID);
-                        }
-                    )
-                );
-            }
+            $Images = array_values(array_filter((array)$Images, static function ($Image) use ($userID) {
+                // A new OS-detecting image can still be awaiting its first capture.
+                // Keep definitions with a configured OS or known generation so
+                // their existing archive selection and refusal rules still apply.
+                if ((int)($Image->dataState ?? 0) === ImagingEngine::DATA_AWAITING
+                    && !(int)($Image->osID ?? 0) && !(int)($Image->generation ?? 0)
+                ) {
+                    return false;
+                }
+                // Use the same scope check as setTasking(), including plugin hooks.
+                return null === $userID || BootPin::imageInScope((int)$Image->id, $userID);
+            }));
         }
         if (!$Images) {
             $this->_say(
@@ -5274,6 +5334,8 @@ class IpxeBootMenu extends BootMenuBase
             } elseif (self::hasRequestParam('key')) {
                 // The key hop of fog.keyreg (#2645), with the login.
                 $this->keyset($tmpUser);
+            } elseif (self::hasRequestParam('captureMenu')) {
+                $this->_clientCaptureMenu($tmpUser);
             } elseif (self::hasRequestParam('qihost') && self::requestParam('qihost')) {
                 // Refused before any Task or token exists: the menu does not
                 // show Deploy Image to this host, so it may not post it.
@@ -5379,6 +5441,10 @@ class IpxeBootMenu extends BootMenuBase
                 $this->printDefault();
             }
         } else {
+            if (self::hasRequestParam('captureMenu')) {
+                $this->_captureStop(_('Invalid login.'));
+                return;
+            }
             $this->_say(
                 'invalidlogin',
                 [
@@ -5389,6 +5455,209 @@ class IpxeBootMenu extends BootMenuBase
             );
         }
     }
+    private function _capturePost(array $params): array
+    {
+        $post = $this->_chainParams(array_merge([
+            'param username ${username}',
+            'param password ${password}',
+        ], $params), true, true);
+        $post[count($post) - 1] .= ' || goto captureleave';
+        return str_replace(['bootlogin', 'bootme'], ['capturepost', 'capturepost'], array_values(
+            array_diff($post, [':bootlogin'])
+        ));
+    }
+
+    private function _clientCaptureMenu(\FOG\Items\User $user): void
+    {
+        if ('POST' !== ($_SERVER['REQUEST_METHOD'] ?? '')) {
+            $this->_captureStop(_('Capture Image requires a boot menu submission.'));
+            return;
+        }
+        $host = self::$Host;
+        $menus = self::_byID($this->_visibleMenus());
+        $visible = false;
+        foreach ($menus as $item) {
+            if ($item->name === self::CAPTURE_ITEM && self::_parentsVisible($item, $menus)) {
+                $visible = true;
+                break;
+            }
+        }
+        if (!$visible || !ClientCapture::mayCapture($host, $user)) {
+            $this->_captureStop(_('Capture Image is unavailable for this host or account.'));
+            return;
+        }
+        if ($this->_refuseMenuPassword(self::CAPTURE_ITEM)) {
+            return;
+        }
+        $action = (string)self::requestParam('captureMenu', '');
+        try {
+            if (in_array($action, ['confirm', 'overwrite', 'cancel'], true)) {
+                $token = (string)self::requestParam('captureToken', '');
+                $result = ClientCapture::confirm($host, $user, $token, $action);
+                if (isset($result['overwrite'])) {
+                    $this->_captureConfirmation(
+                        [_('Replace image') . ' ' . $result['overwrite'] . '?'],
+                        $token,
+                        'overwrite',
+                        _('Replace image and start capture')
+                    );
+                } elseif (isset($result['task'])) {
+                    $fresh = new Host($host->get('id'));
+                    if ((int)$fresh->get('task')->get('id') !== $result['task']) {
+                        $this->_captureStop(_('This confirmation has already been used.'));
+                        return;
+                    }
+                    self::$Host = $fresh;
+                    $this->getTasking();
+                } elseif (isset($result['alreadyStarted'])) {
+                    $this->_captureStop(_('This capture already has a task. Manage it under Active Tasks.'));
+                } else {
+                    $this->_captureStop(_('Capture canceled.'));
+                }
+                return;
+            }
+            if ($host->get('task')->isValid()) {
+                $this->_captureStop(_('This host already has an active task.'));
+                return;
+            }
+            if ($action === 'new') {
+                $this->_captureNewForm($user);
+                return;
+            }
+            if ($action === 'list') {
+                $this->_captureImageList($user);
+                return;
+            }
+            if ($action === 'existing') {
+                $image = new Image((int)self::requestParam('captureImage', 0));
+                if (!ClientCapture::mayUseImage($image, $user, $host)) {
+                    $this->_captureStop(_('That image is unavailable for capture.'));
+                    return;
+                }
+                $selection = ClientCapture::selection($image);
+            } elseif ($action === 'prepare') {
+                $group = (int)self::requestParam('captureGroup', 0);
+                $image = ClientCapture::draftImage(
+                    (string)IpxeForm::param('captureName', ''),
+                    (string)IpxeForm::param('captureDescription', ''),
+                    0,
+                    $group,
+                    $user
+                );
+                $selection = ClientCapture::selection($image, $group);
+            } else {
+                $this->_captureStop(_('Unknown capture request.'));
+                return;
+            }
+            if (!Authorization::objectInScope('storagegroup', $selection['group'], (int)$user->get('id'))) {
+                $this->_captureStop(_('The capture storage group is unavailable for this account.'));
+                return;
+            }
+            $token = ClientCapture::prepare($host, $user, $selection);
+            $this->_captureConfirmation([
+                _('Source host') . ' ' . $host->get('name'),
+                ($selection['image'] ? _('Existing image') : _('New image')) . ' ' . $selection['name'],
+                _('Image path') . ' ' . $selection['path'],
+                _('Description') . ' ' . $selection['description'],
+                _('Operating system') . ' ' . ($selection['os']
+                    ? (new \FOG\Items\OS($selection['os']))->get('name')
+                    : _('Detect from the selected disk')),
+                _('Image type') . ' ' . (new \FOG\Items\ImageType($selection['type']))->get('name'),
+                _('Storage group') . ' ' . (new StorageGroup($selection['group']))->get('name'),
+            ], $token, 'confirm', $selection['image'] ? _('Continue to overwrite confirmation') : _('Start capture'));
+        } catch (\Throwable $error) {
+            // A native refusal can include the name of another host or image.
+            self::logFault('Capture Image: ' . $error->getMessage());
+            $this->_captureStop(_('Capture could not start. Check the FOG server log for the reason.'));
+        }
+    }
+
+    private function _captureImageList(\FOG\Items\User $user): void
+    {
+        $lines = MenuBackground::current()->titleLines(self::_setSafe(_('Capture Image')));
+        foreach ((array)Route::getList('image', ['isEnabled' => 1], 'AND', 'name') as $row) {
+            if (ClientCapture::mayUseImage(new Image((int)$row->id), $user, self::$Host)) {
+                $lines[] = 'item ' . (int)$row->id . ' ' . self::_setSafe($row->name);
+            }
+        }
+        if ($user->can('image.create')) {
+            $lines[] = 'item new ' . self::_setSafe(_('Create an image'));
+        }
+        $lines = array_merge($lines, [
+            'item cancel ' . self::_setSafe(_('Cancel')),
+            'choose captureImage || goto captureleave',
+            'iseq ${captureImage} cancel && goto captureleave ||',
+            'set captureNext existing',
+            'iseq ${captureImage} new && set captureNext new ||',
+        ], $this->_capturePost(['param captureMenu ${captureNext}', 'param captureImage ${captureImage}']));
+        $this->_parseMe(['captureimages' => $this->_captureLeave($lines)]);
+    }
+
+    private function _captureNewForm(\FOG\Items\User $user): void
+    {
+        if (!$user->can('image.create')) {
+            $this->_captureStop(_('This account may not create images.'));
+            return;
+        }
+        $lines = [
+            'echo ' . self::_setSafe(_('Enter a name for the new image.')),
+            'clear captureName',
+            'read captureName || goto captureleave',
+            'echo ' . self::_setSafe(_('Enter a description, or press Enter to leave it blank.')),
+            'clear captureDescription',
+            'read captureDescription || clear captureDescription',
+            ...MenuBackground::current()->titleLines(self::_setSafe(_('Storage group'))),
+        ];
+        foreach ((array)Route::getList('storagegroup', [], 'AND', 'name') as $group) {
+            if (Authorization::objectInScope('storagegroup', (int)$group->id, (int)$user->get('id'))) {
+                $lines[] = 'item ' . (int)$group->id . ' ' . self::_setSafe($group->name);
+            }
+        }
+        $lines = array_merge($lines, [
+            'item cancel ' . self::_setSafe(_('Cancel')),
+            'choose captureGroup || goto captureleave',
+            'iseq ${captureGroup} cancel && goto captureleave ||',
+        ], $this->_capturePost([
+            'param captureMenu prepare',
+            'param captureName ${captureName}',
+            'isset ${captureDescription} && param captureDescription ${captureDescription} ||',
+            'param captureGroup ${captureGroup}',
+        ]));
+        $this->_parseMe(['capturenew' => $this->_captureLeave($lines)]);
+    }
+
+    private function _captureConfirmation(array $details, string $token, string $action, string $label): void
+    {
+        $lines = MenuBackground::current()->titleLines(self::_setSafe(_('Confirm capture')));
+        foreach ($details as $detail) {
+            $lines[] = 'item --gap ' . self::_setSafe($detail);
+        }
+        $lines = array_merge($lines, [
+            'item ' . $action . ' ' . self::_setSafe($label),
+            'item cancel ' . self::_setSafe(_('Cancel')),
+            'choose --default cancel captureAction || set captureAction cancel',
+        ], $this->_capturePost(['param captureMenu ${captureAction}', 'param captureToken ' . $token]));
+        $this->_parseMe(['captureconfirmation' => $this->_captureLeave($lines)]);
+    }
+
+    private function _captureLeave(array $lines): array
+    {
+        return array_merge($lines, [
+            ':captureleave',
+            'clear username',
+            'clear password',
+            'echo ' . self::_setSafe(_('Restart into network boot to choose another operation.')),
+            ':captureleavewait',
+            'sleep 3600 || goto captureleavewait',
+            'goto captureleavewait',
+        ]);
+    }
+
+    private function _captureStop(string $text): void
+    {
+        $this->_parseMe(['capturestop' => $this->_captureLeave(['echo ' . self::_setSafe($text)])]);
+    }
+
     /**
      * Select a source after the console login and host checks.
      */
@@ -5957,6 +6226,13 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _menuScript($option, $type, array $Send)
     {
+        if (self::CAPTURE_ITEM === $option->name) {
+            return $this->_captureLeave(array_merge(
+                $Send,
+                ['login || goto captureleave'],
+                $this->_capturePost(['param captureMenu list'])
+            ));
+        }
         // A WinPE entry (#2914) boots wimboot with the media's three files;
         // its Parameters are not used. _filterMenus() has already dropped an
         // entry whose media is missing or incomplete, and every ARM entry.
@@ -6364,6 +6640,15 @@ class IpxeBootMenu extends BootMenuBase
     private function _filterMenus($Menus)
     {
         $hide = [];
+        foreach ((array)$Menus as $captureEntry) {
+            if ($captureEntry->name === self::CAPTURE_ITEM
+                && (!self::$Host->isValid() || self::$Host->get('pending')
+                    || self::$Host->isMaintenanceOnly() || !$this->_clientCaptureCompatible())
+            ) {
+                $hide[] = self::CAPTURE_ITEM;
+                break;
+            }
+        }
         /**
          * "Enroll Secure Boot Key (MOK attended setup)" and its unattended
          * sibling are both meaningless on a legacy BIOS boot: there is no
