@@ -71,14 +71,16 @@ final class CaptureOSAdmission extends FOGBase
                 if (is_array($stored) && $row['taskReportTokenHash'] !== ($stored['boot'] ?? null)) {
                     $stored = null;
                 }
+                // An edit of the image does not stop a capture that waits or
+                // runs: the operating system that a person picks stays at the
+                // checkout. But a capture that did not start yet, of an image
+                // with none, needs a decision that found one.
+                if (is_array($stored) && $binding['auto']
+                    && true !== ($stored['auto'] ?? false) && true !== ($stored['admitted'] ?? false)
+                ) {
+                    $stored = null;
+                }
                 if (is_array($stored)) {
-                    // An edit of the image does not stop a capture that
-                    // waits or runs: the operating system that a person
-                    // picks stays at the checkout. But an image with none
-                    // needs a decision that found one.
-                    if ($binding['auto'] && true !== ($stored['auto'] ?? false)) {
-                        return null;
-                    }
                     unset($binding['auto'], $binding['configuredOS']);
                     foreach ($binding as $key => $value) {
                         if ($value !== ($stored[$key] ?? null)) {

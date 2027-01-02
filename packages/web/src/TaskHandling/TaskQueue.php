@@ -3441,7 +3441,11 @@ class TaskQueue extends TaskingElement
         $observedOS = $this->captureOS['detected'] ?? null;
         $this->Image->set('detectedOS', null === $observedOS ? null : json_encode($observedOS, JSON_THROW_ON_ERROR));
         // An operating system that a person chose during the capture stays.
-        if (($this->captureOS['auto'] ?? false) && (int)$this->Image->get('osID') < 1) {
+        // Also when a person took the operating system off the image while the
+        // capture ran: the files were captured as that system.
+        if (null !== $this->captureOS && (int)$this->Image->get('osID') < 1
+            && (($this->captureOS['auto'] ?? false) || $this->Image->detectsOS())
+        ) {
             $this->Image->set('osID', $this->captureOS['osID']);
         }
         // NULL: the capture checked in before the upgrade, and its sizes are

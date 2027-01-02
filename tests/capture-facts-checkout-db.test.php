@@ -424,6 +424,15 @@ $landed = $checkout($id, ['captureos' => 'checkout'] + $edited);
 $t->check("an operating system that a person picks during the capture stays ({$landed['body']})",
     '##' === trim($landed['body']) && 9 === $storedOS($id)[0] && 5 === $storedOS($id)[2]);
 $id = $add();
+$pdo->exec("UPDATE images SET imageDetectOS = 0, imageOSID = 50 WHERE imageID = $id");
+$edited = ['capturetask' => $id] + $capture;
+$request('checkin', $id, ['captureos' => 'prepare', 'capturereport' => json_encode($detected)] + $edited);
+$request('checkin', $id, ['captureos' => 'admit'] + $edited);
+$pdo->exec("UPDATE images SET imageDetectOS = 1, imageOSID = NULL WHERE imageID = $id");
+$landed = $checkout($id, ['captureos' => 'checkout'] + $edited);
+$t->check("a capture whose image lost its system lands with the one it was captured as ({$landed['body']})",
+    '##' === trim($landed['body']) && 50 === $storedOS($id)[0] && 5 === $storedOS($id)[2]);
+$id = $add();
 $pdo->exec("UPDATE images SET imageDetectOS = 1, imageOSID = 50 WHERE imageID = $id");
 $landed = $checkout($id);
 $t->check("the detection turned on during a plain capture does not lose it ({$landed['body']})",
