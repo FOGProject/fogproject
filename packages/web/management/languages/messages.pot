@@ -329,6 +329,10 @@ msgid "%1$s h"
 msgstr ""
 
 #, php-format
+msgid "%1$s is a symlink on the way to the image folder, and FOG replaces it with a folder only when the master does not use it. %2$s"
+msgstr ""
+
+#, php-format
 msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a reserved address outside the range."
 msgstr ""
 
@@ -465,6 +469,10 @@ msgstr ""
 
 #, php-format
 msgid "%1$s: %2$s on %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: %2$s uses the same image store as this node, so nothing is copied"
 msgstr ""
 
 #, php-format
@@ -1206,6 +1214,10 @@ msgid "%s is a link, or not a folder. Copy the folder itself, not a link."
 msgstr ""
 
 #, php-format
+msgid "%s is a symlink on the way to the image folder. The master uses the same symlink, so FOG does not replace it with a folder. Nothing was changed. Check where it leads on this node and on the master."
+msgstr ""
+
+#, php-format
 msgid "%s is in use as %s. Point that at another file first."
 msgstr ""
 
@@ -1263,6 +1275,10 @@ msgstr ""
 
 #, php-format
 msgid "%s is part of FOG, and the boot menu uses it."
+msgstr ""
+
+#, php-format
+msgid "%s is read for the images that it has on the same image store"
 msgstr ""
 
 #, php-format
@@ -1782,7 +1798,7 @@ msgstr ""
 msgid "A deleted version has no content to restore."
 msgstr ""
 
-msgid "A denied agent keeps asking and keeps being refused until it is enrolled with a new key."
+msgid "A denied agent keeps asking and is refused until an administrator returns its request to Pending."
 msgstr ""
 
 msgid "A deploy of an archived generation uses this image. Wait for it or cancel it."
@@ -2066,6 +2082,9 @@ msgid "A network profile is one JSON file. It holds the Network Settings, the DH
 msgstr ""
 
 msgid "A new capture came in. Retry the move."
+msgstr ""
+
+msgid "A new replicationIP that is not an IPv4 or IPv6 address, or that no storage node can use, such as a loopback or link-local address, is refused. So is the ip of the node, and an address that a node with another ip uses. An empty replicationIP is accepted."
 msgstr ""
 
 msgid "A new rule goes to the end. To put it before other rules you need the permission to edit hardware models."
@@ -3412,6 +3431,12 @@ msgstr ""
 msgid "Allow API"
 msgstr ""
 
+msgid "Allow Again"
+msgstr ""
+
+msgid "Allow Again Failed"
+msgstr ""
+
 msgid "Allow Computer Account Creation"
 msgstr ""
 
@@ -3665,6 +3690,9 @@ msgstr ""
 msgid "An enrollment token, if the installer was given one."
 msgstr ""
 
+msgid "An enrollment was not found."
+msgstr ""
+
 msgid "An entry already exists with this name!"
 msgstr ""
 
@@ -3730,6 +3758,9 @@ msgid "An image path is required"
 msgstr ""
 
 msgid "An image store in another storage group has the same ID."
+msgstr ""
+
+msgid "An image store is one set of image files. Folders of several storage nodes, such as a share of a NAS, can lead to one store. FOG finds the stores itself. The list has the stores that a storage node of the caller leads to. Needs storagenode.view."
 msgstr ""
 
 msgid "An image type is required"
@@ -4673,6 +4704,9 @@ msgstr ""
 msgid "Base Only"
 msgstr ""
 
+msgid "Base64 of gzip data with two bytes for each position: the character and its color."
+msgstr ""
+
 msgid "Based on the agent's last report and the saved assignments. The agent keeps Chocolatey, its extensions, dependencies of assigned packages, snap bases and content providers, and the apps the OS shipped with (such as Firefox on Ubuntu), so it can remove fewer."
 msgstr ""
 
@@ -5136,6 +5170,10 @@ msgid "Cannot connect to %s"
 msgstr ""
 
 #, php-format
+msgid "Cannot connect to %s over SFTP"
+msgstr ""
+
+#, php-format
 msgid "Cannot connect to %s over SFTP, skipping its group"
 msgstr ""
 
@@ -5350,6 +5388,9 @@ msgstr ""
 msgid "Change a storage pool"
 msgstr ""
 
+msgid "Change an image store"
+msgstr ""
+
 msgid "Change engine"
 msgstr ""
 
@@ -5426,7 +5467,10 @@ msgstr ""
 msgid "Changed: %s."
 msgstr ""
 
-msgid "Changes the minimum, the switch or the default. All the changes are saved, or none. Send at least one key. Needs storagenode.edit."
+msgid "Changes the minimum, the switch or the default. All the changes are saved, or none. Send at least one key. Needs storagenode.edit. When the folder is part of an image store, the minimum goes to each pool of that store. Then a caller who cannot see each storage node of the store gets a 403 for another minimum."
+msgstr ""
+
+msgid "Changes the name, the minimum of free space, or both. All the changes are saved, or none. Send at least one key. The name is only a label, and every user sees it. Needs storagenode.view and storagenode.edit. A caller who cannot see each storage node of the store gets a 403 for another minimum."
 msgstr ""
 
 msgid "Changes the pool"
@@ -6416,6 +6460,9 @@ msgstr ""
 msgid "Could not create tmp file."
 msgstr ""
 
+msgid "Could not delete the screens of ended tasks"
+msgstr ""
+
 msgid "Could not drop directoryOUAssoc"
 msgstr ""
 
@@ -7134,6 +7181,9 @@ msgstr ""
 msgid "Debug Task"
 msgstr ""
 
+msgid "Decide or reopen an agent enrollment"
+msgstr ""
+
 msgid "Decided by"
 msgstr ""
 
@@ -7394,6 +7444,12 @@ msgid "Deletion recorded"
 msgstr ""
 
 msgid "Deliveries"
+msgstr ""
+
+msgid "Denied"
+msgstr ""
+
+msgid "Denied Agents"
 msgstr ""
 
 msgid "Denied by an admin. The agent backs off to hourly."
@@ -7869,10 +7925,17 @@ msgstr ""
 msgid "Each storage node compares the files it holds with that record."
 msgstr ""
 
+#, php-format
+msgid "Each storage pool of this store has the minimum of free space %s."
+msgstr ""
+
 msgid "Each value is typed by its column, as on a list."
 msgstr ""
 
 msgid "Edit"
+msgstr ""
+
+msgid "Edit Image Store"
 msgstr ""
 
 msgid "Edit MAC Address"
@@ -8047,6 +8110,12 @@ msgid "Enrolled certificate must be a SHA-256 fingerprint (64 hex characters)"
 msgstr ""
 
 msgid "Enrollment Token"
+msgstr ""
+
+msgid "Enrollment rows for the selected state."
+msgstr ""
+
+msgid "Enrollment status"
 msgstr ""
 
 msgid "Enter a firmware version that matches the selected format."
@@ -8508,6 +8577,14 @@ msgstr ""
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr ""
 
+#, php-format
+msgid "FOG asked the master whether this node uses the same image folder, and got no usable answer (%s). So nothing in the folder was changed. Check that the master can be reached and can read its folder of the image."
+msgstr ""
+
+#, php-format
+msgid "FOG asked the master whether this node uses the same image folder, and the master refused the question (%s). So nothing in the folder was changed. Check that the master has the same FOG version, and that the key of this node is approved."
+msgstr ""
+
 msgid "FOG can use this folder."
 msgstr ""
 
@@ -8546,6 +8623,10 @@ msgstr ""
 
 #, php-format
 msgid "FOG cannot delete the folder %1$s now, so the move cannot start again. Try again later. The reason: %2$s"
+msgstr ""
+
+#, php-format
+msgid "FOG cannot find the folder of the image on the master (%s). So it does not know whether this node uses the same folder, and nothing in it was changed. Check the storage pools of the master."
 msgstr ""
 
 #, php-format
@@ -8588,7 +8669,15 @@ msgstr ""
 msgid "FOG cannot record the file name %s, so it cannot verify this image. Rename or remove the file, and verify again."
 msgstr ""
 
+#, php-format
+msgid "FOG cannot record which folders lead to an image store: %s"
+msgstr ""
+
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
+msgstr ""
+
+#, php-format
+msgid "FOG cannot send image files from the folder %1$s of this storage node: its web server is set up for the folder %2$s. For the image path of the node, set STORAGE_image_share_path in /opt/fog/.fogsettings first. Then run the FOG installer again on this storage node."
 msgstr ""
 
 #, php-format
@@ -8689,6 +8778,9 @@ msgstr ""
 msgid "FOG could not check if WIM imaging is ready for this task."
 msgstr ""
 
+msgid "FOG could not check now whether the folder is an image store that it knows."
+msgstr ""
+
 #, php-format
 msgid "FOG could not check the SSH host key of %s, so it did not sign in. This does not say that the key is wrong. The FOG error log has the cause."
 msgstr ""
@@ -8710,6 +8802,10 @@ msgid "FOG could not check whether two storage groups use one image store: %s"
 msgstr ""
 
 msgid "FOG could not check which hosts have these MAC addresses. Please try again."
+msgstr ""
+
+#, php-format
+msgid "FOG could not compare the folder with the image store %s now."
 msgstr ""
 
 #, php-format
@@ -8762,6 +8858,10 @@ msgid "FOG could not set the domain of every LDAP server now."
 msgstr ""
 
 msgid "FOG could not write a new ID in this folder, so it keeps the old record. Check that the right disk is mounted, and that the user of the storage node can write in this folder. Then refresh the list."
+msgstr ""
+
+#, php-format
+msgid "FOG could not write a test file into the folder %s of this node. So it does not know whether the master uses the same folder, and nothing in it was changed. Check the free space, and that the storage account can write into the folder."
 msgstr ""
 
 msgid "FOG deletes archived generations on a disabled storage node when that node is enabled again."
@@ -8857,6 +8957,9 @@ msgstr ""
 msgid "FOG expected the storage pool folder %1$s, but the server reported %2$s"
 msgstr ""
 
+msgid "FOG finds the image stores by itself. Storage nodes that use one folder, such as a share of a NAS, lead to one store."
+msgstr ""
+
 #, php-format
 msgid "FOG found an old copy of another image, %1$s on %2$s. The delete would take it too, so FOG did not delete the files there. Move or delete that copy on the node, then retry."
 msgstr ""
@@ -8910,6 +9013,9 @@ msgid "FOG has no record of this change. Cancel it, then capture the image again
 msgstr ""
 
 msgid "FOG has no recorded checksums for this archived generation on its storage node, so it cannot deploy it. Restore the generation as a new image, and deploy that image."
+msgstr ""
+
+msgid "FOG has not found an image store yet. FOG looks when the FOGFileDeleter service runs."
 msgstr ""
 
 msgid "FOG has not verified the imported file yet. Try again in a few minutes."
@@ -9049,7 +9155,7 @@ msgstr ""
 msgid "FOG shows only the hosts that you can reach."
 msgstr ""
 
-msgid "FOG signs in to the node and checks the folder. The folder must be there, and the storage account must own it. FOG reads the filesystem UUID itself. The new pool is on, and it is not the default, except the folder of the node when the node has no default. Run the FOG installer on the node to export the folder. Needs full access: a user, and the scopes of a token, that hold `*`."
+msgid "FOG signs in to the node and checks the folder. The folder must be there, and the storage account must own it. FOG reads the filesystem UUID itself. The new pool is on, and it is not the default, except the folder of the node when the node has no default. Run the FOG installer on the node to export the folder. When the folder is part of an image store that FOG knows, FOG attaches it to that store at once. Needs full access: a user, and the scopes of a token, that hold `*`."
 msgstr ""
 
 msgid "FOG signs in to this server with the new key from now on."
@@ -9075,6 +9181,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG tries again in a minute. %s"
+msgstr ""
+
+msgid "FOG tries again when the FOGFileDeleter service runs."
 msgstr ""
 
 msgid "FOG uses certificates for three unrelated jobs: the web server, the encrypted fog-client check-in, and the signature on the FOS kernels. They are issued by separate CAs beneath one anchor, so replacing any one of them leaves the other two alone."
@@ -9170,6 +9279,9 @@ msgid "FOS sent no report within 24 hours; an init older than this server does n
 msgstr ""
 
 msgid "FOS sources this script, so exit stops the task before FOG marks it complete. Use return."
+msgstr ""
+
+msgid "FOS text screen"
 msgstr ""
 
 msgid "FTP Connection Failed"
@@ -9716,6 +9828,9 @@ msgid "Flushed."
 msgstr ""
 
 msgid "Folder"
+msgstr ""
+
+msgid "Folders"
 msgstr ""
 
 msgid "For a directory rejoin result: awaiting_reboot, verified, failed or unknown."
@@ -10782,6 +10897,10 @@ msgstr ""
 msgid "Hosts set to use Active Directory, with what each one last reported about itself. An OU difference is not corrected by the legacy client, which only reads the OU when it first joins the machine."
 msgstr ""
 
+#, php-format
+msgid "Hosts that get this task: %d. The other hosts are left out."
+msgstr ""
+
 msgid "Hosts that grant this bundle"
 msgstr ""
 
@@ -11117,6 +11236,10 @@ msgid "Image %1$s: these folders inside its folder belong to other images, so th
 msgstr ""
 
 #, php-format
+msgid "Image %1$s: this node uses the same image store as its master, so nothing is pulled"
+msgstr ""
+
+#, php-format
 msgid "Image %d (not visible to you)"
 msgstr ""
 
@@ -11268,6 +11391,15 @@ msgstr ""
 msgid "Image Store Read Fail"
 msgstr ""
 
+msgid "Image Store Update Fail"
+msgstr ""
+
+msgid "Image Store Update Success"
+msgstr ""
+
+msgid "Image Stores"
+msgstr ""
+
 msgid "Image Task Completed"
 msgstr ""
 
@@ -11390,6 +11522,9 @@ msgid "Image replication is turned off."
 msgstr ""
 
 msgid "Image skipped: it needs a FOG login that may use this image and the image that holds its WIM file."
+msgstr ""
+
+msgid "Image store not found"
 msgstr ""
 
 msgid "Image stores"
@@ -11970,6 +12105,12 @@ msgstr ""
 msgid "Invalid delete path"
 msgstr ""
 
+msgid "Invalid enrollment decision version."
+msgstr ""
+
+msgid "Invalid enrollment state."
+msgstr ""
+
 msgid "Invalid exit code received; defaulted to 1"
 msgstr ""
 
@@ -12142,6 +12283,9 @@ msgstr ""
 msgid "It can no longer be joined"
 msgstr ""
 
+msgid "It counts for each storage pool of this image store."
+msgstr ""
+
 msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
 msgstr ""
 
@@ -12167,6 +12311,9 @@ msgid "It is not shared with other FOG servers any more. Turn on \"Allow remote 
 msgstr ""
 
 msgid "It is not the default item, because another item is now the default."
+msgstr ""
+
+msgid "It is possibly a copy. To make it a store of its own, delete .fog-store-id and .fog-store-id.copy in it. Then click \"Use as a new image store\" for it on the page of this storage node."
 msgstr ""
 
 msgid "It is restored as a normal node, because its storage group has another master node now."
@@ -12666,6 +12813,9 @@ msgstr ""
 msgid "Leave empty unless this node is its own FOG server"
 msgstr ""
 
+msgid "Leave it empty to use the automatic name."
+msgstr ""
+
 msgid "Leave it out when the web UI uses a public or corporate certificate the host already trusts."
 msgstr ""
 
@@ -12968,6 +13118,9 @@ msgid "List the deliveries of a webhook endpoint"
 msgstr ""
 
 msgid "List the editions of an imported WIM file"
+msgstr ""
+
+msgid "List the image stores"
 msgstr ""
 
 msgid "List the images the caller may pull"
@@ -13833,6 +13986,9 @@ msgid "Needs attention"
 msgstr ""
 
 msgid "Needs operator review"
+msgstr ""
+
+msgid "Needs storagenode.view."
 msgstr ""
 
 msgid "Nested Depth"
@@ -15658,6 +15814,9 @@ msgstr ""
 msgid "One is imported. It is the \"Imported root\" row in the table above."
 msgstr ""
 
+msgid "One line of text, with no emoji. FOG removes the spaces around it. An empty text, or the automatic name, brings the automatic name back."
+msgstr ""
+
 msgid "One of the selected hosts already has another binding."
 msgstr ""
 
@@ -15716,7 +15875,7 @@ msgstr ""
 msgid "Only a WIM image can import a WIM file."
 msgstr ""
 
-msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller."
+msgid "Only a caller with full access can create a storage node, or change its path, ftppath, snapinpath, sslpath, ip, replicationIP, webroot, user, pass or key. Otherwise the answer is 403 and nothing is written. A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller."
 msgstr ""
 
 msgid "Only a caller with full access can delete the last site that is not the catch-all. Otherwise the answer is 403 and nothing is deleted."
@@ -15847,6 +16006,10 @@ msgstr ""
 
 #, php-format
 msgid "Only the oldest %s requests are shown. Deny the ones that you do not know to see the rest."
+msgstr ""
+
+#, php-format
+msgid "Only the oldest %s requests in this view are shown."
 msgstr ""
 
 msgid "Only the sender can pause an endpoint."
@@ -16334,6 +16497,9 @@ msgstr ""
 msgid "Pending membership: %d (group %d of server %s, host %d of server %s)"
 msgstr ""
 
+msgid "Pending or denied agent enrollments"
+msgstr ""
+
 msgid "Pending..."
 msgstr ""
 
@@ -16694,6 +16860,9 @@ msgstr ""
 msgid "Post-init"
 msgstr ""
 
+msgid "Posted by FOS while a task runs, so that the task list can show the screen of the computer. No token or session applies: the body carries the MAC of a registered host and the report token of its task. The server keeps the last screen only."
+msgstr ""
+
 msgid "Posted by FOS while it images a disk. No token or session applies: the body carries the MAC of a registered host and the report token that hostinfo.php issued for its task. The values are numbers; the server formats the text the task list shows. On a capture, partition_bytes is added to the image size. A hostless task has no report token and posts to service/progress.php instead."
 msgstr ""
 
@@ -16973,6 +17142,9 @@ msgstr ""
 msgid "Protocol/Port"
 msgstr ""
 
+msgid "Provide the version of the denied enrollment."
+msgstr ""
+
 msgid "Provider Group"
 msgstr ""
 
@@ -17211,6 +17383,9 @@ msgid "Read WIM File Failed"
 msgstr ""
 
 msgid "Read a server log"
+msgstr ""
+
+msgid "Read an image store"
 msgstr ""
 
 #, php-format
@@ -17811,6 +17986,9 @@ msgstr ""
 msgid "Replicates"
 msgstr ""
 
+msgid "Replication Address"
+msgstr ""
+
 msgid "Replication Bandwidth"
 msgstr ""
 
@@ -17934,6 +18112,9 @@ msgid "Required column lookup failed"
 msgstr ""
 
 msgid "Required database field is empty"
+msgstr ""
+
+msgid "Required for allow-again. Use the version from the denied list."
 msgstr ""
 
 msgid "Required for v4."
@@ -18184,6 +18365,9 @@ msgid "Return code"
 msgstr ""
 
 msgid "Return route"
+msgstr ""
+
+msgid "Return these enrollments to Pending? Each agent will need approval before FOG issues a certificate."
 msgstr ""
 
 msgid "Returned on a single GET only."
@@ -18756,6 +18940,9 @@ msgstr ""
 msgid "Scopes"
 msgstr ""
 
+msgid "Screen of"
+msgstr ""
+
 msgid "Script"
 msgstr ""
 
@@ -18882,6 +19069,10 @@ msgstr ""
 
 #, php-format
 msgid "Seconds left to confirm: %d"
+msgstr ""
+
+#, php-format
+msgid "Seconds since the last screen: %s"
 msgstr ""
 
 msgid "Seconds to wait before the same request is tried again. Sent with a 429, with a 503 `server.busy` and with a 409 `idempotency.in_progress`."
@@ -19077,6 +19268,9 @@ msgstr ""
 msgid "Select at least one storage node."
 msgstr ""
 
+msgid "Select denied enrollments and load their current decisions."
+msgstr ""
+
 msgid "Select host"
 msgstr ""
 
@@ -19176,6 +19370,9 @@ msgstr ""
 msgid "Select one webhook"
 msgstr ""
 
+msgid "Select only one row"
+msgstr ""
+
 msgid "Select the index to import."
 msgstr ""
 
@@ -19203,6 +19400,9 @@ msgstr ""
 msgid "Selected bundle grants removed!"
 msgstr ""
 
+msgid "Selected enrollments returned to Pending."
+msgstr ""
+
 msgid "Selected images removed!"
 msgstr ""
 
@@ -19224,6 +19424,9 @@ msgstr ""
 msgid "Self-test"
 msgstr ""
 
+msgid "Send a name, a minimum of free space, or both."
+msgstr ""
+
 msgid "Send a test email to"
 msgstr ""
 
@@ -19237,6 +19440,9 @@ msgid "Send an API token as Authorization: Bearer. Version 2 takes no other cred
 msgstr ""
 
 msgid "Send at least one of minFree, enabled and default."
+msgstr ""
+
+msgid "Send at least one of name and minFree."
 msgstr ""
 
 #, php-format
@@ -19268,6 +19474,9 @@ msgid "Send the client credentials one way: an Authorization header or the reque
 msgstr ""
 
 msgid "Send the grant as a Bearer token to the returned HTTPS content URL. Verify the node pin, byte count and SHA-512 before accepting the file."
+msgstr ""
+
+msgid "Send the name as a text."
 msgstr ""
 
 msgid "Send the path of the folder as a text."
@@ -19708,6 +19917,9 @@ msgid "Show source snapins"
 msgstr ""
 
 msgid "Show the attempts"
+msgstr ""
+
+msgid "Show the screen of this computer"
 msgstr ""
 
 #, php-format
@@ -20836,11 +21048,19 @@ msgid "Storage node %1$s (ID %2$d) cannot be used. These settings are empty or c
 msgstr ""
 
 #, php-format
+msgid "Storage node %1$s: no connection to the master at %2$s on the replication network (%3$s). The rest of this image uses the normal network."
+msgstr ""
+
+#, php-format
 msgid "Storage node %s already uses this address."
 msgstr ""
 
 #, php-format
 msgid "Storage node %s does not answer over SSH. Repair that node."
+msgstr ""
+
+#, php-format
+msgid "Storage node %s has a replication address, but the master of its storage group has none."
 msgstr ""
 
 #, php-format
@@ -21988,6 +22208,9 @@ msgstr ""
 msgid "The address of the storage node changed during the move. Cancel the move, then start it again."
 msgstr ""
 
+msgid "The address of this node on a separate network for image copies. The master of its storage group must have one too. Leave it empty to use the normal network."
+msgstr ""
+
 msgid "The address of this server is not allowed."
 msgstr ""
 
@@ -21996,6 +22219,9 @@ msgid "The administrator check could not read %s, so this change is refused."
 msgstr ""
 
 msgid "The agent has not reported its backend packages yet. That needs a fog-agent with Exclusive support."
+msgstr ""
+
+msgid "The agent must check in before approval."
 msgstr ""
 
 msgid "The agent replaces the FOG Client. Installing it removes the legacy client."
@@ -22591,6 +22817,12 @@ msgstr ""
 msgid "The database reported an error. The fault log has the details."
 msgstr ""
 
+msgid "The decision could not be stored."
+msgstr ""
+
+msgid "The decision version is missing or malformed."
+msgstr ""
+
 msgid "The default item must be on the top menu."
 msgstr ""
 
@@ -22619,6 +22851,9 @@ msgstr[0] ""
 msgstr[1] ""
 
 msgid "The delivery is still pending."
+msgstr ""
+
+msgid "The denied view includes its decision version and denial time."
 msgstr ""
 
 msgid "The deploy adds a recovery partition with the Windows repair tools (WinRE). It uses about 1 GB of the disk."
@@ -22730,6 +22965,9 @@ msgstr ""
 msgid "The enrollment material is off for this installation, or there is no signing key. So the installer made no platform keys."
 msgstr ""
 
+msgid "The enrollment state or decision version changed, or the host cannot be approved."
+msgstr ""
+
 msgid "The enrollments of the hosts in the caller's sites that still wait for a decision, without the CSR. One with no host is listed when a host in those sites, and no host outside them, has one of its MAC addresses. A caller with no site limit gets all of them. An identity that is much larger than an agent sends is cut to the fields that name the machine. A usual one is cut too when the identities before it fill the size limit of the list. When many are cut, the last of them have no MAC addresses. Nothing in a row says that its identity is cut. What the Pending Agents page reads."
 msgstr ""
 
@@ -22770,6 +23008,9 @@ msgid "The expiry date is not valid. Give a day after today, written YYYY-MM-DD.
 msgstr ""
 
 msgid "The expiry date must be a date after today, written YYYY-MM-DD."
+msgstr ""
+
+msgid "The fallback to the normal network is off, so nothing was copied."
 msgstr ""
 
 msgid "The field names in the data FOG sends."
@@ -22990,6 +23231,22 @@ msgid "The fog.ini values service/winpe/config.php serves, without ip."
 msgstr ""
 
 #, php-format
+msgid "The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But FOG could not finish the check whether both nodes have the same folder of an image: %4$s gave no usable answer, or a command of the storage account on %2$s did not end. So FOG does not treat the two folders as one, and checks again in the next pass. Check that %4$s can be reached and has the same FOG version, that the image folders on %2$s can be read, and the fault log of the web server on %4$s."
+msgstr ""
+
+#, php-format
+msgid "The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But FOG could not write a file into the folder of an image on %2$s, so it cannot prove that both nodes have the same folder. So FOG does not treat the two folders as one. Check that the storage account can write into the image folders on %2$s."
+msgstr ""
+
+#, php-format
+msgid "The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But a file that FOG made in the folder of an image on %2$s was not seen in that folder on %4$s. So FOG does not treat the two folders as one. Check that %4$s can be reached, and whether an image folder on one of the nodes is a link or a mount of its own."
+msgstr ""
+
+#, php-format
+msgid "The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s have the same image store ID, but they are different folders. One of them is possibly a copy of the other. To make the copy a store of its own, delete .fog-store-id and .fog-store-id.copy in it. Then open its storage node in the web UI, and click \"Use as a new image store\" for this folder."
+msgstr ""
+
+#, php-format
 msgid "The folder %1$s on the storage node %2$s does not answer, so FOG cannot tell whether an image still needs this folder. FOG asks for it again later. Check that its disk or its network share answers."
 msgstr ""
 
@@ -23061,6 +23318,20 @@ msgstr ""
 
 #, php-format
 msgid "The folder has an entry that is not a regular file: %s. Move it out of the folder."
+msgstr ""
+
+msgid "The folder has the ID of an image store that FOG knows, but it is a different folder, so FOG did not attach it."
+msgstr ""
+
+#, php-format
+msgid "The folder has the ID of the image store %s, but it is a different folder, so FOG did not attach it."
+msgstr ""
+
+msgid "The folder is attached to an image store that FOG knows."
+msgstr ""
+
+#, php-format
+msgid "The folder is attached to the image store %s."
 msgstr ""
 
 #, php-format
@@ -23156,6 +23427,9 @@ msgid "The folders of this node that hold images. A new image goes to the defaul
 msgstr ""
 
 msgid "The folders that a change with `deleteData` deletes. Empty without image.delete, and while `job` is there."
+msgstr ""
+
+msgid "The folders that lead to the store, of the storage nodes that the caller can see."
 msgstr ""
 
 msgid "The folders where files can stay after a cancel. FOG does not delete them."
@@ -23660,6 +23934,9 @@ msgstr ""
 msgid "The image path cannot be used"
 msgstr ""
 
+msgid "The image path changed. On this storage node, set STORAGE_image_share_path in /opt/fog/.fogsettings to the new path, and then run the FOG installer again. Until then, its web server does not send image files from the new path, and other storage nodes cannot pull images from it over HTTPS."
+msgstr ""
+
 msgid "The image path has a . or .. folder. Use a path without them."
 msgstr ""
 
@@ -23732,6 +24009,21 @@ msgstr ""
 
 #, php-format
 msgid "The image store %1$s on the storage node %2$s has no ID, and its .fog-store-id.copy file has the ID of a store on record. FOG cannot tell that the two are one store, so it writes no ID there now. Check that the disk is mounted."
+msgstr ""
+
+msgid "The image store is saved."
+msgstr ""
+
+msgid "The image store of this folder changed in the meantime. Try again."
+msgstr ""
+
+msgid "The image store."
+msgstr ""
+
+msgid "The image stores that the folders of the storage nodes lead to."
+msgstr ""
+
+msgid "The image stores, in the order of their names."
 msgstr ""
 
 #, php-format
@@ -24167,6 +24459,9 @@ msgstr ""
 msgid "The minimum of free bytes, 0 for none."
 msgstr ""
 
+msgid "The minimum of free bytes, 0 for none. Each storage pool of the store has it."
+msgstr ""
+
 msgid "The mode must be exact, prefix, suffix or contains."
 msgstr ""
 
@@ -24251,7 +24546,14 @@ msgstr ""
 msgid "The name and description were saved. The files were not replaced."
 msgstr ""
 
+#, php-format
+msgid "The name can have at most %d characters."
+msgstr ""
+
 msgid "The name does not match the interface. Type the name exactly."
+msgstr ""
+
+msgid "The name has a character that FOG cannot store, such as an emoji."
 msgstr ""
 
 msgid "The name is blank."
@@ -24266,6 +24568,9 @@ msgstr ""
 msgid "The name is not allowed for a user name."
 msgstr ""
 
+msgid "The name is not valid UTF-8 text."
+msgstr ""
+
 msgid "The name is used, or the file is not the one that was imported, or FOG has not verified it yet."
 msgstr ""
 
@@ -24276,6 +24581,9 @@ msgid "The name must be 1 to 255 characters."
 msgstr ""
 
 msgid "The name must be 1 to 38 characters: lowercase letters, digits, dots and hyphens, starting and ending with a letter or digit."
+msgstr ""
+
+msgid "The name must be one line of text, with no control characters."
 msgstr ""
 
 msgid "The name must be text of 255 characters or fewer."
@@ -24304,6 +24612,9 @@ msgid "The name of the machine itself. The server renames the host to it only wh
 msgstr ""
 
 msgid "The name of the new image."
+msgstr ""
+
+msgid "The name that a person set. Without one it is the storage node and the path of the first folder in `folders`."
 msgstr ""
 
 #, php-format
@@ -24888,6 +25199,9 @@ msgstr ""
 msgid "The pull starts at the next pass."
 msgstr ""
 
+msgid "The pull uses the normal network."
+msgstr ""
+
 #, php-format
 msgid "The pulled image.wim cannot be used: %s"
 msgstr ""
@@ -24970,6 +25284,16 @@ msgstr ""
 msgid "The renewed certificate, leaf then chain."
 msgstr ""
 
+msgid "The replication address must be an IPv4 or IPv6 address, not a hostname"
+msgstr ""
+
+msgid "The replication address must not be the address that this storage node is registered with."
+msgstr ""
+
+#, php-format
+msgid "The replication addresses of storage node %s and of the master of its storage group are not both IPv4 or both IPv6."
+msgstr ""
+
 msgid "The report key is approved."
 msgstr ""
 
@@ -25015,6 +25339,9 @@ msgstr ""
 
 #, php-format
 msgid "The request for %1$s failed: %2$s"
+msgstr ""
+
+msgid "The request for the image store is not valid"
 msgstr ""
 
 msgid "The request for the storage pool is not valid"
@@ -25227,6 +25554,9 @@ msgstr ""
 msgid "The scopes granted, space-separated."
 msgstr ""
 
+msgid "The screen was stored."
+msgstr ""
+
 msgid "The script check could not run."
 msgstr ""
 
@@ -25277,6 +25607,9 @@ msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS 
 msgstr ""
 
 msgid "The second file of each pair uses the network drivers of iPXE. The first one uses the network driver of the firmware."
+msgstr ""
+
+msgid "The seconds to wait before the next post."
 msgstr ""
 
 msgid "The secret could not be saved."
@@ -26232,6 +26565,9 @@ msgstr ""
 msgid "The task does not start: this host has no MAC address that FOG can use. Add one to the host in FOG."
 msgstr ""
 
+msgid "The task is a debug task."
+msgstr ""
+
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr ""
 
@@ -26596,6 +26932,9 @@ msgid "There is no pin to confirm."
 msgstr ""
 
 msgid "There is no relay scope yet."
+msgstr ""
+
+msgid "There is no screen for this task."
 msgstr ""
 
 #, php-format
@@ -27197,6 +27536,15 @@ msgstr ""
 msgid "This image stays disabled until its first pull finishes, and while its files move."
 msgstr ""
 
+msgid "This image store has no storage pool, so FOG cannot keep a minimum for it. Add its folder as a storage pool first."
+msgstr ""
+
+msgid "This image store is also used by storage nodes that you cannot see. Ask an administrator to change its minimum of free space."
+msgstr ""
+
+msgid "This image store was not found."
+msgstr ""
+
 msgid "This image uses an imaging engine that the pulling server did not name."
 msgstr ""
 
@@ -27329,6 +27677,10 @@ msgstr ""
 msgid "This is the interface of the primary network."
 msgstr ""
 
+#, php-format
+msgid "This is the last screen of the task, sent at %s."
+msgstr ""
+
 msgid "This is the minimum space for the host this is deploying to."
 msgstr ""
 
@@ -27440,6 +27792,9 @@ msgstr ""
 msgid "This node is this server. The server does not pin itself this way."
 msgstr ""
 
+msgid "This node uses the image store of its master, so the result of the master counts here"
+msgstr ""
+
 msgid "This object is in the file twice."
 msgstr ""
 
@@ -27498,10 +27853,16 @@ msgstr ""
 msgid "This releases the account. After that, the next person who signs in with this username can get this account, with its roles. The API tokens of the account stay valid."
 msgstr ""
 
+msgid "This request changed. Load the page again."
+msgstr ""
+
 msgid "This request has a host already"
 msgstr ""
 
 msgid "This request has a host now. Load the page again and check it."
+msgstr ""
+
+msgid "This request is no longer denied. Load the page again."
 msgstr ""
 
 msgid "This request names another host now. Load the page again and check it."
@@ -27951,6 +28312,9 @@ msgstr ""
 msgid "To"
 msgstr ""
 
+msgid "To add a store, add a storage node or a storage pool. A store leaves this list when no storage node leads to it. Its files stay."
+msgstr ""
+
 msgid "To back up your FOG database yourself, run the command below in a terminal. It saves the backup in the directory you run it from."
 msgstr ""
 
@@ -28120,6 +28484,9 @@ msgid "True when a node can serve the file over HTTPS."
 msgstr ""
 
 msgid "True when a node holds a verified copy of the current generation and can serve it over HTTPS."
+msgstr ""
+
+msgid "True when a person set the name."
 msgstr ""
 
 msgid "True when files can be gone."
@@ -28957,6 +29324,9 @@ msgstr ""
 msgid "Use the network driver of iPXE must be 0 or 1."
 msgstr ""
 
+msgid "Use the normal network when the replication network fails"
+msgstr ""
+
 msgid "Use the selector to choose how many items you want exported"
 msgstr ""
 
@@ -29677,10 +30047,16 @@ msgstr ""
 msgid "When this entry fails, the host's snapins wait. The agent tries the software again at the next check-in and runs the snapins once it succeeds. Use it for a package a later snapin, such as Sysprep, needs."
 msgstr ""
 
+msgid "When this folder is part of an image store, the minimum counts for each storage pool of that store."
+msgstr ""
+
 msgid "Where it lives"
 msgstr ""
 
 msgid "Where to get help and guides"
+msgstr ""
+
+msgid "Whether FOG attached the folder to an image store, or why not. Null when no other folder of that store is known."
 msgstr ""
 
 msgid "Whether the task is active. A list row carries \"Yes\" or \"No\"."
@@ -30166,6 +30542,9 @@ msgstr ""
 msgid "You do not have permission to view software packages."
 msgstr ""
 
+msgid "You do not have permission to view the image stores."
+msgstr ""
+
 msgid "You do not have permission to view this pick."
 msgstr ""
 
@@ -30270,6 +30649,12 @@ msgstr ""
 msgid "`hosts` is sent and is not a list: a string, a number, true or an object answers `validation.invalid`, with `hosts` in `errors`. Nothing is written, and no group is created. `null`, `false`, `\"\"`, `0`, `\"0\"` and `[]` are a no-op."
 msgstr ""
 
+msgid "`image_store.invalid`: the body is empty, or has an unknown key or a bad value, or no folder of the store is a storage pool, so FOG cannot keep a minimum. Nothing changed."
+msgstr ""
+
+msgid "`image_store.not_found`: no such image store."
+msgstr ""
+
 msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin. `imagetransfer.engine_unsupported`: the image is a WIM image and `engines` does not name `wim`."
 msgstr ""
 
@@ -30330,6 +30715,9 @@ msgstr ""
 msgid "`v1=` and the lowercase hex HMAC-SHA256 of `{X-FOG-Timestamp}.{X-FOG-Delivery}.{raw body}`. Two values, comma separated, during a secret rotation."
 msgstr ""
 
+msgid "a command of the storage account on this node did not end"
+msgstr ""
+
 msgid "a disabled account cannot sign in or use the API"
 msgstr ""
 
@@ -30388,6 +30776,9 @@ msgstr ""
 msgid "all %1$d hosts in group \"%2$s\""
 msgstr ""
 
+msgid "allow-again returns a reviewed denial to pending for manual approval."
+msgstr ""
+
 msgid "an unnamed image"
 msgstr ""
 
@@ -30421,7 +30812,7 @@ msgstr ""
 msgid "appear in every user's filter picker"
 msgstr ""
 
-msgid "approve signs the CSR, binds the certificate to the host and takes the host out of pending; deny records the refusal. Either way the agent learns the outcome on its next poll. An enrollment with no host needs hostID to be approved. Audited as agent.enroll."
+msgid "approve signs the CSR, binds the certificate to the host and takes the host out of pending; deny records the refusal. The agent learns the outcome on its next poll. An enrollment with no host needs hostID to be approved. Audited as agent.enroll."
 msgstr ""
 
 msgid "architecture not recorded"
@@ -31125,6 +31516,10 @@ msgstr ""
 msgid "no answer"
 msgstr ""
 
+#, php-format
+msgid "no connection on the replication network: %s"
+msgstr ""
+
 msgid "no enabled master node answered the probe"
 msgstr ""
 
@@ -31547,6 +31942,9 @@ msgid "the name of a file has a character that cannot be sent"
 msgstr ""
 
 msgid "the query failed"
+msgstr ""
+
+msgid "the replication settings of the storage nodes could not be read from the database, so no network was used"
 msgstr ""
 
 #, php-format

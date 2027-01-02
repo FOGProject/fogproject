@@ -1910,7 +1910,8 @@ class HostManagement extends FOGPage
         $approve = isset($_POST['approvepending']);
         $reopen = isset($_POST['allowagain']);
         $errt = $reopen ? _('Allow Again Failed') : ($approve ? _('Approve Agent Fail') : _('Deny Agent Fail'));
-        if ($reopen && (!$pending || count($ids) > FOGManagerController::MAX_ROWS
+        if ($reopen && (
+            !$pending || count($ids) > FOGManagerController::MAX_ROWS
             || count(array_filter($ids, [\FOG\Router\RouteJoining::class, '_isWholeId'])) !== count($ids)
             || count(array_filter($pending, static function ($id) use ($versions) {
                 return $id > 0 && Enrollment::validDecisionVersion($versions[$id] ?? null);

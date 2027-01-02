@@ -1114,8 +1114,7 @@ class Enrollment extends FOGBase
         bool $issues = false,
         ?string $version = null,
         string $state = AgentEnrollment::STATE_PENDING
-    )
-    {
+    ) {
         // Read before the transaction. A plain read inside it starts the
         // snapshot, and MariaDB 11.6.2 and later then refuse to write a row
         // that changed since (error 1020), so every lock comes first.
