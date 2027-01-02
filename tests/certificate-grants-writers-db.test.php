@@ -383,6 +383,8 @@ foreach (
         'unversioned group' => ['PUT', 'group/1', ['certificates' => [1]]],
         'v1 host' => ['PUT', 'api/v1/host/1', ['certificates' => [1]]],
         'v1 group' => ['PUT', 'api/v1/group/1', ['certificates' => [1]]],
+        'v2 host' => ['PUT', 'api/v2/hosts/1', ['certificates' => [1]]],
+        'v2 group' => ['PUT', 'api/v2/groups/1', ['certificates' => [1]]],
         'host create' => ['POST', 'host', ['name' => 'gamma', 'macs' => ['02:00:00:00:00:03'], 'certificates' => [1]]],
         'group create' => ['POST', 'group', ['name' => 'gamma', 'certificates' => [1]]],
         'host join' => ['PUT', 'host/join', ['ids' => [1], 'certificates' => [1]]],
@@ -391,7 +393,7 @@ foreach (
 ) {
     $r = $call($with, $method, $path, $body);
     $t->check(
-        "$name: a certificates list is refused ({$r['status']})",
+        "$name: a certificates list is refused ({$r['status']} " . substr(trim($r['body']), 0, 200) . ')',
         4 === intdiv($r['status'], 100) && $held === $state()
     );
 }
