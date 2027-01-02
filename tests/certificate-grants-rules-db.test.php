@@ -67,6 +67,24 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
                 (new Group((int)getenv('RULE_ID')))->removeCertificate([1]);
                 echo 'DONE';
                 break;
+            case 'tab.host':
+            case 'tab.group':
+            case 'tab.bundle':
+            case 'tab.hostBundles':
+                list($class, $item, $method) = [
+                    'tab.host' => ['HostManagement', 'Host', 'hostCertificates'],
+                    'tab.group' => ['GroupManagement', 'Group', 'groupCertificates'],
+                    'tab.bundle' => ['BundleManagement', 'Bundle', 'bundleCertificates'],
+                    'tab.hostBundles' => ['HostManagement', 'Host', 'hostBundles']
+                ][$action];
+                $class = "FOG\\Pages\\$class";
+                $item = "FOG\\Items\\$item";
+                $page = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+                $obj = new \ReflectionProperty(FOGPage::class, 'obj');
+                $obj->setAccessible(true);
+                $obj->setValue($page, new $item(1));
+                $page->$method();
+                break;
             case 'page.host':
             case 'page.group':
                 $page = (new \ReflectionClass(CertificateManagement::class))->newInstanceWithoutConstructor();
@@ -189,6 +207,23 @@ $t->check(
 $t->check('a member gets those of the group: ' . json_encode($got[2] ?? null), [2, 1] === ($got[2] ?? null));
 $t->check('a host with nothing gets an empty list', [] === ($got[3] ?? null));
 
+// The tabs: buttons for a user with the right, and the reason for one without it.
+foreach (['tab.host', 'tab.group', 'tab.bundle'] as $tab) {
+    $can = $run($with, $tab)['body'];
+    $cannot = $run($without, $tab)['body'];
+    $t->check("$tab: a user with the right can add", false !== strpos($can, '-send"') && false === strpos($can, '-locked="1"'));
+    $t->check(
+        "$tab: for a user without it the buttons are off, with the reason: " . substr(strip_tags($cannot), 0, 300),
+        false !== strpos($cannot, 'data-add-locked="1"') && false !== strpos($cannot, 'data-remove-locked="1"')
+            && false !== strpos($cannot, 'This needs the right to edit client certificates.')
+    );
+}
+$cannot = $run($without, 'tab.hostBundles')['body'];
+$t->check(
+    'the bundles that hold a certificate are named, with the reason: ' . substr(strip_tags($cannot), 0, 400),
+    1 === preg_match('/certificate\.edit: [^<]*b1/', $cannot)
+);
+$t->check('a user with the right does not read that', 0 === preg_match('/certificate\.edit: /', $run($with, 'tab.hostBundles')['body']));
 $names = json_decode($run($with, 'names')['body'], true);
 $t->check('the delete question names the certificates: ' . json_encode($names), ['Alpha', 'Bravo', 'Charlie', 'Delta'] === ($names['host'] ?? null)
     && ['Alpha', 'Bravo'] === ($names['group'] ?? null) && ['Charlie'] === ($names['bundle'] ?? null)
