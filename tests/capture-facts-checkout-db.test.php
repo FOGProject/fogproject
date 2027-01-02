@@ -411,6 +411,22 @@ $t->check('a successful manual recapture stores Windows metadata separately',
     && $windows['edition_id'] === ($manualOS[1]['editionID'] ?? null)
     && 19044 === ($manualOS[1]['build'] ?? null));
 
+// A person edits the image while the capture runs. The capture still lands.
+$id = $add();
+$pdo->exec("UPDATE images SET imageDetectOS = 1, imageOSID = NULL WHERE imageID = $id");
+$edited = ['capturetask' => $id] + $capture;
+$request('checkin', $id, ['captureos' => 'prepare', 'capturereport' => json_encode($detected)] + $edited);
+$request('checkin', $id, ['captureos' => 'admit'] + $edited);
+$pdo->exec("UPDATE images SET imageDetectOS = 0, imageOSID = 9 WHERE imageID = $id");
+$landed = $checkout($id, ['captureos' => 'checkout'] + $edited);
+$t->check("an operating system that a person picks during the capture stays ({$landed['body']})",
+    '##' === trim($landed['body']) && 9 === $storedOS($id)[0] && 5 === $storedOS($id)[2]);
+$id = $add();
+$pdo->exec("UPDATE images SET imageDetectOS = 1, imageOSID = 50 WHERE imageID = $id");
+$landed = $checkout($id);
+$t->check("the detection turned on during a plain capture does not lose it ({$landed['body']})",
+    '##' === trim($landed['body']) && 50 === $storedOS($id)[0] && 5 === $storedOS($id)[2]);
+
 $id = $sized('1500:');
 $pdo->exec('ALTER TABLE `tasks` DROP COLUMN `taskCapturedSize`');
 $got = $checkout($id);

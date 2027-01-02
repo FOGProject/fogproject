@@ -65,7 +65,19 @@ final class CaptureOSAdmission extends FOGBase
                     'configuredOS' => (int)$row['imageOSID'],
                 ];
                 $stored = json_decode((string)$row['taskCaptureOS'], true);
+                // A computer that restarts gets a new report token, and the
+                // old one stops working. The decision of the earlier boot
+                // ends with it, so this boot reports again.
+                if (is_array($stored) && $row['taskReportTokenHash'] !== ($stored['boot'] ?? null)) {
+                    $stored = null;
+                }
                 if (is_array($stored)) {
+                    // Until the capture starts, a change of the image asks
+                    // for a new decision. After it, the files exist, and an
+                    // edit of the image must not lose them.
+                    if (true === ($stored['admitted'] ?? false)) {
+                        unset($binding['auto'], $binding['configuredOS']);
+                    }
                     foreach ($binding as $key => $value) {
                         if ($value !== ($stored[$key] ?? null)) {
                             return null;

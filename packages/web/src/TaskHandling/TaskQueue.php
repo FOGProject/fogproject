@@ -3440,7 +3440,8 @@ class TaskQueue extends TaskingElement
         $this->Image->set('generation', $generation);
         $observedOS = $this->captureOS['detected'] ?? null;
         $this->Image->set('detectedOS', null === $observedOS ? null : json_encode($observedOS, JSON_THROW_ON_ERROR));
-        if ($this->captureOS['auto'] ?? false) {
+        // An operating system that a person chose during the capture stays.
+        if (($this->captureOS['auto'] ?? false) && (int)$this->Image->get('osID') < 1) {
             $this->Image->set('osID', $this->captureOS['osID']);
         }
         // NULL: the capture checked in before the upgrade, and its sizes are
@@ -3684,7 +3685,12 @@ class TaskQueue extends TaskingElement
                 // Held until the end of this method (#3532).
                 $endLanding = $this->_lockLanding();
                 $this->_reloadImage();
-                if ($this->Image->detectsOS() || 'checkout' === (string)self::requestParam('captureos')) {
+                // An image with an operating system can land without an
+                // admission: a person may have turned the detection on
+                // while this capture ran.
+                if (($this->Image->detectsOS() && (int)$this->Image->get('osID') < 1)
+                    || 'checkout' === (string)self::requestParam('captureos')
+                ) {
                     if ((int)self::requestParam('capturetask') !== (int)$this->Task->get('id')) {
                         throw new \RuntimeException(_('The capture operating system admission belongs to another task.'));
                     }
