@@ -105,6 +105,25 @@ const open = async (address, answers = {}) => {
   check('a wrong name opens the first tab', 'general', tab.active()[0]);
   await tab.go(() => { tab.win.location.hash = '#software'; });
   check('a # typed on the open page opens that tab', 'software', tab.active()[0]);
+  await tab.go(() => { tab.win.location.hash = '#no-such-tab'; });
+  check('a wrong name there opens the first tab', 'general', tab.active()[0]);
+
+  // The same page twice in the history, without and with a tab.
+  tab = await open(host);
+  await tab.go(() => { tab.win.location.hash = '#software'; });
+  await tab.go(() => tab.win.history.back());
+  check('Back to the same page without a # opens the first tab', 'general', tab.active()[0]);
+
+  tab = await open(host);
+  await tab.show('software');
+  await tab.go(() => { tab.win.location.hash = ''; });
+  check('a click on a link to # changes no tab', 'software', tab.active()[0]);
+
+  tab = await open(host + '#late-two');
+  tab.win.$('#ajaxPageWrapper').append(tabs([['late-one'], ['late-two']]));
+  tab.win.$.openNamedTab();
+  await wait(20);
+  check('a page that draws its tabs later can open the named one', 'late-two', tab.active().pop());
   finish();
 })();
 NODEEOF

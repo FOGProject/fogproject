@@ -12380,9 +12380,21 @@ $(document)
   $(window).on('load', function(){
     if(!pageNumber) openTab(namedTab);
   });
-  // A # that a person typed, or Back to one, on the page that is on the screen.
-  $(window).on('hashchange', function(){
+  // For a page that draws its tabs later, from an answer of the server.
+  $.openNamedTab = function(){
     if(!addressMoved) openTab(window.location.hash);
+  };
+  // A # that a person typed, or Back to one, on the page that is on the screen.
+  // No # or a wrong name is the first tab. An address that ends in an empty #
+  // is a click on a link with href="#", and changes no tab.
+  $(window).on('hashchange', function(){
+    var hash = window.location.hash;
+    if(addressMoved) return;
+    if(document.getElementById(hash.slice(1))) {
+      openTab(hash);
+    } else if(hash || window.location.href.indexOf('#') === -1) {
+      $('#ajaxPageWrapper [data-bs-toggle="tab"]').first().tab('show');
+    }
   });
 
   // The address names the open tab, so Back, a reload and a link open it again.
