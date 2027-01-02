@@ -247,6 +247,22 @@ foreach ($forms as $name => $form) {
     $clear();
 }
 
+// With the conflict report (#4015) the same writes run under one guard.
+foreach (['host form' => ['node' => 'host', 'id' => 101], 'group form' => ['node' => 'group', 'id' => 5]] as $name => $route) {
+    $report = static fn () => $post($route + ['sub' => 'deploy', 'type' => 8], [
+        'scheduleType' => 'instant', 'archiveImageID' => 10, 'image' => 10, 'archiveGeneration' => 'archive:0',
+        'reportTaskConflicts' => '1',
+    ]);
+    $result = $report();
+    $checks->check("$name with the conflict report: one session, its tasks and one source" . $told($result) . ' ' . $written(),
+        201 === $result['status'] && '1,' . $taskCount[$name] . ',1' === $written());
+    $result = $report();
+    $checks->check("$name with the conflict report: a busy host refuses it, and nothing more is written" . $told($result) . ' ' . $written(),
+        409 === $result['status'] && false !== strpos($result['body'], 'task.active_conflict')
+        && '1,' . $taskCount[$name] . ',1' === $written());
+    $clear();
+}
+
 // The engine recorded with the generation decides, not the Current one.
 $db->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaCaptureSettings) VALUES
     (10, 20, 1, 'archived', '{\"engine\":\"wim\",\"imageTypeID\":1}')");
@@ -807,7 +823,7 @@ $broken = static function (string $message): Host {
     $host = new class (102) extends Host {
         /** @var string */
         public $fault = '';
-        public function createImagePackage($TaskType, $taskName = '', $shutdown = false, $debug = false, $deploySnapins = false, $isGroupTask = false, $username = '', $passreset = '', $sessionjoin = false, $wol = false, $bypassbitlocker = false, $snapinAbortOnFailure = false, $sessExpected = 0, $sessMaxwait = 0, $cancelSnapins = false, $family = 0, $imageID = 0, $taskImageID = 0, $diskSelect = false, $firmwareFirst = false, ?int $archiveGeneration = null, ?int $multicastGeneration = null)
+        public function createImagePackage($TaskType, $taskName = '', $shutdown = false, $debug = false, $deploySnapins = false, $isGroupTask = false, $username = '', $passreset = '', $sessionjoin = false, $wol = false, $bypassbitlocker = false, $snapinAbortOnFailure = false, $sessExpected = 0, $sessMaxwait = 0, $cancelSnapins = false, $family = 0, $imageID = 0, $taskImageID = 0, $diskSelect = false, $firmwareFirst = false, ?int $archiveGeneration = null, ?callable $guard = null)
         {
             throw new \Exception($this->fault);
         }

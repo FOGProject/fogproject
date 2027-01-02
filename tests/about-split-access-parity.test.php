@@ -228,8 +228,8 @@ $mutants = [
         'secureboot',
     ],
     'bootpins alias' => [
-        "'bootpins' => 'bootpin'\n",
-        "'bootpins' => 'user'\n",
+        "'bootpins' => 'bootpin',\n",
+        "'bootpins' => 'user',\n",
         'bootpins',
     ],
     // The default page of Boot PINs has no permission of its own on the

@@ -7,6 +7,10 @@
         denySelected = $('#deny'),
         denyModal = $('#denyModal'),
         confirmDeny = $('#confirmDenyModal'),
+        allowAgain = $('#allowAgain'),
+        allowModal = $('#allowAgainModal'),
+        confirmAllow = $('#confirmAllowAgain'),
+        reviewed = [],
         // Select a host for a request that has none (#4510)
         selectHost = $('#selectHost'),
         selectModal = $('#selectHostModal'),
@@ -15,7 +19,7 @@
         // The request the dialog is about, and the number of its question: an
         // answer for a dialog that was closed and opened again is dropped.
         // hosts: the IDs that it showed, which the approval sends back.
-        asked = {id: 0, number: 0, hosts: []},
+        asked = {id: 0, number: 0, hosts: [], version: null},
         // Form to work with. It has the texts, in the language of the user.
         pendingForm = $('#agent-pending-form'),
         method = pendingForm.attr('method'),
@@ -24,6 +28,7 @@
     function disableButtons (disable) {
         approveSelected.prop('disabled', disable);
         denySelected.prop('disabled', disable);
+        allowAgain.prop('disabled', disable);
     }
     function onSelect (selected) {
         var rows = selected.data().toArray(),
@@ -65,6 +70,19 @@
             {data: 'created'}
         ],
         columnDefs: [
+            {
+                render: function (data, type, row) {
+                    if (!row.state || type === 'sort') {
+                        return type === 'display' ? esc(data) : data;
+                    }
+                    var status = text(row.state + '-status'),
+                        label = status + (row.state === 'denied' && row.decided ? ' · ' + row.decided : '');
+                    return type === 'display'
+                        ? esc(data) + '<br><span class="fw-semibold">' + esc(label) + '</span>'
+                        : esc(data + ' ' + label);
+                },
+                targets: 6
+            },
             {
                 // The name the machine reported, and under it the host that
                 // an approval binds the agent to. The two can differ, and
@@ -158,7 +176,7 @@
         ajax: {
             url: '../management/index.php?node='
             + Common.node
-            + '&sub=getPendingAgentList',
+            + '&sub=getPendingAgentList&state=' + encodeURIComponent(text('state') || 'pending'),
             type: 'post'
         }
     });
@@ -167,23 +185,29 @@
         table.search(Common.search).draw();
     }
 
-    function decide (which, modal, button) {
+    function decide (which, modal, button, rows) {
         disableButtons(true);
-        var opts = {pending: $.getSelectedIds(table), hosts: {}};
+        rows = rows || table.rows({selected: true}).data().toArray();
+        var opts = {pending: rows.map(function (row) { return row.id; }), hosts: {}, versions: {}};
         // The host each row shows. The server refuses to approve a request
         // that names another host by now.
-        table.rows({selected: true}).data().toArray().forEach(function (row) {
+        rows.forEach(function (row) {
             opts.hosts[row.id] = row.hostID;
+            if (row.decisionVersion) {
+                opts.versions[row.id] = row.decisionVersion;
+            }
         });
         opts[which] = 1;
         $.apiCall(method, action, opts, function(err) {
             $.hideModal(modal);
-            disableButtons(!table.rows({selected: true}).count());
             // Redraw whatever happened: a partial failure has still
             // decided some rows, and the error toast names the rest.
-            table.ajax.reload(null, false);
+            table.ajax.reload(function () {
+                table.rows({selected: true}).deselect();
+                disableButtons(true);
+            }, false);
+            button.prop('disabled', false);
         });
-        button.prop('disabled', false);
     }
 
     // One value in the dialog. An empty one is not known.
@@ -237,6 +261,7 @@
             return;
         }
         asked.id = row.id;
+        asked.version = row.decisionVersion;
         confirmSelect.prop('disabled', true);
         selectBody.empty().text(text('loading'));
         selectModal.modal('show');
@@ -277,6 +302,10 @@
     confirmSelect.on('click', function() {
         var host = selectBody.find('input[name="selectedHost"]:checked').val(),
             opts = {pending: [asked.id], select: {}, compared: {}, approvepending: 1};
+        if (asked.version) {
+            opts.versions = {};
+            opts.versions[asked.id] = asked.version;
+        }
         if (!host) {
             return;
         }
@@ -302,5 +331,20 @@
     });
     confirmDeny.on('click', function() {
         decide('denypending', denyModal, confirmDeny);
+    });
+    allowAgain.on('click', function () {
+        reviewed = table.rows({selected: true}).data().toArray();
+        if (!reviewed.length) {
+            return;
+        }
+        var requests = $('#allowAgainRequests').empty();
+        reviewed.forEach(function (row) {
+            requests.append($('<li>').text([row.hostname, row.hostName, row.decided].filter(Boolean).join(' · ') || row.id));
+        });
+        allowModal.modal('show');
+    });
+    confirmAllow.on('click', function () {
+        confirmAllow.prop('disabled', true);
+        decide('allowagain', allowModal, confirmAllow, reviewed);
     });
 })(jQuery);

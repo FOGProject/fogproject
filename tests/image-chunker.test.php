@@ -1377,6 +1377,19 @@ $t->check(
     'the choice: with every index current there is no image (the pass sweeps)',
     null === ImageVerify::chunkIndexTarget($selRoot, $images)
 );
+// StoreProof makes it, with no text (#4248). With a text a file always needs an index.
+put($selRoot . '/selB/' . \FOG\Util\StoreId::probeName(), 'x');
+put($selRoot . '/selB/sub/' . \FOG\Util\StoreId::probeName(), 'x');
+$t->check(
+    'the choice: a probe file is no new file of an image',
+    null === ImageVerify::chunkIndexTarget($selRoot, $images)
+);
+put($selRoot . '/selB/.fogstore-x', 'x');
+$t->check(
+    'the choice: another name that starts like a probe file is one',
+    2 === (ImageVerify::chunkIndexTarget($selRoot, $images)['id'] ?? null)
+);
+unlink($selRoot . '/selB/.fogstore-x');
 touch($selRoot . '/selB/d1p1.img', time() - 500);
 touch($selRoot . '/selA/d1.mbr', time() - 500);
 $pick = ImageVerify::chunkIndexTarget($selRoot, $images);

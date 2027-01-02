@@ -729,6 +729,7 @@
                     // END: Hide modal loading
 
                     var hostDeployForm = '#host-deploy-form';
+                    $('<input type="hidden" name="reportTaskConflicts" value="1">').appendTo(hostDeployForm);
                     Common.iCheck('#task-form-holder input');
                     $.wireTaskSchedule($(hostDeployForm));
 
@@ -736,6 +737,7 @@
                         e.stopImmediatePropagation();
                         $(hostDeployForm).processForm(function(err) {
                             if (err) {
+                                $.taskConflictActions(err, $(hostDeployForm), $('#tasking-send'));
                                 return;
                             }
                             $.hideModal(taskModal);
@@ -744,6 +746,7 @@
                     taskModal.on('hidden.bs.modal', function(e) {
                         $(hostDeployForm).remove();
                         $('#task-form-holder').empty();
+                        $.resetTaskRetry($('#tasking-send'));
                     });
                 },
                 error: function(jqXHR, textStatus, errorThrown) {

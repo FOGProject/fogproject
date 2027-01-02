@@ -29,6 +29,8 @@ use FOG\Items\Inventory;
 use FOG\Managers\HostManager;
 use FOG\Net\NodeCertIssuer;
 use FOG\Router\Route;
+use FOG\Router\RouteQuery;
+use FOG\Router\RouteRead;
 use FOG\Service\RemotePull;
 
 /**
@@ -87,6 +89,7 @@ class Enrollment extends FOGBase
     const VIA_TOKEN = 'token';
     const VIA_DEPLOY = 'deploy';
     const VIA_ADMIN = 'admin';
+    const VIA_REOPENED = 'reopened';
 
     // What selectable() can offer an admin for a request with no host, and why
     // it offers none (#4510).
@@ -523,19 +526,21 @@ class Enrollment extends FOGBase
      *                        has none (#4510). Null when they selected none.
      * @param array|null $compared the hosts the admin selected from. Null
      *                        checks nothing: the caller showed none.
+     * @param string|null $version The decision version reviewed by the caller.
      *
      * @throws \RuntimeException with an HTTP code when it cannot be done
      *
      * @return AgentEnrollment
      */
-    public static function approve($id, $by, $shown = null, $select = null, ?array $compared = null)
+    public static function approve($id, $by, $shown = null, $select = null, ?array $compared = null, ?string $version = null)
     {
+        $Row = self::read($id);
+        $version = $version ?? self::decisionVersion((int)$id, (string)$Row->get('decisionVersion'));
         if (null !== $select) {
             $select = (int)$select;
-            $Row = self::read($id);
             $bound = $Row->isValid() ? (int)$Row->get('hostID') : 0;
             if ($bound < 1) {
-                return self::_approveSelected($Row, (int)$id, (string)$by, $select, $compared);
+                return self::_approveSelected($Row, (int)$id, (string)$by, $select, $compared, $version);
             }
             // A selection never moves a request to another host. A host out of
             // reach gets the same answer as a wrong one.
@@ -562,7 +567,7 @@ class Enrollment extends FOGBase
                 throw new \RuntimeException('could not store the certificate', 500);
             }
             return $Row;
-        }, true);
+        }, true, $version);
     }
 
     /**
@@ -791,7 +796,7 @@ class Enrollment extends FOGBase
      *
      * @return AgentEnrollment
      */
-    private static function _approveSelected(AgentEnrollment $Row, $id, $by, $hostID, ?array $compared)
+    private static function _approveSelected(AgentEnrollment $Row, $id, $by, $hostID, ?array $compared, ?string $version)
     {
         $seen = self::selectable($Row);
         $identity = json_decode((string)$Row->get('identity'), true) ?: [];
@@ -807,7 +812,7 @@ class Enrollment extends FOGBase
                     . ') ORDER BY haHostID, haID'
                 )
                 : [];
-            return self::$DB->transaction(static function () use ($seen, $seats, $identity, $id, $by, $hostID, $compared) {
+            return self::$DB->transaction(static function () use ($seen, $seats, $identity, $id, $by, $hostID, $compared, $version) {
                 // No consistent read before these: InnoDB would answer the
                 // reads below from a view older than the locks.
                 self::_lockHosts($seen['hosts'], $seats, self::_macs($identity['macs'] ?? []));
@@ -854,7 +859,7 @@ class Enrollment extends FOGBase
                         $by
                     );
                     return $Row;
-                });
+                }, false, $version);
             });
         } catch (\PDOException $e) {
             // A deadlock is another write to the same hosts, not a bad read.
@@ -1000,13 +1005,15 @@ class Enrollment extends FOGBase
      *
      * @param int    $id the enrollment row
      * @param string $by the denying user's name
+     * @param string|null $version The decision version reviewed by the caller.
      *
      * @throws \RuntimeException with an HTTP code when it cannot be done
      *
      * @return AgentEnrollment
      */
-    public static function deny($id, $by)
+    public static function deny($id, $by, ?string $version = null)
     {
+        $version = $version ?? self::decisionVersion((int)$id, (string)self::read($id)->get('decisionVersion'));
         return self::_decidePending((int)$id, static function (AgentEnrollment $Row) use ($by) {
             // As in approve(). A request with no host has no host to check.
             $hostID = (int)$Row->get('hostID');
@@ -1017,6 +1024,7 @@ class Enrollment extends FOGBase
                 ->set('decided', self::niceDate()->format('Y-m-d H:i:s'))
                 ->set('decidedBy', (string)$by)
                 ->set('decidedVia', self::VIA_ADMIN)
+                ->set('decisionVersion', bin2hex(random_bytes(16)))
                 ->set('cert', '')
                 ->save();
             // Before the audit line: the request still waits (#4545).
@@ -1025,11 +1033,62 @@ class Enrollment extends FOGBase
             }
             self::_audit($Row, 'denied by ' . $by, (string)$by);
             return $Row;
-        });
+        }, false, $version);
     }
 
     /**
-     * Runs one decision on a pending request, in one transaction and with its
+     * Return a reviewed denial to the manual approval queue.
+     *
+     * @param int    $id      The enrollment ID.
+     * @param string $by      The administrator.
+     * @param string $version The version shown before confirmation.
+     *
+     * @return AgentEnrollment
+     */
+    public static function allowAgain(int $id, string $by, string $version): AgentEnrollment
+    {
+        return self::_decidePending($id, static function (AgentEnrollment $Row) use ($id, $by) {
+            $saved = $Row->set('state', AgentEnrollment::STATE_PENDING)
+                ->set('decided', null)
+                ->set('decidedBy', '')
+                ->set('decidedVia', self::VIA_REOPENED)
+                ->set('decisionVersion', bin2hex(random_bytes(16)))
+                ->set('cert', '')
+                ->save();
+            if (!$saved || !self::_audit($Row, sprintf('enrollment %d returned from denied to pending by %s', $id, $by), $by)) {
+                throw new \RuntimeException('could not record the reopened enrollment', 500);
+            }
+            return $Row;
+        }, false, $version, AgentEnrollment::STATE_DENIED);
+    }
+
+    /**
+     * The version of one row's decision as shown in the admin list.
+     *
+     * @param int    $id      The enrollment ID.
+     * @param string $version The stored decision version.
+     *
+     * @return string
+     */
+    public static function decisionVersion(int $id, string $version): string
+    {
+        return $id . ':' . $version;
+    }
+
+    /**
+     * Whether an admin action carries a well-formed decision version.
+     *
+     * @param mixed $version The request value.
+     *
+     * @return bool
+     */
+    public static function validDecisionVersion($version): bool
+    {
+        return is_string($version) && 1 === preg_match('/^[1-9][0-9]{0,9}:(?:[a-f0-9]{32})?$/D', $version);
+    }
+
+    /**
+     * Runs one decision on an enrollment, in one transaction and with its
      * row locked. A step that throws rolls every write back, so nothing is
      * left half done and the request can be decided again (#4545). The peer
      * decision takes the same lock: a manual denial committed first is never
@@ -1042,12 +1101,20 @@ class Enrollment extends FOGBase
      * @param int      $id     the pending enrollment
      * @param callable $work   the decision; its return value is returned
      * @param bool     $issues whether the decision binds a seat to the host
+     * @param string|null $version The decision version reviewed by the caller
+     * @param string   $state The state this action may decide
      *
      * @throws \RuntimeException with an HTTP code when it cannot be done
      *
      * @return mixed
      */
-    private static function _decidePending(int $id, callable $work, bool $issues = false)
+    private static function _decidePending(
+        int $id,
+        callable $work,
+        bool $issues = false,
+        ?string $version = null,
+        string $state = AgentEnrollment::STATE_PENDING
+    )
     {
         // Read before the transaction. A plain read inside it starts the
         // snapshot, and MariaDB 11.6.2 and later then refuse to write a row
@@ -1062,7 +1129,7 @@ class Enrollment extends FOGBase
                 ['host' => $hostID, 'os' => (string)($seen[0]['aeOS'] ?? '')]
             );
         }
-        return self::$DB->transaction(static function () use ($id, $work, $issues, $hostID, $seats) {
+        return self::$DB->transaction(static function () use ($id, $work, $issues, $hostID, $seats, $version, $state) {
             if ($issues) {
                 RemotePull::rows('SELECT hostID FROM hosts WHERE hostID = :id FOR UPDATE', ['id' => $hostID]);
                 self::_lockSeats($seats);
@@ -1072,8 +1139,18 @@ class Enrollment extends FOGBase
             if (!$row->isValid()) {
                 throw new \RuntimeException('no such enrollment', 404);
             }
-            if ($row->get('state') !== AgentEnrollment::STATE_PENDING) {
-                throw new \RuntimeException('enrollment is not pending', 409);
+            if (AgentEnrollment::STATE_DENIED === $state) {
+                $bound = (int)$row->get('hostID');
+                if (!Authorization::objectInScope('agentenrollment', $id) || ($bound > 0 && !self::_mayReach($bound))) {
+                    throw new \RuntimeException('no such enrollment', 404);
+                }
+                RouteQuery::_assertReadRowInScope($row, 'agentenrollment', RouteRead::_classVars('agentenrollment'), true);
+            }
+            if ($row->get('state') !== $state) {
+                throw new \RuntimeException('enrollment is not ' . $state, 409);
+            }
+            if (null !== $version && $version !== self::decisionVersion($id, (string)$row->get('decisionVersion'))) {
+                throw new \RuntimeException('enrollment decision has changed', 409);
             }
             // The host lock above is for the host the request named then.
             if ($issues && (int)$row->get('hostID') !== $hostID) {
@@ -1473,7 +1550,7 @@ class Enrollment extends FOGBase
         // A request bound to no host has nothing to approve. It waits as
         // pending, so the agent gets a 202 and the admin sees the row
         // (forum 18319), not a 409 from the guard below on each poll.
-        if ((int)$Row->get('hostID') < 1) {
+        if ((int)$Row->get('hostID') < 1 || self::VIA_REOPENED === $Row->get('decidedVia')) {
             return '';
         }
         // Only an admin's click approves an identity conflict. A token or a
@@ -1881,7 +1958,7 @@ class Enrollment extends FOGBase
             $began = true;
             // Changed since, for example to a removed seat: it waits for an
             // admin, and the token keeps its use.
-            $changed = $row->get('reason') !== $reason;
+            $changed = $row->get('reason') !== $reason || self::VIA_REOPENED === $row->get('decidedVia');
             if ($changed) {
                 return [202, self::_pendingPayload($row)];
             }
@@ -1954,10 +2031,12 @@ class Enrollment extends FOGBase
                 $id = (int)$candidate->get('id');
                 $denials = RemotePull::rows(
                     "SELECT aeID FROM agentEnrollment WHERE aeHostID = :host AND aeOS IN ('', :os)"
-                    . ' AND (aeState = :denied OR aeReason = :removed) FOR UPDATE',
+                    . ' AND (aeState = :denied OR aeReason = :removed OR aeDecidedVia = :reopened) FOR UPDATE',
                     [
                         'host' => $hostID, 'os' => $candidate->get('os'),
-                        'denied' => AgentEnrollment::STATE_DENIED, 'removed' => self::REASON_REMOVED
+                        'denied' => AgentEnrollment::STATE_DENIED,
+                        'removed' => self::REASON_REMOVED,
+                        'reopened' => self::VIA_REOPENED
                     ]
                 );
                 RemotePull::rows('SELECT aeID FROM agentEnrollment WHERE aeID = :id FOR UPDATE', ['id' => $id]);
@@ -2001,6 +2080,7 @@ class Enrollment extends FOGBase
     {
         if (!$row->isValid()
             || $row->get('state') !== AgentEnrollment::STATE_PENDING
+            || self::VIA_REOPENED === $row->get('decidedVia')
             || !in_array($row->get('reason'), [self::REASON_KNOWN, self::REASON_NEW_SEAT], true)
             || (int)$row->get('hostID') < 1
             || !hash_equals((string)$row->get('fingerprint'), $key)
@@ -2029,6 +2109,12 @@ class Enrollment extends FOGBase
      */
     private static function _issue(AgentEnrollment $Row, $via, $by, ?array $peer = null)
     {
+        if (self::VIA_ADMIN !== $via && self::VIA_REOPENED === $Row->get('decidedVia')) {
+            throw new \RuntimeException('reopened enrollment requires manual approval', 409);
+        }
+        if (Seat::MARKER_CSR === $Row->get('csr')) {
+            throw new \RuntimeException('the agent must check in before approval', 409);
+        }
         // The automatic paths keep their strict rule on the locked row too.
         self::guardDirectoryIdentity($Row, self::VIA_ADMIN !== $via);
         $hostID = (int)$Row->get('hostID');
@@ -2078,6 +2164,7 @@ class Enrollment extends FOGBase
             ->set('decided', $now)
             ->set('decidedBy', (string)$by)
             ->set('decidedVia', $via)
+            ->set('decisionVersion', bin2hex(random_bytes(16)))
             ->save();
         if ($peer !== null) {
             if (!$saved || !self::_audit(

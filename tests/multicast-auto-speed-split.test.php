@@ -246,7 +246,7 @@ $deploy = (string)substr($groupPage, (int)strpos($groupPage, 'function deployPos
 $deploy = (string)substr($deploy, 0, (int)strpos($deploy, 'function getLoginHist'));
 $t->check('deployPost passes auto only when nothing is posted and the setting is on', 1 === preg_match("/\[\\\$speedSplit, \\\$slowHostIDs\] = self::speedSplitAnswer\(\);\s+(?:\/\/[^\n]*\n\s+)*if \('ask' === \\\$speedSplit && \\\$this->obj->get\('autoSpeedSplit'\)\) \{\s+\\\$speedSplit = 'auto';\s+\}/", $deploy));
 $t->check('deployPost sets auto in one place only', 1 === substr_count($deploy, "\$speedSplit = 'auto';"));
-$t->check('deployPost keeps the return value', 1 === preg_match('/\$made = \$this->obj->createImagePackage\(/', $deploy) && false !== strpos($deploy, '$speedCounts = Group::speedSplitCounts($made);'));
+$t->check('deployPost keeps the return value', 1 === preg_match('/return \$this->obj->createImagePackage\(.*?\$made = \$reportConflicts\s+\? TaskConflicts::admit\([^;]*?\$create\)\s+: \$create\(\);/s', $deploy) && false !== strpos($deploy, '$speedCounts = Group::speedSplitCounts($made);'));
 $t->check('deployPost adds the message with the counts when a slow session was made', 1 === preg_match("/if \('auto' === \\\$speedSplit && \\\$speedCounts\['slow'\] > 0\) \{\s+\\\$okMsg \.= ' ' \. sprintf\(\s+_\('Slow hosts were split into their own session automatically: %1\\\$d of %2\\\$d hosts\.'\),\s+\\\$speedCounts\['slow'\],\s+\\\$speedCounts\['total'\]\s+\);/", $deploy));
 $t->check('the counts are set before the instant and scheduled branches', (int)strpos($deploy, "\$speedCounts = ['slow' => 0, 'total' => 0];") < (int)strpos($deploy, "if (\$scheduleType == 'instant')"));
 

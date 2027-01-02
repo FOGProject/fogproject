@@ -52,4 +52,5 @@ file system UUID of a network mount is empty, and the NFS file system ID is not 
 - A store that is off before FOG read it the first time gets an ID for its local folder. The path
   check still applies.
 - Two mount points that lead to one local folder look like one store.
-- `imageStorePlaces` is on the main server only. A storage node cannot read it.
+- Only the main server writes `imageStorePlaces`. A storage node reads it without the IDs
+  (ADR 0076).

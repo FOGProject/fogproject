@@ -51,7 +51,8 @@ use FOG\Webhook\EntityEvents;
 class HostReplace extends FOGBase
 {
     /**
-     * The database lock that serializes two replaces.
+     * The database lock that serializes two replaces. _lockName() adds the
+     * database, because a lock name counts for the whole database server.
      */
     const LOCK = 'fog_host_replace';
     /**
@@ -153,6 +154,15 @@ class HostReplace extends FOGBase
             throw new \RuntimeException('replace host query failed');
         }
         return $res;
+    }
+    /**
+     * The name of the lock, for this database only.
+     *
+     * @return string
+     */
+    private static function _lockName(): string
+    {
+        return self::LOCK . '_' . md5(self::$DB->dbName());
     }
     /**
      * The rows of a SELECT.
@@ -816,7 +826,7 @@ class HostReplace extends FOGBase
         try {
             $got = self::_rows(
                 'SELECT GET_LOCK(:l, 10) AS `l`',
-                [':l' => self::LOCK]
+                [':l' => self::_lockName()]
             );
             $locked = count($got) && 1 === (int)$got[0]['l'];
         } catch (\RuntimeException $e) {
@@ -836,7 +846,7 @@ class HostReplace extends FOGBase
             try {
                 // _rows() reads the answer: a statement left open blocks the
                 // next one on the unbuffered link (#4671).
-                self::_rows('SELECT RELEASE_LOCK(:l)', [':l' => self::LOCK]);
+                self::_rows('SELECT RELEASE_LOCK(:l)', [':l' => self::_lockName()]);
             } catch (\Throwable $e) {
                 error_log('FOG replace host: lock release failed');
             }

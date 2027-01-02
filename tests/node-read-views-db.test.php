@@ -221,6 +221,20 @@ $t->check(
     '' === $h['hostADPass'] && '' === $h['hostProductKey'] && '' === $h['hostPubKey'] && '' === $h['hostSecToken']
 );
 $t->check('the host name is there', 'h1' === $h['hostName']);
+// Which folders are attached to one image store (#4248), without the IDs.
+$pdo->exec("INSERT INTO `imageStores` (`istID`, `istName`, `istStoreID`, `istCreatedTime`) VALUES (1, '', REPEAT('a', 32), NOW())");
+// The main server writes it, and this process is a storage node.
+\FOG\Service\NodeWrites::useForTest(null, false);
+foreach ([1, 2] as $id) {
+    \FOG\Util\StorePlaces::store($id, '/images', str_repeat('a', 32));
+}
+\FOG\Service\NodeWrites::useForTest();
+$pdo->exec('UPDATE `imageStorePlaces` SET `ispAttachedStoreID` = 1');
+$place = $node->query('SELECT * FROM `imageStorePlaces` WHERE `ispNodeID` = 1')->fetchAll(\PDO::FETCH_ASSOC)[0] ?? [];
+$t->check('a node reads the folder of a store and its attachment', '/images' === ($place['ispPath'] ?? '') && 1 === (int)$place['ispAttachedStoreID']);
+$t->check('the ID of the store is empty in the view', '' === ($place['ispStoreID'] ?? null));
+$t->check('the view has every column of the table', array_keys($place) === $pdo->query('SHOW COLUMNS FROM `imageStorePlaces`')->fetchAll(\PDO::FETCH_COLUMN));
+$t->check('the node account is denied the stores', $denied('SELECT * FROM `imageStores`'));
 $sn = $node->query('SELECT * FROM `snapins` WHERE `sID` = 5')->fetch(\PDO::FETCH_ASSOC);
 $t->check(
     'the snapin arguments an admin typed are empty in the view, the name is there',
@@ -404,6 +418,11 @@ $t->check('a restricted site node reads its explicit image root and distinct ali
         new \FOG\Items\Image(10),
         new \FOG\Items\StorageNode(2)
     ));
+\FOG\Service\NodeWrites::useForTest(null, true);
+$t->check('a storage node sees which folders are on one image store',
+    \FOG\Util\StorePlaces::isAttachedTogether(1, '/images', 2, '/images')
+    && !\FOG\Util\StorePlaces::isAttachedTogether(1, '/images', 3, '/images'));
+\FOG\Service\NodeWrites::useForTest();
 $t->check('the restricted account refuses the legacy pull root only on the assigned node',
     \FOG\Util\StoragePaths::usesLegacyImageRoot(10, 1)
     && !\FOG\Util\StoragePaths::usesLegacyImageRoot(10, 2));
