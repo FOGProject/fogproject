@@ -725,6 +725,8 @@ const TABLE = [
     // hostSpooler rows, it is not that row.
     'PrinterFacts' => 'Agent',
     'PrinterSet' => 'Agent',
+    // The certificate list and result writer (#4440, ADR 0073).
+    'CertificateSet' => 'Agent',
     // The second writer for hosts.hostSbState (design 0012). Named
     // SecureBootFacts and not SecureBootState because THAT name is the Boot
     // class holding the six state names -- this reports observations into
