@@ -316,10 +316,19 @@ $task = static function (int $id, int $host, int $type, int $state = 1) use ($db
         . " VALUES ($id, 'native rule', $host, $state, $type, 1)");
 };
 $of = static fn (int $type) => ['taskTypeId' => $type, 'wol' => false, 'reportTaskConflicts' => true];
+// Keep generated task IDs apart from the explicit IDs used for the conflicts below.
+$db->exec('ALTER TABLE tasks AUTO_INCREMENT = 1000');
 $task(30, 1, 1, 3);
 [$status, $answer] = $post('/hosts/1/tasks', $of(12));
 $t->check("a snapin task joins a host that is being imaged ($status) " . json_encode($answer), $status < 300 && 3 === $state(30)
     && 1 === (int)$db->query('SELECT COUNT(*) FROM snapinJobs WHERE sjHostID = 1')->fetchColumn());
+$t->check(
+    'the new snapin job waits in its own task, separate from the live deploy',
+    1 === (int)$db->query(
+        'SELECT COUNT(*) FROM snapinJobs JOIN tasks ON taskID = sjTaskID AND taskHostID = sjHostID'
+        . ' WHERE sjHostID = 1 AND taskTypeID = 12 AND taskStateID = 1'
+    )->fetchColumn()
+);
 $task(31, 2, 10, 3);
 [$status] = $post('/groups/1/tasks', $of(10));
 $t->check("an inventory task of a group runs beside other tasks ($status)", 201 === $status && 3 === $state(31) && 3 === $state(30));
@@ -338,7 +347,7 @@ $t->check("but not the place of a task that runs in FOS, and the answer names it
 $db->exec('DELETE FROM tasks');
 $task(36, 2, 12, 3);
 [$status] = $post('/hosts/2/tasks', $of(1));
-$t->check("a running snapin task does not count as one ($status)", 201 === $status && 5 === $state(36));
+$t->check("deploy may queue beside a running snapin without canceling it ($status)", 201 === $status && 3 === $state(36));
 $db->exec('DELETE FROM tasks');
 $task(33, 2, 12);
 [$status] = $post('/hosts/2/tasks', $of(1));

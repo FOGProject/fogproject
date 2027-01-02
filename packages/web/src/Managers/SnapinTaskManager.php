@@ -209,6 +209,12 @@ class SnapinTaskManager extends FOGManagerController
         );
         $ending = array_flip($jobIDs);
         $surplus = [];
+        foreach ($this->_linked('sjID', $jobIDs) as $row) {
+            $task = new Task((int)$row['sjTaskID']);
+            if ($task->isSnapinTasking() && (int)$task->get('hostID') === (int)$row['sjHostID']) {
+                $surplus[] = (int)$row['sjTaskID'];
+            }
+        }
         foreach ($tasks as $hostID => $hostTasks) {
             $open = $jobs[$hostID] ?? [];
             // The jobs that end, by their place.
@@ -255,6 +261,9 @@ class SnapinTaskManager extends FOGManagerController
         );
         $canceled = array_flip($taskIDs);
         $ends = [];
+        foreach ($this->_linked('sjTaskID', $taskIDs) as $row) {
+            $ends[(int)$row['sjHostID']][(int)$row['sjTaskID']][] = (int)$row['sjID'];
+        }
         foreach ($tasks as $hostID => $hostTasks) {
             sort($hostTasks);
             $open = $jobs[$hostID] ?? [];
@@ -273,6 +282,42 @@ class SnapinTaskManager extends FOGManagerController
         }
         return $ends;
     }
+    /**
+     * Reads active job associations for exact job or task IDs.
+     *
+     * @param int[] $ids IDs already normalized by the caller.
+     * @return array[]
+     */
+    private function _linked(string $field, array $ids): array
+    {
+        $column = $field === 'sjID' ? 'sjID' : 'sjTaskID';
+        $live = implode(',', self::getLiveStates());
+        return (array)self::$DB->query(
+            'SELECT `sjID`, `sjHostID`, `sjTaskID` FROM `snapinJobs`'
+            . " WHERE `$column` IN (" . implode(',', $ids) . ')'
+            . " AND `sjTaskID` IS NOT NULL AND `sjStateID` IN ($live)"
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+    }
+
+    /**
+     * Resolves the job of a deploy made before jobs recorded the task ID.
+     * A checked-in job belongs to the OS client, and linked jobs are exact.
+     */
+    public function legacyDeployJob(Task $task, SnapinJob $job): bool
+    {
+        if ((int)$job->get('stateID') !== (int)self::getQueuedState()) {
+            return false;
+        }
+        $hostID = (int)$task->get('hostID');
+        [$tasks, $jobs] = $this->_queues('SELECT ' . $hostID . ' AS `host`');
+        if (!$tasks) {
+            return true;
+        }
+        $open = $jobs[$hostID] ?? [];
+        return count($open) > count($tasks[$hostID] ?? [])
+            && (int)reset($open) === (int)$job->get('id');
+    }
+
     /**
      * The active snapin-only tasks and the open snapin jobs of hosts, each in
      * the order in which the host takes them, as Host::loadTask() and
@@ -305,7 +350,8 @@ class SnapinTaskManager extends FOGManagerController
             'SELECT `taskID`, `taskHostID` FROM `tasks`'
             . " WHERE `taskHostID` IN ($hosts) AND `taskStateID` IN ($live)"
             . ' AND `taskTypeID` IN (' . implode(',', TaskType::SNAPINTASKS) . ')'
-            . ' ORDER BY `taskName`, `taskID`'
+            . ' AND NOT EXISTS (SELECT 1 FROM `snapinJobs` WHERE `sjTaskID` = `taskID`)'
+            . ' ORDER BY `taskCreateTime`, `taskID`'
         ) as $row) {
             $tasks[(int)$row['taskHostID']][] = (int)$row['taskID'];
         }
@@ -314,7 +360,7 @@ class SnapinTaskManager extends FOGManagerController
             foreach ($read(
                 'SELECT `sjID`, `sjHostID` FROM `snapinJobs`'
                 . " WHERE `sjHostID` IN ($hosts) AND `sjStateID` IN ($live)"
-                . ' ORDER BY `sjID`'
+                . ' AND `sjTaskID` IS NULL ORDER BY `sjID`'
             ) as $row) {
                 $jobs[(int)$row['sjHostID']][] = (int)$row['sjID'];
             }
@@ -324,6 +370,7 @@ class SnapinTaskManager extends FOGManagerController
                 'SELECT DISTINCT `taskHostID` FROM `tasks`'
                 . " WHERE `taskHostID` IN ($hosts) AND `taskStateID` IN ($live)"
                 . ' AND `taskTypeID` IN (' . implode(',', TaskType::deployIDs()) . ')'
+                . ' AND NOT EXISTS (SELECT 1 FROM `snapinJobs` WHERE `sjTaskID` = `taskID`)'
             ) as $row) {
                 $hostID = (int)$row['taskHostID'];
                 if (count($jobs[$hostID] ?? []) > count($tasks[$hostID] ?? [])) {

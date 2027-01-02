@@ -45,6 +45,7 @@ use FOG\Router\Idempotency;
 use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Router\RouteProblem;
+use FOG\TaskHandling\TaskOrder;
 use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
 use FOG\TaskHandling\MaintenanceInventory;
@@ -1982,10 +1983,12 @@ class Host extends FOGController
         );
         $snapinjobs = Route::getIds(
             'snapinjob',
-            $find
+            $find,
+            'id',
+            'AND',
+            'id'
         );
-        $sjID = array_shift($snapinjobs);
-        $this->set('snapinjob', new SnapinJob($sjID));
+        $this->set('snapinjob', TaskOrder::snapinJob($snapinjobs));
     }
     /**
      * Loads the current task
@@ -2275,14 +2278,14 @@ class Host extends FOGController
         UbootTftpSync::removeMany($fileHosts);
     }
     /**
-     * Returns the hosts that still have a queued or in-progress snapin job
+     * Returns the hosts that still have queued snapin work.
      *
-     * A snapin job can outlive its task row (forum 18325), so a host is
-     * checked by its job, not by its task.
+     * A snapin job can outlive its task row (forum 18325). A queued task
+     * without a job still needs an explicit cancellation before capture.
      *
      * @param array $hostIDs The host ids to check
      *
-     * @return array The ids, among $hostIDs, that have a live snapin job
+     * @return array The IDs, among $hostIDs, that have queued snapin work.
      */
     public static function queuedSnapinHosts(array $hostIDs)
     {
@@ -2290,18 +2293,35 @@ class Host extends FOGController
         if (count($hostIDs) < 1) {
             return [];
         }
-        $found = Route::getIds(
-            'snapinjob',
-            [
+        return PDODB::readOrFail(static function () use ($hostIDs): array {
+            $queued = self::getQueuedState();
+            $found = Route::getIds(
+                'snapinjob',
+                ['hostID' => $hostIDs, 'stateID' => [$queued]],
+                'hostID'
+            );
+            $found = self::fastmerge($found, Route::getIds('task', [
                 'hostID' => $hostIDs,
-                'stateID' => self::fastmerge(
-                    self::getQueuedStates(),
-                    (array)self::getProgressState()
-                )
-            ],
-            'hostID'
-        );
-        return array_values(array_unique(array_map('intval', (array)$found)));
+                'stateID' => [$queued],
+                'typeID' => TaskType::SNAPINTASKS
+            ], 'hostID'));
+            $running = Route::getIds('snapinjob', [
+                'hostID' => $hostIDs,
+                'stateID' => [self::getCheckedInState(), self::getProgressState()]
+            ], ['id', 'hostID']);
+            if ($running) {
+                $hasQueued = array_flip(Route::getIds('snapintask', [
+                    'jobID' => array_column($running, 'id'),
+                    'stateID' => [$queued]
+                ], 'jobID'));
+                foreach ($running as $job) {
+                    if (isset($hasQueued[$job['id']])) {
+                        $found[] = $job['hostID'];
+                    }
+                }
+            }
+            return array_values(array_unique(self::positiveIntIds($found)));
+        });
     }
     /**
      * Refuses a capture over queued snapins (forum 18325)
@@ -2321,7 +2341,7 @@ class Host extends FOGController
         }
     }
     /**
-     * Cancels the queued and in-progress snapin work of the given hosts
+     * Cancels queued snapin jobs and tasks of the given hosts
      *
      * A new imaging task must not inherit the snapins an earlier task left
      * behind (forum 18325). This cancels each snapin task, each snapin job,
@@ -2341,10 +2361,7 @@ class Host extends FOGController
         if (count($hostIDs) < 1) {
             return;
         }
-        $liveStates = self::fastmerge(
-            self::getQueuedStates(),
-            (array)self::getProgressState()
-        );
+        $liveStates = [self::getQueuedState()];
         $SnapinTasks = Route::getIds(
             'task',
             [
@@ -2361,33 +2378,25 @@ class Host extends FOGController
             $serverFault = true;
             throw new ServerFault(_('Unable to update task'));
         }
-        $SnapinJobs = Route::getIds(
-            'snapinjob',
-            [
-                'hostID' => $hostIDs,
-                'stateID' => $liveStates
-            ]
-        );
-        if (count((array)$SnapinJobs) > 0) {
-            (new SnapinTaskManager())
-                ->update(
-                    [
-                        'jobID' => $SnapinJobs,
-                        'stateID' => $liveStates
-                    ],
-                    '',
-                    [
-                        'return' => -9999,
-                        'details' => _('Canceled due to new tasking.'),
-                        'stateID' => self::getCancelledState()
-                    ]
-                );
-            (new SnapinJobManager())
-                ->update(
-                    ['id' => $SnapinJobs, 'stateID' => $liveStates],
-                    '',
-                    ['stateID' => self::getCancelledState()]
-                );
+        $jobs = Route::getIds('snapinjob', [
+            'hostID' => $hostIDs,
+            'stateID' => self::getLiveStates()
+        ]);
+        if ($jobs) {
+            (new SnapinTaskManager())->update(
+                ['jobID' => $jobs, 'stateID' => $liveStates],
+                '',
+                [
+                    'return' => -9999,
+                    'details' => _('Canceled due to new tasking.'),
+                    'stateID' => self::getCancelledState()
+                ]
+            );
+            (new SnapinJobManager())->update(
+                ['id' => $jobs, 'stateID' => $liveStates],
+                '',
+                ['stateID' => self::getCancelledState()]
+            );
         }
         // Over SSH: not while a caller's transaction holds the rows, and a
         // rollback could not bring the files back.
@@ -2438,6 +2447,7 @@ class Host extends FOGController
             if (!$SnapinJob->isValid()) {
                 $SnapinJob
                     ->set('hostID', $this->get('id'))
+                    ->set('taskID', $Task->get('id'))
                     ->set('stateID', self::getQueuedState())
                     ->set('abortOnFail', (int)(bool)$abortOnFailure)
                     ->set(
@@ -3021,6 +3031,40 @@ class Host extends FOGController
         ?int $archiveGeneration = null,
         ?callable $guard = null
     ) {
+        $args = func_get_args();
+        $create = fn () => $this->_createImagePackage(...$args);
+        return $TaskType->isImagingTask || $TaskType->isSnapinTasking
+            ? TaskOrder::withHosts([(int)$this->get('id')], $create)
+            : $create();
+    }
+
+    /**
+     * Creates the native host task with its admission serialized.
+     */
+    private function _createImagePackage(
+        $TaskType,
+        $taskName = '',
+        $shutdown = false,
+        $debug = false,
+        $deploySnapins = false,
+        $isGroupTask = false,
+        $username = '',
+        $passreset = '',
+        $sessionjoin = false,
+        $wol = false,
+        $bypassbitlocker = false,
+        $snapinAbortOnFailure = false,
+        $sessExpected = 0,
+        $sessMaxwait = 0,
+        $cancelSnapins = false,
+        $family = NodeAddress::FAMILY_AUTO,
+        $imageID = 0,
+        $taskImageID = 0,
+        $diskSelect = false,
+        $firmwareFirst = false,
+        ?int $archiveGeneration = null,
+        ?callable $guard = null
+    ) {
         if ($this->isMaintenanceOnly()) {
             throw new DeployRefused(_('A temporary maintenance host cannot receive a regular task.'));
         }
@@ -3093,14 +3137,9 @@ class Host extends FOGController
                 $liveTask = $Task;
                 $Task = new Task();
             }
-            // A capture must not silently cancel queued snapins (forum 18325).
-            // Refuse before the cancel block below, which would cancel them.
-            // The refusal writes nothing, so it can stay this early; the
-            // cancel itself waits until the task is certain (see below).
-            if ($TaskType->isCapture && !$cancelSnapins) {
-                self::assertNoQueuedSnapinsForCapture(
-                    [(int)$this->get('id')]
-                );
+            // Report the running FOS task before looking at queued work.
+            if ($TaskType->isImagingTask && ($running = $this->_runningFosTask())) {
+                throw new DeployRefused(self::activeTaskMessage($running));
             }
             // #2419: choosing the target disk at the client is for a
             // single-host unicast Deploy of a single-disk image. Refuse
@@ -3125,28 +3164,33 @@ class Host extends FOGController
                     );
                 }
             }
-            // A task that runs in FOS is never replaced (#4696).
-            if ($TaskType->isImagingTask && ($running = $this->_runningFosTask())) {
-                throw new DeployRefused(self::activeTaskMessage($running));
-            }
-            // A non-imaging active task that waits, or a snapin task, must not
-            // block a new imaging task. Cancel it and reset $Task so the host
-            // is treated as having no active task, letting the imaging task be
-            // created below. The decision is made here, but the cancel waits
-            // until the last point before the task row is written: a task
-            // refused by a later check (image, storage node) must not have
-            // canceled the host's queued snapin task (forum 18325).
+            $activeImaging = new Task();
             $staleTask = null;
-            if ($Task->isValid()
-                && $TaskType->isImagingTask
-                && !$Task->getTaskType()->isImagingTask()
-            ) {
-                $staleTask = $Task;
+            if ($TaskType->isImagingTask || $TaskType->isSnapinTasking) {
+                foreach (TaskOrder::liveTasks($this) as $active) {
+                    if ($active->isDeploy() || $active->isCapture()) {
+                        $activeImaging = $active;
+                        break;
+                    }
+                    // Replacement must see the full queue even when the web
+                    // request narrows the legacy task lookup to imaging.
+                    if ($TaskType->isImagingTask && null === $staleTask
+                        && !$active->isSnapinTasking() && !$active->getTaskType()->isImagingTask()
+                    ) {
+                        $staleTask = $active;
+                    }
+                }
+            }
+            if ($TaskType->isImagingTask) {
+                if ($activeImaging->isValid()) {
+                    throw new DeployRefused(self::activeTaskMessage($activeImaging));
+                }
                 $Task = new Task();
             }
-            // Block only if the host is already in an imaging task.
-            if ($Task->isValid() && $TaskType->isImagingTask) {
-                throw new DeployRefused(self::activeTaskMessage($Task));
+            if ($TaskType->isSnapinTasking && $activeImaging->isValid()) {
+                // A submission made after imaging has its own task and job.
+                $Task = new Task();
+                $this->set('snapinjob', new SnapinJob());
             }
 
             // Snapin Tasking
@@ -3219,7 +3263,9 @@ class Host extends FOGController
                         }
                         break;
                     case TaskType::ALL_SNAPINS:
-                        $this->_cancelJobsSnapinsForHost($serverFault);
+                        if (!$activeImaging->isValid()) {
+                            $this->_cancelJobsSnapinsForHost($serverFault);
+                        }
                         break;
                 }
             }
@@ -3313,6 +3359,10 @@ class Host extends FOGController
                 // same host stays "already has an active task".
                 if ($isCapture) {
                     $Image->assertCapturable();
+                    // Report an invalid capture before a queued snapin.
+                    if (!$cancelSnapins) {
+                        self::assertNoQueuedSnapinsForCapture([(int)$this->get('id')]);
+                    }
                     ImageSource::assertNoOtherCapture(
                         (int)$Image->get('id'),
                         (string)$Image->get('name'),
@@ -3702,10 +3752,6 @@ class Host extends FOGController
                         }
                     );
                 }
-                // It can have started since the check above (#4696).
-                if ($staleTask && ($running = $this->_runningFosTask())) {
-                    throw new DeployRefused(self::activeTaskMessage($running));
-                }
                 // A Deploy starts clean; a capture does only when asked to. Cancel
                 // the snapins an earlier task left queued, and drop the cached job
                 // so a Deploy with snapins opens a new job instead of appending to
@@ -3720,6 +3766,10 @@ class Host extends FOGController
                     $cancelSnapins,
                     &$serverFault
                 ): void {
+                    // It can have started since the check above (#4696).
+                    if ($staleTask && ($running = $this->_runningFosTask())) {
+                        throw new DeployRefused(self::activeTaskMessage($running));
+                    }
                     if ($staleTask && !$staleTask->cancel()) {
                         $serverFault = true;
                         throw new ServerFault(_('Unable to update task'));
@@ -3729,9 +3779,6 @@ class Host extends FOGController
                         $this->set('snapinjob', new SnapinJob());
                     }
                 };
-                if (null === $archiveGeneration) {
-                    $cancelPrior();
-                }
                 $username = ($username ? $username : self::$FOGUser->get('name'));
                 if (!$Task->isValid()) {
                     $Task = $this->_createTasking(
@@ -3861,6 +3908,14 @@ class Host extends FOGController
                                 null,
                                 $legacy
                             );
+                        });
+                    } elseif ($staleTask || $TaskType->isDeploy || ($TaskType->isCapture && $cancelSnapins)) {
+                        self::$DB->transaction(static function () use ($cancelPrior, $Task, &$serverFault): void {
+                            $cancelPrior();
+                            if (!$Task->save()) {
+                                $serverFault = true;
+                                throw new ServerFault(_('Failed to create task'));
+                            }
                         });
                     } elseif (!$Task->save()) {
                         $serverFault = true;

@@ -13,6 +13,8 @@
 
 namespace FOG\Boot;
 
+use FOG\TaskHandling\TaskOrder;
+
 use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
 use FOG\Exception\ArchivePreparing;
@@ -312,7 +314,7 @@ abstract class BootMenuBase extends FOGBase
             $this->printDefault();
             return;
         }
-        $Task = self::$Host->get('task');
+        $Task = TaskOrder::next(self::$Host);
         if (!$Task->isValid() || $Task->isSnapinTasking()) {
             $this->printDefault();
         } else {
@@ -332,6 +334,7 @@ abstract class BootMenuBase extends FOGBase
                 $this->_printDeployRefused($refusal);
                 return;
             }
+            self::$Host->set('task', $Task);
             $TaskType = $Task->getTaskType();
             $archived = ArchiveUnicast::selected($Task);
             $imagingTasks = $TaskType->isImagingTask();

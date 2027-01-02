@@ -29,6 +29,15 @@ if (!getenv('FOG_TEST_DSN')) {
 
 require __DIR__ . '/lib/directory-db-connect.php';
 
+// commons/base.inc.php gives PHP 7.4 this function. The test does not load it,
+// and SnapinClient::json() calls the function.
+if (!function_exists('str_starts_with')) {
+    function str_starts_with($haystack, $needle)
+    {
+        return strncmp($haystack, $needle, strlen($needle)) === 0;
+    }
+}
+
 FogTestHarness::boot('agent-snapin-node-queue-db');
 FogTestHarness::fakeDb();
 
@@ -58,7 +67,13 @@ $pdo->exec("SET SESSION sql_mode=''");
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 
 use FOG\Agent\Snapins;
+use FOG\Agent\State;
+use FOG\Base\FOGBase;
+use FOG\Client\Jobs;
+use FOG\Client\SnapinClient;
 use FOG\Items\Host;
+use FOG\Items\TaskType;
+use FOG\Net\FOGURLRequests;
 
 $t = new FogChecks();
 
@@ -140,5 +155,129 @@ $t->check('and does not make a second secret', 1 === $secretRows());
 // (d) An address outside every scope: no source.
 $entries = Snapins::queue($host(), true, '172.31.0.9');
 $t->check('an address outside every scope: no source key', 1 === count($entries) && !array_key_exists('source', $entries[0]));
+
+// Test both native client responses after host authentication. Admission and
+// transport have their own tests. The same saved queue is used for both polls.
+$module = $pdo->prepare('INSERT INTO modules (id, name, short_name) VALUES (?, ?, ?)');
+$module->execute([1, 'Task reboot', 'taskreboot']);
+$module->execute([2, 'Snapin client', 'snapinclient']);
+$setting = $pdo->prepare('INSERT INTO globalSettings (settingKey, settingValue) VALUES (?, ?)');
+foreach (['AUTOLOGOFF', 'HOSTNAMECHANGER', 'HOSTREGISTER', 'POWERMANAGEMENT', 'PRINTERMANAGER',
+    'SNAPIN', 'SOFTWARE', 'TASKREBOOT', 'USERTRACKER'] as $name
+) {
+    $setting->execute(['FOG_CLIENT_' . $name . '_ENABLED', in_array($name, ['SNAPIN', 'TASKREBOOT'], true) ? '1' : '0']);
+}
+$payloadDir = sys_get_temp_dir() . '/' . $db;
+mkdir($payloadDir);
+$payload = $payloadDir . '/probe.exe';
+file_put_contents($payload, 'snapin fixture');
+register_shutdown_function(static function () use ($payload, $payloadDir): void {
+    unlink($payload);
+    rmdir($payloadDir);
+});
+$pdo->prepare("UPDATE nfsGroupMembers SET ngmIsMasterNode = '1', ngmSnapinPath = ? WHERE ngmID = 5")
+    ->execute([$payloadDir]);
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class extends FOGURLRequests {
+    public function isAvailable($urls, $timeout = 30, $port = -1): array
+    {
+        return [true];
+    }
+});
+$type = $pdo->prepare('INSERT INTO taskTypes (ttID, ttName, ttType, ttIcon) VALUES (?, ?, ?, ?)');
+foreach ([TaskType::DEPLOY => 'Deploy', TaskType::CAPTURE => 'Capture', TaskType::SINGLE_SNAPIN => 'Snapin'] as $id => $name) {
+    $type->execute([$id, $name, 'fog', 'i']);
+}
+$agentHost = static function (): Host {
+    return new class (1) extends Host {
+        public function resolvedModules()
+        {
+            return [1, 2];
+        }
+    };
+};
+$jobs = (new \ReflectionClass(Jobs::class))->newInstanceWithoutConstructor();
+$legacy = (new \ReflectionClass(SnapinClient::class))->newInstanceWithoutConstructor();
+$insertTask = $pdo->prepare(
+    'INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID, taskCreateTime) VALUES (?, ?, 1, ?, ?, ?)'
+);
+$deploy = [83, 'z-first', 1, TaskType::DEPLOY, '2026-01-01 10:00:00'];
+$capture = [84, 'a-second', 1, TaskType::CAPTURE, '2026-01-01 10:00:01'];
+$snapin = [85, 'a-snapin', 1, TaskType::SINGLE_SNAPIN, '2026-01-01 10:00:02'];
+$runningDeploy = array_replace($deploy, [2 => 3]);
+$runningSnapin = array_replace($snapin, [2 => 3]);
+$cases = [
+    'P01 running snapin' => [[$deploy, $runningSnapin], 3, null, true],
+    'P02 running deploy' => [[$runningDeploy, $snapin], 1, null, false],
+    'P03 queued deploy' => [[$deploy, $snapin], 1, 83, false],
+    'P04 deploy without capacity' => [[$deploy, $snapin], 1, 83, false],
+    'P05 queued capture' => [[$capture, $snapin], 1, 84, false],
+    'P06 names reversed' => [[$capture, $deploy, $snapin], 1, 83, false],
+    'P07 earlier snapin canceled by deploy' => [[$deploy, array_replace($snapin, [2 => 5])], 5, 83, false],
+    'P08a refused capture leaves queued snapin' => [[$snapin], 1, null, true],
+    'P08b explicit cancellation before capture' => [[$capture, array_replace($snapin, [2 => 5])], 5, 84, false],
+    'P09a canceled deploy releases snapin' => [[array_replace($deploy, [2 => 5]), $snapin], 1, null, true],
+    'P09b completed deploy releases snapin' => [[array_replace($deploy, [2 => 4]), $snapin], 1, null, true],
+    'P10 standalone deploy' => [[$deploy], 5, 83, false],
+    'P10 standalone capture' => [[$capture], 5, 84, false],
+    'P10 standalone snapin' => [[$snapin], 1, null, true],
+];
+foreach ($cases as $label => [$tasks, $jobState, $rebootID, $snapinReady]) {
+    $pdo->exec('DELETE FROM tasks');
+    foreach ($tasks as $task) {
+        $insertTask->execute($task);
+    }
+    $capacity = 'P04 deploy without capacity' === $label ? 0 : 10;
+    $pdo->exec("UPDATE nfsGroupMembers SET ngmMaxClients = $capacity WHERE ngmID = 5");
+    $pdo->exec("UPDATE snapinJobs SET sjTaskID = 85, sjStateID = $jobState WHERE sjID = 5");
+    $pdo->exec("UPDATE snapinTasks SET stState = $jobState WHERE stID = 1");
+
+    $state = State::desired($agentHost());
+    $agentJobs = $state['snapins'] ?? null;
+    $t->check(
+        "$label: Agent reboot task, and exact snapin task when ready",
+        array_key_exists('task', $state) && ($state['task']['id'] ?? null) === $rebootID
+        && is_array($agentJobs) && ($snapinReady ? 1 === ($agentJobs[0]['task'] ?? null) : [] === $agentJobs)
+    );
+
+    FOGBase::$Host = $host();
+    FOGBase::$scriptname = 'jobs.php';
+    $jobAnswer = $jobs->json();
+    FOGBase::$scriptname = 'snapins.checkin.php';
+    // The legacy client reads the serialized response, not the PHP value.
+    $snapinAnswer = json_decode(json_encode($legacy->json(), JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+    $t->check(
+        "$label: Legacy reboot response and unchanged snapin task ID",
+        (null === $rebootID ? ['error' => 'nj'] : ['job' => 'ok']) === $jobAnswer
+        && ($snapinReady
+            ? is_array($snapinAnswer) && 1 === (int)($snapinAnswer['snapins'][0]['jobtaskid'] ?? 0)
+            : ['error' => 'it'] === $snapinAnswer)
+    );
+}
+
+// A canceled parent can still have a live job after a failed job update.
+// The job must never be shipped to the pre-deployment OS on either path.
+$pdo->exec('DELETE FROM tasks');
+$insertTask->execute(array_replace($deploy, [2 => 5]));
+$pdo->exec('UPDATE snapinJobs SET sjTaskID = 83, sjStateID = 1 WHERE sjID = 5');
+$pdo->exec('UPDATE snapinTasks SET stState = 1 WHERE stID = 1');
+$state = State::desired($agentHost());
+FOGBase::$Host = $host();
+$t->check('a leftover job of a canceled deploy is withheld from the Agent', [] === ($state['snapins'] ?? null));
+$t->check('a leftover job of a canceled deploy is withheld from the Legacy Client', ['error' => 'ns'] === $legacy->json());
+$t->check('the refused client polls left the child queued', 1 === (int)$pdo->query('SELECT stState FROM snapinTasks WHERE stID = 1')->fetchColumn());
+
+// Standalone jobs can have IDs in a different order than their owning tasks.
+$pdo->exec('DELETE FROM tasks');
+$insertTask->execute($snapin);
+$insertTask->execute([86, 'z-older-snapin', 1, TaskType::SINGLE_SNAPIN, '2026-01-01 09:00:00']);
+$pdo->exec('UPDATE snapinJobs SET sjTaskID = 85, sjStateID = 1 WHERE sjID = 5');
+$pdo->exec('INSERT INTO snapinJobs (sjID, sjHostID, sjStateID, sjTaskID) VALUES (6, 1, 1, 86)');
+$pdo->exec('INSERT INTO snapinTasks (stID, stJobID, stState, stSnapinID) VALUES (2, 6, 1, 2)');
+$state = State::desired($agentHost());
+$t->check('P06: Agent offers the job of the older standalone task', 2 === ($state['snapins'][0]['task'] ?? null));
+FOGBase::$Host = $host();
+$answer = json_decode(json_encode($legacy->json(), JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+$t->check('P06: legacy offers the same job with its original task ID', 2 === (int)($answer['snapins'][0]['jobtaskid'] ?? 0));
+$t->check('P06: the younger job stays queued', 1 === (int)$pdo->query('SELECT sjStateID FROM snapinJobs WHERE sjID = 5')->fetchColumn());
 
 $t->finish();

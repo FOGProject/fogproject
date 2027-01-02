@@ -332,7 +332,7 @@ namespace {
     }
 
     /**
-     * Runs the real TaskQueue::checkIn() and returns what it printed.
+     * Runs the native bandwidth checks for the task selected for check-in.
      *
      * @param BudgetTask $Task the task
      *
@@ -355,7 +355,9 @@ namespace {
         }
         \FogTestHarness::setStatic('FOGBase', 'Host', new \FOG\Items\Host());
         ob_start();
-        $tq->checkIn();
+        $checkIn = new \ReflectionMethod(TaskQueue::class, '_checkInSelectedTask');
+        $checkIn->setAccessible(true);
+        $checkIn->invoke($tq);
         return (string)ob_get_clean();
     }
 

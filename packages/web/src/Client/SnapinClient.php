@@ -13,6 +13,8 @@
 
 namespace FOG\Client;
 
+use FOG\TaskHandling\TaskOrder;
+
 use FOG\Agent\Snapins;
 use FOG\Audit\Audit;
 use FOG\Boot\FosTlsPin;
@@ -116,20 +118,25 @@ class SnapinClient extends FOGClient
     /**
      * Function returns data that will be translated to json
      *
-     * @return array|string[]|void
+     * @return array{error: string}|array{snapins: list<array<string, mixed>>}|void
      * @throws Exception
      */
     public function json()
     {
         $HostName = self::$Host->get('name');
-        $Task = self::$Host->get('task');
+        $Task = TaskOrder::next(self::$Host);
         $SnapinJob = self::$Host->get('snapinjob');
         if ($Task->isValid() && !$Task->isSnapinTasking()) {
             return [
                 'error' => 'it'
             ];
         }
-        if (!$SnapinJob->isValid()) {
+        // An older request may already have loaded the parent of an unbound
+        // job. Keep that identity when the parent leaves the live queue.
+        $legacy = !$Task->isValid() && !(int)$SnapinJob->get('taskID')
+            ? self::$Host->get('task') : $Task;
+        $Task = TaskOrder::snapinParent($SnapinJob, $legacy);
+        if (!TaskOrder::mayHandOffSnapinJob($SnapinJob)) {
             return [
                 'error' => 'ns'
             ];
@@ -176,8 +183,24 @@ class SnapinClient extends FOGClient
         $taskID = $Task->isValid() ? (int)$Task->get('id') : 0;
         // A run that a cancel ended since the load above stays ended, and the
         // client has nothing to run (#3447).
-        $live = $SnapinTaskManager->advance($Task, $SnapinJob, self::getCheckedInState());
-        if (false === $live) {
+        $live = TaskOrder::withHosts(
+            [(int)self::$Host->get('id')],
+            static function () use ($SnapinTaskManager, $SnapinJob, $Task): ?bool {
+                $host = new Host((int)self::$Host->get('id'));
+                $task = TaskOrder::next($host);
+                $job = $host->get('snapinjob');
+                if (($task->isValid() && !$task->isSnapinTasking())
+                    || (int)$job->get('id') !== (int)$SnapinJob->get('id')
+                    || !TaskOrder::mayHandOffSnapinJob($job)
+                ) {
+                    return false;
+                }
+                $state = TaskOrder::jobStarted($job) ? (int)$job->get('stateID') : self::getCheckedInState();
+                $parent = TaskOrder::snapinParent($job, $task->isValid() ? $task : $Task);
+                return $SnapinTaskManager->advance($parent, $job, $state);
+            }
+        );
+        if (true !== $live) {
             return ['error' => 'ns'];
         }
         global $sub;

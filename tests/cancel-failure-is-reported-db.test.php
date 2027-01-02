@@ -122,7 +122,7 @@ function cfrSeed(\PDO $pdo)
             => '(1, 1, 1, 1), (3, 1, 1, 8), (6, 2, 1, 12), (9, 2, 1, 12), (7, 4, 2, 8), (8, 4, 1, 1), (10, 5, 1, 1), (11, 5, 1, 12)',
         'multicastSessions (msID, msState, msNFSGroupID, msSessClients)' => '(1, 1, 1, 2), (3, 1, 1, 0)',
         'multicastSessionsAssoc (msID, tID)' => '(1, 3), (1, 7)',
-        'snapinJobs (sjID, sjHostID, sjStateID)' => '(3, 2, 1), (5, 5, 1)',
+        'snapinJobs (sjID, sjHostID, sjStateID, sjTaskID)' => '(3, 2, 1, NULL), (5, 5, 1, 10)',
         'snapinTasks (stID, stJobID, stState, stSnapinID)' => '(3, 3, 1, 1), (5, 5, 1, 1)',
         'scheduledTasks (stID, stName, stType, stTaskTypeID, stIsGroup, stGroupHostID)' => "(1, 'cfr', 'C', 1, '0', 1)",
         'fileDeleteQueue (fdqID, fdqPathName, fdqPathType, fdqStorageGroupID, fdqState)' => "(1, 'cfr-old', 'Image', 1, 1)"
@@ -285,9 +285,9 @@ $notUpdated = 'Unable to update task';
 // working request changes it to]. A 'row id' key is read with $sql.
 $cases = [
     'activePost' => [['task', 'activePost', [1]], 'task 1', $unfinished, ['task 1' => 1], ['task 1' => 5]],
-    // Task 10 is a deploy, and takes the snapin work of its host with it.
-    'activePost, a snapin task it leaves behind' => [
-        ['task', 'activePost', [10]], 'task 11', $unfinished, ['task 11' => 1, 'job 5' => 1], ['task 11' => 5, 'job 5' => 5],
+    // Task 10 is a deploy, and takes its linked snapin job with it.
+    'activePost, the linked snapin job it leaves behind' => [
+        ['task', 'activePost', [10]], 'job 5', $unfinished, ['task 11' => 1, 'job 5' => 1], ['task 11' => 1, 'job 5' => 5],
     ],
     'activePost, a session it empties' => [
         ['task', 'activePost', [3, 7]], 'session 1', $unfinished, ['session 1' => 1], ['session 1' => 5],

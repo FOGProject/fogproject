@@ -470,7 +470,9 @@
               + ' <i class="fas fa-' + row.taskstateicon + '"></i>'
               + forced + ' '
               + screenLink(row)
-              + noReportLine(row);
+              + noReportLine(row)
+              + (row.taskWait ? '<div class="text-body-secondary small">'
+                + $.escapeHtml(row.taskWait) + '</div>' : '');
           },
           targets: 7
         },

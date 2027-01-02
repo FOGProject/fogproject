@@ -600,10 +600,10 @@ $GLOBALS['activeTasks'] = [];
 
 // 13. A host's ACTIVE queued All Snapins task is set aside early but canceled
 //     late: a Deploy refused by a later check (image disabled) leaves it and
-//     its job alone, and a Deploy that goes through cancels it. The stale
-//     task's cancel saves the task row by its id (77); nothing else does.
+//     its job alone, and a Deploy that goes through cancels it via the
+//     native batch lifecycle.
 $GLOBALS['leftoverOn'] = true;
-$GLOBALS['activeTasks'] = [array_merge($fixture['taskTypes'][3],
+$GLOBALS['snapinTaskRows'] = [array_merge($fixture['taskTypes'][3],
     row('Task', ['taskID' => 77, 'taskHostID' => 1,
     'taskTypeID' => 12, 'taskStateID' => 1]))];
 $GLOBALS['imageOff'] = true;
@@ -613,7 +613,7 @@ check('the refused deploy leaves the snapin task and its job alone', 0 === updat
 $GLOBALS['imageOff'] = false;
 $error = taskHost($deploy);
 check('deploy over a queued snapin task throws nothing (got: ' . $error . ')', '' === $error, $fails, $checks);
-// The cancel of a loaded task is save()'s UPDATE ... WHERE taskID=:fog_pk_id.
+// The cancel goes through the native task lifecycle UPDATE.
 $staleSaved = array_filter(
     array_merge(insertsTo('tasks'), updatesTo('tasks')),
     function ($ins) {
@@ -621,7 +621,7 @@ $staleSaved = array_filter(
     }
 );
 check('the deploy that goes through cancels the stale snapin task', 1 === count($staleSaved), $fails, $checks);
-$GLOBALS['activeTasks'] = [];
+$GLOBALS['snapinTaskRows'] = [];
 
 // 14. Group multicast Deploy over a leftover job: the job is canceled.
 $multicast = taskTypeObject(8);
@@ -729,7 +729,8 @@ foreach ([
         check("$label: the outcome (got: $error)", $fails14 === ('' !== $error), $fails, $checks);
         check(
             "$label: the TFTP work follows the unlock (got: $order)",
-            1 === preg_match('/^lock unlock tftp( tftp)*$/', $order),
+            1 === preg_match('/^lock(?: lock)* unlock(?: unlock)* tftp(?: tftp)*$/', $order)
+                && substr_count($order, 'lock') === 2 * substr_count($order, 'unlock'),
             $fails,
             $checks
         );

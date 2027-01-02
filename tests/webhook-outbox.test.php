@@ -630,12 +630,12 @@ $addTask(405, 19, 12, 1);
 $ssh->forget();
 \FOG\Items\Host::cancelQueuedSnapins([11, 19]);
 $t->check(
-    'cancelQueuedSnapins() cancels the live snapin tasks',
-    [5, 5] === [$state(401), $state(402)]
+    'cancelQueuedSnapins() cancels queued snapins and preserves a running snapin',
+    [5, 3] === [$state(401), $state(402)]
 );
 $t->check(
-    'and writes one event row and one log row for each',
-    [1, 1] === $owed(401) && [1, 1] === $owed(402)
+    'and writes one event row and one log row for the canceled snapin',
+    [1, 1] === $owed(401) && [0, 0] === $owed(402)
 );
 $t->check(
     'and nothing for a finished snapin task',
@@ -839,7 +839,7 @@ $t->check(
 );
 
 // One user cancel: TaskManager::cancel() runs the three managers after its
-// own transition. 493 is not selected; the snapin job cancel takes it.
+// own transition. Snapin 493 was queued separately and stays active.
 $addTask(491, 51, 12, 1);
 $addJob(51, 51, 75);
 $addTask(492, 52, 8, 1);
@@ -849,16 +849,18 @@ $addTask(493, 53, 12, 1);
 $addJob(53, 53, 76);
 (new \FOG\Managers\TaskManager())->cancel([491, 492, 495]);
 $t->check(
-    'one user cancel reaches the snapin jobs and the emptied session',
-    0 === (int)$one('SELECT COUNT(*) FROM snapinJobs WHERE sjID IN (51, 53) AND sjStateID <> 5')
+    'one user cancel reaches the selected snapin job and the emptied session',
+    5 === (int)$one('SELECT sjStateID FROM snapinJobs WHERE sjID = 51')
+    && 1 === (int)$one('SELECT sjStateID FROM snapinJobs WHERE sjID = 53')
     && 5 === (int)$one('SELECT msState FROM multicastSessions WHERE msID = 4')
 );
-foreach ([491, 492, 493, 495] as $taskID) {
+foreach ([491, 492, 495] as $taskID) {
     $t->check(
         "and task $taskID gets exactly one event row and one log row",
         5 === $state($taskID) && [1, 1] === $owed($taskID)
     );
 }
+$t->check('the separately queued snapin has no cancellation audit', 1 === $state(493) && [0, 0] === $owed(493));
 
 // Two hosts keep a live task. 61 names a kernel that is not on disk, so its
 // file cannot be rendered. 62 must still get its file.

@@ -341,11 +341,11 @@ $db->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTyp
 $result = $post(['scheduleType' => 'instant', 'archiveImageID' => 10, 'archiveGeneration' => 'archive:0'], false, 0,
     ['sub' => 'deploy', 'id' => 101], true);
 $removed = strpos($result['log'], 'bulk-form boot-file unlink 01-02-00-00-00-00-01');
-$written = strrpos($result['log'], 'bulk-form boot-file connect');
-$checks->check('single host: the event is sent and the boot file is removed before the new one is written; got '
+$event = strpos($result['log'], 'bulk-form TASK_CANCELED 899');
+$checks->check('single host: the event precedes the boot refresh in one deferred SSH session; got '
     . $detail($result),
     201 === $result['status'] && 1 === substr_count($result['log'], 'bulk-form TASK_CANCELED 899')
-    && false !== $removed && 2 === substr_count($result['log'], 'bulk-form boot-file connect') && $removed < $written);
+    && false !== $removed && 1 === substr_count($result['log'], 'bulk-form boot-file connect') && $event < $removed);
 $reset();
 
 // The architecture of the generation, not of the current image (#3402).

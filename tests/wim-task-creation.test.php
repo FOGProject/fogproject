@@ -236,6 +236,10 @@ $db->pdo = new class($fixture) extends FogFakePdo {
     }
     public function prepare($sql)
     {
+        $lock = $this->lockStatement($sql);
+        if (null !== $lock) {
+            return $lock;
+        }
         $placement = $this->legacyPlacementStatement($sql) ?? winpeMediaList($sql);
         if (null !== $placement) {
             return $placement;

@@ -37,6 +37,7 @@ use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
 use FOG\TaskHandling\TaskConflicts;
+use FOG\TaskHandling\TaskOrder;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageSource;
@@ -1989,6 +1990,52 @@ class Group extends FOGController
         ?array $onlyHostIDs = null,
         ?callable $guard = null
     ) {
+        $targets = TaskConflicts::targets($this->targetHostIDs(), $onlyHostIDs);
+        $leftOutHostIDs = [];
+        $args = [
+            $TaskType, $taskName, $shutdown, $debug, $deploySnapins, $isGroupTask, $username,
+            $passreset, $sessionjoin, $wol, $bypassbitlocker, $snapinAbortOnFailure,
+            $sessExpected, $sessMaxwait, $cancelSnapins, $family, $imageID, $replaceTaskIDs,
+            &$leftOutHostIDs, $splitByStorageGroup, $speedSplit, $slowHostIDs, $firmwareFirst,
+            $archiveGeneration, $targets, $guard
+        ];
+        $create = fn () => $this->_createImagePackage(...$args);
+        return $TaskType->isImagingTask || $TaskType->isSnapinTasking
+            ? TaskOrder::withHosts($targets, $create)
+            : $create();
+    }
+
+    /**
+     * Creates the native group tasks with host admission serialized.
+     */
+    private function _createImagePackage(
+        $TaskType,
+        $taskName = '',
+        $shutdown = false,
+        $debug = false,
+        $deploySnapins = false,
+        $isGroupTask = true,
+        $username = '',
+        $passreset = '',
+        $sessionjoin = false,
+        $wol = false,
+        $bypassbitlocker = false,
+        $snapinAbortOnFailure = false,
+        $sessExpected = 0,
+        $sessMaxwait = 0,
+        $cancelSnapins = false,
+        $family = NodeAddress::FAMILY_AUTO,
+        $imageID = 0,
+        array $replaceTaskIDs = [],
+        &$leftOutHostIDs = null,
+        $splitByStorageGroup = false,
+        $speedSplit = 'keep',
+        array $slowHostIDs = [],
+        $firmwareFirst = false,
+        ?int $archiveGeneration = null,
+        array $targets = [],
+        ?callable $guard = null
+    ) {
         if (null !== $archiveGeneration && (!$TaskType->isMulticast || $archiveGeneration < 0)) {
             throw new DeployRefused(_('Select a valid archived generation for multicast'));
         }
@@ -2017,7 +2064,6 @@ class Group extends FOGController
         // Only the members the user can reach are tasked (#2384). The list is
         // read once and passed on: the helpers below take it, they do not
         // read get('hosts') again.
-        $targets = TaskConflicts::targets($this->targetHostIDs(), $onlyHostIDs);
         // Two lists on purpose. $targets is every member the user can reach:
         // the "No hosts to task" check, wake-on-LAN, and the non-imaging
         // arms. $hostids starts as the same list and shrinks to the members
@@ -2059,9 +2105,6 @@ class Group extends FOGController
         // checks, so a refused task cancels nothing.
         $cancelFirst = $TaskType->isDeploy
             || ($TaskType->isCapture && $cancelSnapins);
-        if ($imagingTypes && $TaskType->isCapture && !$cancelSnapins) {
-            Host::assertNoQueuedSnapinsForCapture($hostids);
-        }
         $now = $this->niceDate();
         // insertBatch() returns [insertID, affectedRows], which is what this
         // method documents itself as returning. Only one of the three
@@ -2096,6 +2139,9 @@ class Group extends FOGController
                     $chosenImageID,
                     (bool)$firmwareFirst
                 );
+            }
+            if ($TaskType->isCapture && !$cancelSnapins) {
+                Host::assertNoQueuedSnapinsForCapture($hostids);
             }
             // The task of an edition names the image that holds the WIM file
             // (#3571). Its storage group and its verified copies are the ones
@@ -2344,13 +2390,18 @@ class Group extends FOGController
                         }
                     }
                 };
-                $createSnapins = function () use ($now, $snapinAbortOnFailure, &$remaining): void {
+                $createSnapins = function () use ($now, $snapinAbortOnFailure, &$remaining, &$stat): void {
+                    $jobsByHost = [];
                     $this->_createSnapinTasking(
                         $now,
                         -1,
                         $snapinAbortOnFailure,
-                        $remaining
+                        $remaining,
+                        $jobsByHost
                     );
+                    foreach ($stat['sessions'] as $session) {
+                        self::_linkSnapinJobs($jobsByHost, $session['taskIDs']);
+                    }
                 };
                 if (null !== $guard) {
                     $guard(static function () use ($createSessions, $createSnapins): void {
@@ -2588,12 +2639,15 @@ class Group extends FOGController
                             );
                     }
                     if ($TaskType->isSnapinTask) {
+                        $jobsByHost = [];
                         $this->_createSnapinTasking(
                             $now,
                             $deploySnapins,
                             $snapinAbortOnFailure,
-                            $hostIDs
+                            $hostIDs,
+                            $jobsByHost
                         );
+                        self::_linkSnapinJobs($jobsByHost, $stat['ids'] ?? []);
                     }
                 };
                 if (null === $guard) {
@@ -2606,11 +2660,13 @@ class Group extends FOGController
             // $targets, not $hostids: a non-imaging task never skips a busy
             // host, the same rule the single-host path uses
             // (Host::createImagePackage).
+            $jobsByHost = [];
             $hostIDs = $this->_createSnapinTasking(
                 $now,
                 $deploySnapins,
                 $snapinAbortOnFailure,
-                array_values($targets)
+                array_values($targets),
+                $jobsByHost
             );
             $hostCount = count($hostIDs ?: []);
             $batchFields = [
@@ -2637,6 +2693,7 @@ class Group extends FOGController
             if (count($batchTask ?: []) > 0) {
                 $stat = (new TaskManager())
                     ->insertBatch($batchFields, $batchTask);
+                self::_linkSnapinJobs($jobsByHost, $stat['ids'] ?? []);
             }
         } else {
             if ($TaskType->id != TaskType::WAKE_UP) {
@@ -2862,6 +2919,23 @@ class Group extends FOGController
         }
     }
     /**
+     * Links group-created jobs to the actual task rows returned by insertBatch.
+     *
+     * @param array<int, int> $jobsByHost
+     * @param int[] $taskIDs
+     */
+    private static function _linkSnapinJobs(array $jobsByHost, array $taskIDs): void
+    {
+        foreach ($taskIDs as $id) {
+            $task = new Task((int)$id);
+            $jobID = $jobsByHost[(int)$task->get('hostID')] ?? 0;
+            if ($jobID > 0) {
+                (new SnapinJobManager())->update(['id' => $jobID], '', ['taskID' => (int)$id]);
+            }
+        }
+    }
+
+    /**
      * Create snapin tasks for hosts.
      *
      * @param mixed $now            the current time
@@ -2877,7 +2951,8 @@ class Group extends FOGController
         $now,
         $snapin,
         $abortOnFailure,
-        array $hostIDs
+        array $hostIDs,
+        array &$jobsByHost
     ) {
         if ($snapin === false) {
             return;
@@ -2973,6 +3048,7 @@ class Group extends FOGController
                     );
                     continue;
                 }
+                $jobsByHost[(int)$hostID] = $jobID;
                 $snapinCount = count($snapins[$hostID] ?: []);
                 for ($j = 0; $j < $snapinCount; ++$j) {
                     $snapinTasks[] = [

@@ -294,6 +294,7 @@ final class RouteRead extends FOGBase
                 );
                 break;
         }
+        $tmpcolumns = array_diff_key($tmpcolumns, RouteFieldPolicy::INTERNAL_FIELDS[$classname] ?? []);
         self::$HookManager->processEvent(
             'API_REMOVE_COLUMNS',
             ['tmpcolumns' => &$tmpcolumns]

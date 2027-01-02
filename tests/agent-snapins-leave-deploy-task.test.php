@@ -181,10 +181,10 @@ $t->check(
  *    queue() answers empty without reading the job's snapin tasks. Reading
  *    them is the failure, so it is caught and counted, not left to fatal.
  */
-list($Host) = snapinFixture(TaskType::DEPLOY);
+list($Host, $selected) = snapinFixture(TaskType::DEPLOY);
 $db->pdo->log = $db->log = [];
 try {
-    $queue = Snapins::queue($Host);
+    $queue = Snapins::queue($Host, false, '', $selected);
 } catch (\Throwable $e) {
     $queue = null;
 }

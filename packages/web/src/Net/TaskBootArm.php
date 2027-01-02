@@ -12,6 +12,9 @@
  */
 namespace FOG\Net;
 
+use FOG\Items\Task;
+use FOG\TaskHandling\TaskOrder;
+
 use FOG\Base\FOGBase;
 use FOG\Service\NodeWrites;
 
@@ -102,7 +105,17 @@ class TaskBootArm extends FOGBase
         // A boot never fails because the arm did. The task is then unarmed,
         // so a release finds no boot and sends nothing (fail closed).
         try {
-            return self::_arm($taskId, $ip, $newBoot, $who, $io);
+            $arm = static function () use ($taskId, $ip, $newBoot, $who, $io): string {
+                return self::_arm($taskId, $ip, $newBoot, $who, $io);
+            };
+            if (!$viaMaster) {
+                return $arm();
+            }
+            $task = new Task($taskId);
+            $hostID = $task->isDeploy() || $task->isCapture() ? (int)$task->get('hostID') : 0;
+            return TaskOrder::withHosts([$hostID], static function () use ($task, $arm): string {
+                return TaskOrder::mayStartImaging($task) ? $arm() : 'refused';
+            });
         } catch (\Throwable $e) {
             self::_say($io, $taskId, $who, $ip, 'arm failed: ' . self::shortName($e));
             return 'skipped';

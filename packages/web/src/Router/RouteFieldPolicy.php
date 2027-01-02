@@ -40,6 +40,9 @@ final class RouteFieldPolicy extends FOGBase
      * filter, search or sort on one: the rows it finds would tell the ID.
      */
     const SCOPED_FIELDS = ['image' => ['wimSourceID']];
+
+    /** Fields used by Core that are absent from API schemas and grid columns. */
+    const INTERNAL_FIELDS = ['snapinjob' => ['taskID' => 'sjTaskID']];
     /**
      * Fields that a request sees with another value than the column holds, and
      * the SQL of that value. shownValue() is the same rule for one object.

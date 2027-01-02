@@ -43,7 +43,8 @@ class SnapinJob extends FOGController
         'hostID' => 'sjHostID',
         'stateID' => 'sjStateID',
         'abortOnFail' => 'sjAbortOnFail',
-        'createdTime' => 'sjCreateTime'
+        'createdTime' => 'sjCreateTime',
+        'taskID' => 'sjTaskID'
     ];
     /**
      * The required fields.

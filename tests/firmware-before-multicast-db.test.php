@@ -406,7 +406,13 @@ $tftp = static function ($value = null) {
         $held->setAccessible(true);
     }
     $got = $held->getValue();
+    if (null === $got && null !== $value) {
+        \FOG\Boot\UbootTftpSync::hold();
+    }
     $held->setValue(null, $value);
+    if (null !== $got && null === $value) {
+        \FOG\Boot\UbootTftpSync::release();
+    }
     return $got;
 };
 // The steps after a failure, for one task: notices, audit rows, error rows.

@@ -533,7 +533,7 @@ $t->check(
 $t->check(
     '_syncOne() renders in TFTP mode and stages the boot files before writing',
     (bool)preg_match(
-        '#if \(\$Host->isValid\(\) && \$Host->get\(.task.\)->isValid\(\)\) \{'
+        '#if \(\$Host->isValid\(\) && TaskOrder::next\(\$Host\)->isValid\(\)\) \{'
         . '\s*(?://[^\n]*\s*)?\$built = UbootBootMenu::buildForHost\(\$Host, true, true\);'
         . '\s*self::_stageBootFiles\(dirname\(\$dir\), \$built\[.files.\]\);#s',
         $syncSource
@@ -582,7 +582,7 @@ $t->check(
 $t->check(
     '_syncOne() writes only when the host and its task are both valid',
     (bool)preg_match(
-        '#if \(\$Host->isValid\(\) && \$Host->get\(.task.\)->isValid\(\)\) \{'
+        '#if \(\$Host->isValid\(\) && TaskOrder::next\(\$Host\)->isValid\(\)\) \{'
         . '\s*(?://[^\n]*\s*)?\$built = UbootBootMenu::buildForHost\(\$Host, true, true\);#s',
         $syncSource
     )
@@ -627,9 +627,10 @@ $callSites = [
             // is the last step (#3409). It waits for the COMMIT of a
             // caller's transaction (#3402).
             '#\$ended = \$this->endOnce\(self::getCancelledState\(\), Outbox::TASK_CANCELED\);'
-            . '\s*if \(true !== \$ended\) \{\s*return [^;]*;\s*\}'
-            . '.{0,2900}?UbootTftpSync::remove\(\$this->getHost\(\)\);'
-            . '.{0,200}?PDODB::afterCommit\(\$work\).{0,100}?return \$this;#s',
+            . '\s*if \(true !== \$ended\) \{.{0,900}?return \$this;\s*\}'
+            . '.{0,2900}?\$work = function .*?UbootTftpSync::remove\(\$this->getHost\(\)\);'
+            . '.{0,200}?if \(!PDODB::afterCommit\(\$work\)\) \{\s*\$work\(\);\s*\}'
+            . '\s*return \$jobsCanceled \? \$this : false;#s',
     ],
     'packages/web/src/Managers/TaskManager.php' => [
         'cancel() hands its tasks to cancelTaskRows()' =>

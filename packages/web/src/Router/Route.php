@@ -662,6 +662,8 @@ class Route extends FOGBase
      * @var array
      */
     public static $sensitiveAlwaysFields = [
+        // The coordinator binds a job to its native task internally.
+        'snapinjob' => ['taskID'],
         // A host's domain-join password, product key and fog-client
         // credentials. Every consumer reads them server-side: the client
         // channel (service/hostname.php) and the Product Keys report
@@ -830,6 +832,7 @@ class Route extends FOGBase
      * @var array
      */
     public static $serverOwnedFields = [
+        'snapinjob' => ['taskID'],
         // How many times the image was captured (#2429). Only TaskQueue::
         // _moveUpload() raises it. A manifest and a verification are tied to
         // it, so a caller choosing it, over the API or by CSV import, would

@@ -131,7 +131,7 @@ $source = file_get_contents(
     dirname(__DIR__) . '/packages/web/src/Items/Task.php'
 );
 $cancelBody = '';
-if (preg_match('#public function cancel\(\).*?\n    \}\n#s', $source, $m)) {
+if (preg_match('#private function _cancelSelected\(\).*?\n    \}\n#s', $source, $m)) {
     $cancelBody = $m[0];
 }
 if ($t->check('Task::cancel() is found', '' !== $cancelBody)) {
@@ -145,7 +145,7 @@ if ($t->check('Task::cancel() is found', '' !== $cancelBody)) {
             // The save is in endOnce() since #3436. A failed one, and a task
             // that had already ended, return before the row.
             '#\$ended = \$this->endOnce\([^;]*;\s*if\s*\(\s*true !== \$ended\s*\)'
-            . '\s*\{\s*return [^;]*;\s*\}.*?TaskLog::recordState\(\$this\);#s',
+            . '\s*\{.*?return \$this;\s*\}.*?TaskLog::recordState\(\$this\);#s',
             $cancelBody
         )
     );
@@ -358,7 +358,7 @@ $manager = file_get_contents(
 );
 $bulkBody = '';
 if (preg_match(
-    '#public function cancel\(\$taskids\).*?\n    \}\n#s',
+    '#private function _cancelSelected\(\$taskids\).*?\n    \}\n#s',
     $manager,
     $m
 )) {

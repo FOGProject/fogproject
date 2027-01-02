@@ -64,34 +64,36 @@ final class TaskConflicts extends FOGBase
         if (!$type->isImagingTask) {
             return $create(null);
         }
-        $busy = self::busy($hostIds, $type, $isGroup);
-        if ($busy) {
-            throw self::conflict($busy, $hostIds, $type);
-        }
-        return $create(static function (callable $write) use ($hostIds, $type, $isGroup): void {
-            $busy = [];
-            $work = static function () use ($hostIds, $type, $isGroup, $write, &$busy): void {
-                self::$DB->transaction(static function () use ($hostIds, $type, $isGroup, $write, &$busy): void {
-                    Host::lockRows($hostIds);
-                    // A plain read: with FOR UPDATE, two creates for hosts without
-                    // a task lock the same gap and then stop each other. It sees
-                    // all that was committed before the host rows were locked,
-                    // because it is the first read of this transaction.
-                    $busy = self::busy($hostIds, $type, $isGroup);
-                    if (!$busy) {
-                        $write();
-                    }
-                });
-            };
-            // The port lock comes before the host rows, as everywhere.
-            if ($type->isMulticast) {
-                MulticastSession::withPortLock($work);
-            } else {
-                $work();
-            }
+        return TaskOrder::withHosts($hostIds, static function () use ($hostIds, $type, $isGroup, $create) {
+            $busy = self::busy($hostIds, $type, $isGroup);
             if ($busy) {
                 throw self::conflict($busy, $hostIds, $type);
             }
+            return $create(static function (callable $write) use ($hostIds, $type, $isGroup): void {
+                $busy = [];
+                $work = static function () use ($hostIds, $type, $isGroup, $write, &$busy): void {
+                    self::$DB->transaction(static function () use ($hostIds, $type, $isGroup, $write, &$busy): void {
+                        Host::lockRows($hostIds);
+                        // A plain read: with FOR UPDATE, two creates for hosts without
+                        // a task lock the same gap and then stop each other. It sees
+                        // all that was committed before the host rows were locked,
+                        // because it is the first read of this transaction.
+                        $busy = self::busy($hostIds, $type, $isGroup);
+                        if (!$busy) {
+                            $write();
+                        }
+                    });
+                };
+                // The port lock comes before the host rows, as everywhere.
+                if ($type->isMulticast) {
+                    MulticastSession::withPortLock($work);
+                } else {
+                    $work();
+                }
+                if ($busy) {
+                    throw self::conflict($busy, $hostIds, $type);
+                }
+            });
         });
     }
 
@@ -252,19 +254,21 @@ final class TaskConflicts extends FOGBase
         // row that changed since (error 1020).
         $hostId = (int)(self::rows('taskID = ' . $id)[0]['hostId'] ?? 0);
         try {
-            $isSame = self::$DB->retryTransaction(static function () use ($id, $hostId, $confirmation, $cancel): bool {
-                Host::lockRows([$hostId]);
-                $current = self::rows('taskID = ' . $id, true)[0] ?? null;
-                if (!$current || !hash_equals(self::revision($current, true), $confirmation) || !self::visible($id)) {
-                    return false;
-                }
-                try {
-                    $cancel();
-                } catch (\Throwable $e) {
-                    // The native cancel reports a deadlock as its own failure.
-                    throw PDODB::lostTransaction() ?? $e;
-                }
-                return true;
+            $isSame = TaskOrder::withHosts([$hostId], static function () use ($id, $hostId, $confirmation, $cancel): bool {
+                return self::$DB->retryTransaction(static function () use ($id, $hostId, $confirmation, $cancel): bool {
+                    Host::lockRows([$hostId]);
+                    $current = self::rows('taskID = ' . $id, true)[0] ?? null;
+                    if (!$current || !hash_equals(self::revision($current, true), $confirmation) || !self::visible($id)) {
+                        return false;
+                    }
+                    try {
+                        $cancel();
+                    } catch (\Throwable $e) {
+                        // The native cancel reports a deadlock as its own failure.
+                        throw PDODB::lostTransaction() ?? $e;
+                    }
+                    return true;
+                });
             });
         } catch (\PDOException $e) {
             if (!PDODB::askedToRestart($e)) {

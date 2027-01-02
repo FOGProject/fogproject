@@ -13,6 +13,8 @@
 
 namespace FOG\Boot;
 
+use FOG\TaskHandling\TaskOrder;
+
 use FOG\Agent\MachineIdentity;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
@@ -1390,7 +1392,7 @@ class IpxeBootMenu extends BootMenuBase
             $this->_bootPxeArchive(is_string($token) ? $token : '');
             return;
         }
-        if (self::$Host->isValid() && self::$Host->get('task')->isValid()) {
+        if (self::$Host->isValid() && TaskOrder::next(self::$Host)->isValid()) {
             $this->getTasking();
             exit();
         }

@@ -143,6 +143,10 @@ $db->pdo = new class($fixtureFor) extends FogFakePdo {
     }
     public function prepare($sql)
     {
+        if (preg_match('/^\s*SELECT\s+(GET_LOCK|RELEASE_LOCK)\(/i', $sql)) {
+            $this->log[] = $sql;
+            return new FogFakeStatement([[1]]);
+        }
         $placement = $this->legacyPlacementStatement($sql);
         if (null !== $placement) {
             return $placement;
@@ -274,7 +278,7 @@ check('cancelSnapins=1: the queued snapin tasks are canceled',
     count(writesTo($updates, 'snapinTasks')) >= 1, $fails, $checks);
 check('cancelSnapins=1: the capture task is inserted',
     count(writesTo($inserts, 'tasks')) >= 1, $fails, $checks);
-check('cancelSnapins=1: the task is not skipped',
+check('cancelSnapins=1: the task is not skipped (' . trim($log) . ')',
     false === strpos($log, 'Skipping scheduled task'), $fails, $checks);
 check('cancelSnapins=1: the run ends with Task started',
     false !== strpos($log, 'Task started for'), $fails, $checks);
@@ -284,7 +288,7 @@ check('cancelSnapins=1: the run ends with Task started',
 $log = runPass(0);
 check('cancelSnapins=0: the task is skipped and logged',
     false !== strpos($log, 'Skipping scheduled task 31'), $fails, $checks);
-check('cancelSnapins=0: the log says why (queued snapins)',
+check('cancelSnapins=0: the log says why (queued snapins) (' . trim($log) . ')',
     false !== strpos($log, 'queued snapins'), $fails, $checks);
 check('cancelSnapins=0: no snapin job is canceled',
     0 === count(writesTo($updates, 'snapinJobs')), $fails, $checks);

@@ -641,6 +641,7 @@ return array(
     'FOG\\TaskHandling\\MaintenanceInventory' => $baseDir . '/src/TaskHandling/MaintenanceInventory.php',
     'FOG\\TaskHandling\\TaskConflicts' => $baseDir . '/src/TaskHandling/TaskConflicts.php',
     'FOG\\TaskHandling\\TaskError' => $baseDir . '/src/TaskHandling/TaskError.php',
+    'FOG\\TaskHandling\\TaskOrder' => $baseDir . '/src/TaskHandling/TaskOrder.php',
     'FOG\\TaskHandling\\TaskQueue' => $baseDir . '/src/TaskHandling/TaskQueue.php',
     'FOG\\TaskHandling\\TaskingElement' => $baseDir . '/src/TaskHandling/TaskingElement.php',
     'FOG\\Util\\ArchiveOperationSnapshot' => $baseDir . '/src/Util/ArchiveOperationSnapshot.php',

@@ -13,15 +13,20 @@
 
 namespace FOG\Agent;
 
+use FOG\TaskHandling\TaskOrder;
+
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
 use FOG\Boot\UbootTftpSync;
 use FOG\Items\Host;
 use FOG\Items\Snapin;
+use FOG\Items\SnapinJob;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\Task;
+use FOG\Items\TaskState;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
 use FOG\Net\ContentToken;
@@ -113,10 +118,11 @@ class Snapins extends FOGBase
      * @param bool   $nodeSource the agent declared NODE_FEATURE, so an entry
      *                           may carry a `source` block
      * @param string $ip         the agent's address, for the site node
+     * @param Task|null $selected the decision already made for this agent response
      *
      * @return array
      */
-    public static function queue(Host $Host, bool $nodeSource = false, string $ip = '')
+    public static function queue(Host $Host, bool $nodeSource = false, string $ip = '', ?Task $selected = null)
     {
         // A deploy queued with snapins creates its snapin job up front, but
         // those snapins are for the system the image puts down. Hand none
@@ -124,12 +130,12 @@ class Snapins extends FOGBase
         // does ('it', SnapinClient::json()). Running them on the old system
         // and closing the last one completed the deploy task before the
         // machine ever PXE booted (#1875).
-        $Task = $Host->get('task');
+        $Task = $selected ?? TaskOrder::next($Host);
         if ($Task->isValid() && !$Task->isSnapinTasking()) {
             return [];
         }
         $SnapinJob = $Host->get('snapinjob');
-        if (!$SnapinJob->isValid()) {
+        if (!TaskOrder::mayHandOffSnapinJob($SnapinJob)) {
             return [];
         }
         $rows = Route::getList(
@@ -532,7 +538,7 @@ class Snapins extends FOGBase
         // the task, the job and the host task as they were.
         $fh = self::openStream($Host, $Snapin);
         $file = (string)$Snapin->get('file');
-        if (false === self::markInProgress($Host, $SnapinTask)) {
+        if (true !== self::markInProgress($Host, $SnapinTask)) {
             // Canceled since the client asked. No file, so it runs nothing.
             fclose($fh);
             self::_fail('no such snapin task', 404);
@@ -550,18 +556,46 @@ class Snapins extends FOGBase
      * @param SnapinTask $SnapinTask the task being fetched
      *
      * @return bool|null true when every save answered success, false when one
-     *                   of the three had ended, null when a save failed
+     *                   of the three had ended, null when waiting or a save failed
      */
     public static function markInProgress(Host $Host, SnapinTask $SnapinTask): ?bool
     {
-        // Only a snapin task is this run's to move; see queue().
-        return (new SnapinTaskManager())->advance(
-            $Host->get('task'),
-            $SnapinTask->getSnapinJob(),
-            self::getProgressState(),
-            $SnapinTask,
-            ['return' => -1, 'details' => _('Pending...')]
-        );
+        $hostID = (int)$Host->get('id');
+        return TaskOrder::withHosts([$hostID], static function () use ($hostID, $SnapinTask): ?bool {
+            $host = new Host($hostID);
+            $job = new SnapinJob((int)$SnapinTask->get('jobID'));
+            if (!$job->isValid()
+                || (int)$job->get('hostID') !== $hostID
+                || !in_array((int)$job->get('stateID'), TaskState::getLiveStates(), true)
+            ) {
+                return false;
+            }
+            $parentID = (int)$job->get('taskID');
+            if ($parentID > 0) {
+                $parent = new Task($parentID);
+                $state = (int)$parent->get('stateID');
+                $deployCompleted = !$parent->isSnapinTasking() && $state === (int)TaskState::getCompleteState();
+                if (!$parent->isValid() || (int)$parent->get('hostID') !== $hostID
+                    || (!$deployCompleted && !in_array($state, TaskState::getLiveStates(), true))
+                ) {
+                    return false;
+                }
+            }
+            $task = TaskOrder::next($host);
+            if (($task->isValid() && !$task->isSnapinTasking())
+                || !TaskOrder::mayHandOffSnapinJob($job)
+                || (int)$host->get('snapinjob')->get('id') !== (int)$job->get('id')
+            ) {
+                return null;
+            }
+            return (new SnapinTaskManager())->advance(
+                TaskOrder::snapinParent($job, $task),
+                $job,
+                self::getProgressState(),
+                $SnapinTask,
+                ['return' => -1, 'details' => _('Pending...')]
+            );
+        });
     }
 
     /**
@@ -906,7 +940,7 @@ class Snapins extends FOGBase
             // Only a snapin task ends with its snapins. Any other task
             // (a deploy) is not this job's to complete; see queue(). A task
             // that another open job needs stays (#3447).
-            $Task = $Host->get('task');
+            $Task = TaskOrder::snapinParent($SnapinJob, $Host->get('task'));
             $hostTasks = (new SnapinTaskManager())->surplusTasks([$SnapinJob->get('id')]);
             $fileHosts = [];
             // An ended task owes its event and log row. The set() is for the
@@ -956,7 +990,7 @@ class Snapins extends FOGBase
         array $fields,
         bool $again = false
     ) {
-        $Task = $Host->get('task');
+        $Task = TaskOrder::snapinParent($SnapinTask->getSnapinJob(), $Host->get('task'));
         $stored = (new SnapinTaskManager())->whileLive(
             (int)$SnapinTask->get('id'),
             $again ? (int)$SnapinTask->get('jobID') : 0,

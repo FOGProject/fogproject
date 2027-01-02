@@ -534,12 +534,12 @@ foreach ($cancelJob as $manager => $cancel) {
     $is("$manager: a cancel of both jobs ends both tasks", [5, 5, 5, 5], $id);
     $is('and the same call ends only the second task of another host', [1, 5, 1, 5], $next);
 
-    // The host takes its task by name, and its job by id.
+    // The older task keeps its job even when the later task sorts first by name.
     $id = $run();
     $second = $addJob($id, 1, 1);
     $addTask($id, 'a first one');
     $cancel([$second]);
-    $is("$manager: the task that the host runs now does not end for a job that waits", [5, 1, 1, 5], $id);
+    $is("$manager: canceling the later job leaves the older task active", [1, 5, 1, 5], $id);
 
     $id = $run();
     $second = $addJob($id, 1, 1);
@@ -644,14 +644,14 @@ foreach ($cancelTask as $class => $cancel) {
     $id = $pair(1);
     $other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $id");
     $cancel($id);
-    $is("$class: a deploy that ends the only job leaves no snapin task without one", [5, 5, 5, 0], $id);
-    $t->check("$class: and that task has its audit row", 1 === count($source("{$id}5")));
+    $is("$class: canceling the deploy preserves the later standalone task and its job", [5, 1, 1, 0], $id);
+    $t->check("$class: the preserved task has no cancellation audit row", [] === $source("{$id}5"));
     $id = $pair();
     $other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $id");
     $cancel($id);
     $is(
-        "$class: a cancel of the deploy task does what it did",
-        'Task' === $class ? [5, 1, 5, 1] : [5, 5, 5, 5],
+        "$class: canceling the deploy ends its own work and preserves the later snapin",
+        [5, 1, 5, 1],
         $id
     );
 }

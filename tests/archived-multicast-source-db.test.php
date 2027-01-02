@@ -492,9 +492,6 @@ $bootHost = new class extends Host {
     public $ignored = false;
     public function get($key = '')
     {
-        if ('task' === $key) {
-            return new Task(304);
-        }
         if ('mac' === $key) {
             return new class ($this->ignored) {
                 /** @var bool */
@@ -521,6 +518,7 @@ $bootHost = new class extends Host {
     }
 };
 $db->exec("INSERT INTO hosts (hostID, hostName, hostImage) VALUES (203, 'booting', 10)");
+$bootHost->set('id', 203);
 $db->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskImageID, taskStateID, taskTypeID, taskStateChangedTime, taskMulticastSessionID)
     VALUES (304, 'booting', 203, 10, 1, 8, NOW(), $recordedID)");
 $db->exec("INSERT INTO multicastSessionsAssoc (msID, tID) VALUES ($recordedID, 304)");
