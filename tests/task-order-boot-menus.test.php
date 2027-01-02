@@ -69,7 +69,7 @@ foreach ($cases as $label => [$queue, $expected, $jobState]) {
         $classFile = dirname(__DIR__) . '/packages/web/src/Boot/' . $menu . '.php';
         $process = proc_open(
             [PHP_BINARY, $renderer, (string)json_encode($scenario), $classFile],
-            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => STDERR],
             $pipes
         );
         if (!is_resource($process)) {
