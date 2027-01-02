@@ -78,6 +78,9 @@ class IejSsh extends WidSsh
             clearstatcache();
             return @stat($args[0]);
         }
+        if ('sftp_realpath' === $func) {
+            return realpath($args[0]);
+        }
         if ('sftp_lstat' === $func && self::fails('lstat', $args[0])) {
             return false;
         }

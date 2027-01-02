@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted, 2027-01-01 (#4248), for 1.10. Steps 1, 2, 3, 5 and 6 are built, step 4 is not. It builds on ADR 0071 (the ID of a store), ADR 0060
+accepted, 2027-01-01 (#4248), for 1.10. All steps are built. It builds on ADR 0071 (the ID of a store), ADR 0060
 (the newest copy is the source) and the storage pools of #3128. Images between independent
 FOG servers are #4485, not this record.
 
@@ -98,12 +98,30 @@ changes is its reason:
 - Between two stores, one node sends. In the source group this is the master. A node that pulls
   over HTTPS still copies for itself, and step 3 covers that path too.
 - Two nodes that are attached to one store do not copy to each other while a live file proves it.
-- A job on the files of a store (a delete, a size, a check, a chunk index) runs once. The master
-  does it when it is attached. If not, the attached and enabled node with the lowest ID does it.
-- When that node is off, another attached node may do the job through its own folder. The job of
-  the node that is off stays in the queue, as in 1.9, until it answers and a live file proves the
-  store. Then it has nothing left to do. A node that **hangs** is not off (ADR 0071), so FOG
-  waits for it.
+- A job on the files of a store runs once. How, for each job:
+  - **Delete.** The queue has a target for each node. The first node that answers deletes the files,
+    and the others find nothing to do. The target of a node that is off stays, as in 1.9. A node that
+    **hangs** is not off (ADR 0071), so FOG waits for it. Each target asks again who uses the files,
+    so a late one deletes nothing that is new.
+  - **Size.** The master is measured. When it does not answer, FOG measures each image through
+    the enabled node of the group with the lowest ID that has it on the same store and answers. This needs no
+    live file: nothing is skipped or deleted, and a folder that cannot be read keeps the last size.
+  - **Check.** The master reads the files. Another node takes its Verified result and its read time,
+    after a live file proves the folder of the image. The proof counts for the version and the folder
+    from before the question only. Without the proof, the node reads the files itself. So does a node
+    on which a check found problems, and one for which a person asks for a check.
+  - **Chunk index.** It is in the store. A node whose folder is proven in this pass leaves the index,
+    and the sweep of that root, to the master.
+- **A node waits for a check that the master still has to do:** 6 hours after a capture or a repair,
+  and 24 hours for the schedule, which reads every image. Then it reads the files itself.
+- **The result of a master counts only while its service checks.** Each pass writes the time of its
+  check of each image. When that is older than a day and one pass, the node reads the files itself.
+  This also ends a wait that a daily schedule would renew for ever.
+- **Only the master is asked.** Two nodes that share a store which their master does not use both
+  read the files, as in 1.9.
+- **A node that pulls nothing may ask for the live file too** (`op=probe`), for an image that it has
+  on the store of the master by the records. It signs with its own key. It gets no manifest, file or
+  index. The master must serve over HTTPS, else the node reads the files itself.
 
 ### What still works when a part is down
 
@@ -154,7 +172,7 @@ Each step ships alone, and leaves a server that works.
 | 1. The store records and the proven attachments | Nothing | this record |
 | 2. The Image Stores page: names, and which nodes reach a store. The API resource | A new page | 1 |
 | 3. Copies skip a node that is attached to the store of the source. Done: the send from the main server and from a storage node, and the pull over HTTPS | Less work on a shared NAS | 1 |
-| 4. Deletes, sizes, checks and chunk indexes run once for each store, also when one of its nodes is off | Less work, and the files of a store are handled while one of its nodes is off | 1 |
+| 4. Deletes, sizes, checks and chunk indexes run once for each store, also when one of its nodes is off. Done: see "The master node" | Less work, and the files of a store are handled while one of its nodes is off | 1 |
 | 5. One minimum of free space for each store. A storage pool that is added on the folder of a store is attached at once, with the same proof | One setting for each disk | 2 |
 | 6. The network for replication | One optional address for each node, and the fallback | none of them |
 

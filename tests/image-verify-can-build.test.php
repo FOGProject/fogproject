@@ -78,6 +78,9 @@ eval(
     . 'class ImageArchiveManager { public function importedWimFile($id, $gen) { return 7 === $id && 3 === $gen ? ["size" => 5, "mtime" => 6] : []; } }'
     . 'class Probe {'
     . '  private $verifiedPlacements = [];'
+    // The check of a node on the store of its master (#4248).
+    . '  private $_ofMaster = [];'
+    . '  private function _masterCheck($node, $id, $gen) { return ["do" => "own", "master" => 0]; }'
     . '  public static $canBuild = null; public static $folder = "/f";'
     . '  public static $throw = null; public static $log = "";'
     . '  public static function outall($s) { self::$log .= $s . "\n"; }'

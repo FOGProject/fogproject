@@ -15,6 +15,7 @@ namespace FOG\Util;
 
 use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
+use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Service\NodeWrites;
 
@@ -160,6 +161,47 @@ final class StorePlaces extends FOGBase
             // The folder itself is the one.
             return 1 === (int)$statement->fetchColumn();
         } catch (\PDOException $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether two nodes have a store in common, in any of their folders.
+     *
+     * @return bool false when the database gives no answer
+     */
+    public static function isOnStoreOf(int $nodeA, int $nodeB): bool
+    {
+        try {
+            $statement = self::$DB->link()->prepare(
+                'SELECT 1 FROM `imageStorePlaces` AS `a` JOIN `imageStorePlaces` AS `b`'
+                . ' ON `b`.`ispAttachedStoreID` = `a`.`ispAttachedStoreID` WHERE `a`.`ispNodeID` = ? AND `b`.`ispNodeID` = ?'
+            );
+            $statement->execute([$nodeA, $nodeB]);
+            return [] !== $statement->fetchAll(\PDO::FETCH_NUM);
+        } catch (\PDOException $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether two nodes have an image in folders that are attached to one
+     * store, each in the storage pool that it uses for the image. It is no
+     * proof for now: see StoreProof.
+     *
+     * @return bool false when FOG cannot tell
+     */
+    public static function isImageShared(int $imageID, int $nodeA, int $nodeB): bool
+    {
+        try {
+            $image = new Image($imageID);
+            $folders = [];
+            foreach ([$nodeA, $nodeB] as $nodeID) {
+                // One machine cannot check a mount of the other.
+                $folders[] = StoragePaths::placement($image, new StorageNode($nodeID), false)['ftppath'];
+            }
+            return self::isAttachedTogether($nodeA, $folders[0], $nodeB, $folders[1]);
+        } catch (\Throwable $e) {
             return false;
         }
     }

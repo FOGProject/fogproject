@@ -466,6 +466,27 @@ abstract class FOGItemScanner extends FOGService
     {
     }
     /**
+     * The nodes to read from when a remote master does not answer, the lowest
+     * ID first. None by default.
+     *
+     * @param \FOG\Items\StorageNode $master The master.
+     *
+     * @return \FOG\Items\StorageNode[]
+     */
+    protected function standIns($master): array
+    {
+        return [];
+    }
+    /**
+     * Whether a node of standIns() has the files of the master for an item.
+     *
+     * @return bool
+     */
+    protected function isOnOneStore($master, $other, $item): bool
+    {
+        return false;
+    }
+    /**
      * Scans everything one remote master's group is primary for.
      *
      * The remote master is another FOG storage node or a NAS with no FOG
@@ -487,6 +508,10 @@ abstract class FOGItemScanner extends FOGService
                 $StorageNode->get('name')
             )
         );
+        $items = self::unscannedItems(
+            $this->_groupItems($StorageNode->get('storagegroupID')),
+            $scanned
+        );
         if (!$StorageNode->sftpConnect(self::$FOGSSH)) {
             $why = self::$FOGSSH->failureText('');
             self::outall(
@@ -498,14 +523,63 @@ abstract class FOGItemScanner extends FOGService
                     )
                 ) . ('' === $why ? '' : ': ' . $why)
             );
+            $this->_scanStandIns($StorageNode, $items);
             return;
         }
-        try {
-            $myStorageGroupID = $StorageNode->get('storagegroupID');
-            $items = self::unscannedItems(
-                $this->_groupItems($myStorageGroupID),
-                $scanned
+        $this->_scanOver($StorageNode, $items);
+    }
+    /**
+     * Reads each item that another node has on the store of a master that does
+     * not answer.
+     *
+     * @param \FOG\Items\StorageNode $master The master.
+     * @param array                  $items  The items of its group.
+     *
+     * @return void
+     */
+    private function _scanStandIns($master, array $items): void
+    {
+        foreach ($this->standIns($master) as $other) {
+            $shared = array_filter($items, function ($Item) use ($master, $other): bool {
+                return $this->isOnOneStore($master, $other, $Item);
+            });
+            if ([] === $shared) {
+                continue;
+            }
+            if (!$other->sftpConnect(self::$FOGSSH)) {
+                $why = self::$FOGSSH->failureText('');
+                self::outall(
+                    sprintf(
+                        ' * %s',
+                        sprintf(_('Cannot connect to %s over SFTP'), $other->get('name'))
+                    ) . ('' === $why ? '' : ': ' . $why)
+                );
+                continue;
+            }
+            self::outall(
+                sprintf(
+                    ' * %s',
+                    sprintf(
+                        _('%s is read for the images that it has on the same image store'),
+                        $other->get('name')
+                    )
+                )
             );
+            $this->_scanOver($other, $shared);
+            $items = array_diff_key($items, $shared);
+        }
+    }
+    /**
+     * Reads items over the open SFTP session of a node, and closes it.
+     *
+     * @param object $reader The node.
+     * @param array  $items  The items.
+     *
+     * @return void
+     */
+    private function _scanOver($reader, array $items): void
+    {
+        try {
             foreach ($items as $Item) {
                 self::outall(
                     sprintf(
@@ -517,7 +591,7 @@ abstract class FOGItemScanner extends FOGService
                     )
                 );
                 try {
-                    $this->updateItemRemote(self::$FOGSSH, $StorageNode, $Item);
+                    $this->updateItemRemote(self::$FOGSSH, $reader, $Item);
                 } catch (\Exception $e) {
                     // Writes nothing: the item keeps its last known value.
                     self::outall(

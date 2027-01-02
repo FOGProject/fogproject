@@ -15,8 +15,10 @@ namespace FOG\Service;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Net\FOGSSH;
+use FOG\Router\Route;
 use FOG\Util\ImageSource;
 use FOG\Util\StoragePaths;
+use FOG\Util\StorePlaces;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -123,6 +125,31 @@ class ImageSize extends FOGItemScanner
     protected function scansRemoteMasters()
     {
         return true;
+    }
+
+    /**
+     * The other enabled nodes of the group: one of them can have the images on
+     * the image store of the master (#4248, ADR 0076).
+     */
+    protected function standIns($master): array
+    {
+        $ids = array_map('intval', (array)Route::getIds(
+            'storagenode',
+            ['storagegroupID' => (int)$master->get('storagegroupID'), 'isEnabled' => 1]
+        ));
+        sort($ids, SORT_NUMERIC);
+        $nodes = [];
+        foreach ($ids as $id) {
+            if ($id !== (int)$master->get('id') && StorePlaces::isOnStoreOf($id, (int)$master->get('id'))) {
+                $nodes[] = new StorageNode($id);
+            }
+        }
+        return $nodes;
+    }
+
+    protected function isOnOneStore($master, $other, $item): bool
+    {
+        return StorePlaces::isImageShared((int)$item->id, (int)$master->get('id'), (int)$other->get('id'));
     }
 
     protected function itemRoot($node, $item): string

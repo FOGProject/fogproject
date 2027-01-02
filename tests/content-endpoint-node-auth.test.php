@@ -173,6 +173,9 @@ $io = [
     'pulls' => function (int $nodeID, int $imageID) use (&$pulls): bool {
         return !empty($pulls[$nodeID . '|' . $imageID]);
     },
+    'shares' => function (int $nodeID, int $masterID, int $imageID) use (&$pulls): bool {
+        return !empty($pulls["$nodeID|$masterID|$imageID"]);
+    },
 ];
 
 $lines = [];
@@ -573,6 +576,14 @@ $t->check('403: op=probe from another address', 403 === $asks([], [], '7', '10.0
 $t->check('403: op=probe from a node of another group', 403 === $asks([], [], '11', '10.0.0.11')['status']);
 $pulls['7|10'] = false;
 $t->check('403: op=probe for an image that the node does not pull', 403 === $asks()['status']);
+$pulls['7|5|10'] = true;
+$t->check('200: op=probe for an image that the node does not pull, but has on the store of the master', $said(true) === $asks());
+foreach (['manifest' => '', 'file' => 'd1.img', 'index' => 'd1.img'] as $op => $path) {
+    $t->check("403: op=$op for that image: the node still does not pull it", 403 === $asks(['op' => $op, 'path' => $path])['status']);
+}
+$t->check('401: op=probe for that image with the shared secret', 401 === $ask($qp)['status']);
+$t->check('403: op=probe for that image from another address', 403 === $asks([], [], '7', '10.0.0.70')['status']);
+$pulls['7|5|10'] = false;
 $pulls['7|10'] = true;
 $t->check('503: op=probe for a pool that cannot be read', 503 === $asks([], ['readPool' => static function (): string {
     throw new \RuntimeException('the pool is off');
