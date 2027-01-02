@@ -76,6 +76,7 @@ const WIDENED = [
     'web/src/Boot/SecureBootState.php' => [1, true, 'routed: hostBoot (FOS Secure Boot state)'],
     'web/src/Net/TaskBootArm.php' => [4, true, 'arm() routed as bootArm; release() runs in fossecrets.php on the main server'],
     'web/src/Boot/IpxeBootMenu.php' => [13, true, 'routed: hostBoot (arch, Secure Boot state), ipxeLog (the iPXE product record), hostMok (the mok-pending stamp), hostIdentity (the two inventory writes). The six createImagePackage() calls and the product key change need an account that only the main server can check: main server only, login-gated, redirected (every chain that leads to them goes to the main server on a node; the check below)'],
+    'web/src/Boot/ClientCapture.php' => [5, false, 'the capture that a person starts in the boot menu: main server only, login-gated, redirected (_capturePost() and the callers of _clientCaptureMenu(); the check below)'],
     'web/src/TaskHandling/TaskingElement.php' => [1, false, 'FOS check-in and error endpoints, main server (web=)'],
     'web/src/TaskHandling/BootToken.php' => [6, true, 'issue() routes as bootToken; issueArchive() creates and logs the hostless archive task on the main server after the authenticated PXE hop'],
     'web/src/TaskHandling/MaintenanceInventory.php' => [4, false, 'admission, proof rotation, grants and terminal readback or expiry are main server only'],
@@ -363,6 +364,7 @@ $mainOnly = [
     '_startPxeArchive' => ['bootPinImage', '_selectPxeDeploy'],
     '_selectPxeDeploy' => ['verifyCreds'],
     '_queueHostlessArchive' => ['_startPxeArchive'],
+    '_clientCaptureMenu' => ['verifyCreds'],
 ];
 preg_match_all('/->\s*createImagePackage\s*\(/', $menuCode, $calls, PREG_OFFSET_CAPTURE);
 if (6 !== count($calls[0])) {
@@ -394,6 +396,9 @@ if (1 !== preg_match('/function _bootChain\(.*?_loginToMain\(\).*?\$\{boot-url\}
     || 3 > preg_match_all('/[\]\)],\n\s+true,\n\s+true\n/', $menuCode)
 ) {
     $fail[] = 'IpxeBootMenu does not send its login chains to the main server on a storage node';
+}
+if (1 !== preg_match('/function _capturePost\(.*?_chainParams\(array_merge\(.*?\], \$params\), true, true\);/s', $menuCode)) {
+    $fail[] = 'IpxeBootMenu::_capturePost() does not send the capture menu to the main server';
 }
 if (false !== strpos($menuCode, 'set it from the main server')) {
     $fail[] = 'IpxeBootMenu::keyset() still refuses on a node: the key hop goes to the main server instead';

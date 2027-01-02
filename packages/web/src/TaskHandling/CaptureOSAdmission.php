@@ -38,7 +38,16 @@ final class CaptureOSAdmission extends FOGBase
         $imageID = (int)$image->get('id');
         return self::$DB->retryTransaction(
             static function () use (
-                $task, $taskID, $imageID, $token, $disk, $sequence, $document, $admit, $menuCapture, $manualOS
+                $task,
+                $taskID,
+                $imageID,
+                $token,
+                $disk,
+                $sequence,
+                $document,
+                $admit,
+                $menuCapture,
+                $manualOS
             ): ?array {
                 if (!(new TaskManager())->lockLive($taskID)) {
                     return null;
@@ -70,7 +79,23 @@ final class CaptureOSAdmission extends FOGBase
                     'configuredOS' => $configuredOS,
                 ];
                 $stored = json_decode((string)$row['taskCaptureOS'], true);
+                // A computer that restarts gets a new report token, and the
+                // old one stops working. The decision of the earlier boot
+                // ends with it, so this boot reports again.
+                if (is_array($stored) && $row['taskReportTokenHash'] !== ($stored['boot'] ?? null)) {
+                    $stored = null;
+                }
+                // An edit of the image does not stop a capture that waits or
+                // runs: the operating system that a person picks stays at the
+                // checkout. But a capture that did not start yet, of an image
+                // with none, needs a decision that found one.
+                if (is_array($stored) && $binding['auto']
+                    && true !== ($stored['auto'] ?? false) && true !== ($stored['admitted'] ?? false)
+                ) {
+                    $stored = null;
+                }
                 if (is_array($stored)) {
+                    unset($binding['auto'], $binding['configuredOS']);
                     foreach ($binding as $key => $value) {
                         if ($value !== ($stored[$key] ?? null)) {
                             return null;
@@ -120,6 +145,25 @@ final class CaptureOSAdmission extends FOGBase
                 return $receipt;
             }
         );
+    }
+
+    /**
+     * Whether the running boot of a task started its capture with a decision.
+     * Its checkout must then prove the disk, also when it does not say that it
+     * has one. The decision of an earlier boot does not count, and neither
+     * does one whose answer never reached FOS.
+     */
+    public static function isBound(int $taskID): bool
+    {
+        $query = self::$DB->link()->prepare('SELECT taskCaptureOS, taskReportTokenHash FROM tasks WHERE taskID = ?');
+        if (false === $query || !$query->execute([$taskID])) {
+            throw new \RuntimeException('Could not read the capture OS admission.');
+        }
+        $row = $query->fetch(\PDO::FETCH_ASSOC);
+        $query->closeCursor();
+        $stored = $row ? json_decode((string)$row['taskCaptureOS'], true) : null;
+        return is_array($stored) && true === ($stored['admitted'] ?? false) && '' !== (string)$row['taskReportTokenHash']
+            && $row['taskReportTokenHash'] === ($stored['boot'] ?? null);
     }
 
     private static function saveReceipt(int $taskID, array $receipt): void

@@ -2245,6 +2245,11 @@ class IpxeBootMenu extends BootMenuBase
     {
         $lines = ['clear username', 'clear password'];
         if ($this->_clientCaptureCompatible() && $this->_initrd === $this->_initrdDefault) {
+            // FOS identifies the disk before any array starts, so the kernel
+            // may not start an old software RAID either.
+            if (!in_array('raid=noautodetect', $args, true)) {
+                $args[] = 'raid=noautodetect';
+            }
             $kernelArgs = self::flattenKernelArgs($args);
             foreach ($this->_kernelLines("$this->_kernel $kernelArgs clientcapture=$taskID") as $line) {
                 $lines[] = $line . ' || goto capturehold';
@@ -5569,7 +5574,7 @@ class IpxeBootMenu extends BootMenuBase
 
     private function _captureImageList(\FOG\Items\User $user): void
     {
-        $lines = ['menu ' . self::_setSafe(_('Capture Image'))];
+        $lines = MenuBackground::current()->titleLines(self::_setSafe(_('Capture Image')));
         foreach ((array)Route::getList('image', ['isEnabled' => 1], 'AND', 'name') as $row) {
             if (ClientCapture::mayUseImage(new Image((int)$row->id), $user)) {
                 $lines[] = 'item ' . (int)$row->id . ' ' . self::_setSafe($row->name);
@@ -5601,7 +5606,7 @@ class IpxeBootMenu extends BootMenuBase
             'echo ' . self::_setSafe(_('Enter a description, or press Enter to leave it blank.')),
             'clear captureDescription',
             'read captureDescription || clear captureDescription',
-            'menu ' . self::_setSafe(_('Storage group')),
+            ...MenuBackground::current()->titleLines(self::_setSafe(_('Storage group'))),
         ];
         foreach ((array)Route::getList('storagegroup', [], 'AND', 'name') as $group) {
             if (Authorization::objectInScope('storagegroup', (int)$group->id, (int)$user->get('id'))) {
@@ -5623,7 +5628,7 @@ class IpxeBootMenu extends BootMenuBase
 
     private function _captureConfirmation(array $details, string $token, string $action, string $label): void
     {
-        $lines = ['menu ' . self::_setSafe(_('Confirm capture'))];
+        $lines = MenuBackground::current()->titleLines(self::_setSafe(_('Confirm capture')));
         foreach ($details as $detail) {
             $lines[] = 'item --gap ' . self::_setSafe($detail);
         }

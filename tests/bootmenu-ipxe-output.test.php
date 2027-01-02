@@ -1627,6 +1627,9 @@ $captureBoot = renderScenario($renderer, $capture, $classFile);
 if (false === strpos($captureBoot, 'clientcapture=1') || false === strpos($captureBoot, 'boot || goto capturehold')) {
     $checkFailures[] = 'menu capture: the confirmed task id and no-local-boot fallback must reach iPXE';
 }
+if (false === strpos($captureBoot, ' raid=noautodetect ')) {
+    $checkFailures[] = 'menu capture: the kernel may not start an old software RAID before the detection';
+}
 $capture['settings']['FOG_CLIENT_CAPTURE_INIT_SHA256'] = str_repeat('0', 64);
 $captureBoot = renderScenario($renderer, $capture, $classFile);
 if (false !== strpos($captureBoot, 'type=up') || false === strpos($captureBoot, 'goto captureleavewait')) {

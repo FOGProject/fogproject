@@ -132,8 +132,9 @@ const PINNED = [
     // Then for the folder before the image path (#4098): it is the one of the
     // master node in the database, and this database has none. With that span
     // put back, both pages gave the pins from before.
-    'image add' => '0d249d75042d9cafc1c682d3e3d4acc1deec48ef:9427:0',
-    'image addModal' => 'e3876996ebbdc207c50a6f3f15066f616f5aa66e:9098:0',
+    // #4496 adds Detect at capture to the native operating system select.
+    'image add' => 'd543c7f7f80feed1bb70675d4229edac3bc7a9b5:9485:0',
+    'image addModal' => 'f793e2d9a3a85211bf0358dcd23a31f7c3a01f43:9156:0',
     'snapin add' => 'af6a3bd2e1b89620cede8fb5f74dfe27308f0c2e:11296:0',
     'snapin addModal' => '330e5abfcfa8d583504139f47390222267c519c7:10964:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),

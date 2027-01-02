@@ -809,7 +809,14 @@ class TaskQueue extends TaskingElement
                     }
                 }
                 $osPhase = (string)self::requestParam('captureos');
-                if ($captureOwner > 0 || $this->Image->detectsOS() || '' !== $osPhase) {
+                // As at the checkout: an image with an operating system needs
+                // no report, also when a person turned the detection on while
+                // this capture waited. A capture from the boot menu always
+                // needs one.
+                if ($captureOwner > 0
+                    || ($this->Image->detectsOS() && (int)$this->Image->get('osID') < 1)
+                    || '' !== $osPhase
+                ) {
                     if (!in_array($osPhase, ['prepare', 'admit', 'choose'], true)
                         || ('choose' === $osPhase && $captureOwner === 0)
                         || $runner !== ImagingEngine::RUNNER_FOS
@@ -3492,7 +3499,12 @@ class TaskQueue extends TaskingElement
         $this->Image->set('generation', $generation);
         $observedOS = $this->captureOS['detected'] ?? null;
         $this->Image->set('detectedOS', null === $observedOS ? null : json_encode($observedOS, JSON_THROW_ON_ERROR));
-        if ($this->captureOS['auto'] ?? false) {
+        // An operating system that a person chose during the capture stays.
+        // Also when a person took the operating system off the image while the
+        // capture ran: the files were captured as that system.
+        if (null !== $this->captureOS && (int)$this->Image->get('osID') < 1
+            && (($this->captureOS['auto'] ?? false) || $this->Image->detectsOS())
+        ) {
             $this->Image->set('osID', $this->captureOS['osID']);
         }
         // NULL: the capture checked in before the upgrade, and its sizes are
@@ -3737,7 +3749,14 @@ class TaskQueue extends TaskingElement
                 $endLanding = $this->_lockLanding();
                 $this->_reloadImage();
                 $menuCapture = ClientCapture::taskReceipt((int)$this->Task->get('id'))['user'] > 0;
-                if ($menuCapture || $this->Image->detectsOS() || 'checkout' === (string)self::requestParam('captureos')) {
+                // An image with an operating system can land without an
+                // admission: a person may have turned the detection on
+                // while this capture ran.
+                if ($menuCapture
+                    || ($this->Image->detectsOS() && (int)$this->Image->get('osID') < 1)
+                    || 'checkout' === (string)self::requestParam('captureos')
+                    || CaptureOSAdmission::isBound((int)$this->Task->get('id'))
+                ) {
                     if ((int)self::requestParam('capturetask') !== (int)$this->Task->get('id')) {
                         throw new \RuntimeException(_('The capture operating system admission belongs to another task.'));
                     }

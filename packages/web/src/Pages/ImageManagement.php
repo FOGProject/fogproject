@@ -729,17 +729,27 @@ class ImageManagement extends FOGPage
         );
     }
     /** Add the capture-time option to the native OS select. */
-    private static function _captureOSChoices(int $id, bool $automatic, $engine, string $extra = ''): string
+    private static function _captureOSChoices(int $id, bool $automatic, $engine, bool $edit = false): string
     {
         $supportsDetection = ImagingEngine::WIM !== $engine;
         $automatic = $supportsDetection && $automatic;
-        $select = (new OSManager())->buildSelectBox($automatic ? 'detect' : $id, '', 'id', '', false, 'id', '', $extra);
-        if (!$supportsDetection || 0 !== strpos($select, '<select ')) {
+        $select = (new OSManager())->buildSelectBox(
+            $automatic ? 'detect' : $id,
+            '',
+            'id',
+            '',
+            false,
+            'id',
+            '',
+            self::fogFieldIf($edit, 'osID')
+        );
+        $openingTagEnd = strpos($select, '>');
+        if (!$supportsDetection || false === $openingTagEnd) {
             return $select;
         }
         $option = '<option value="detect"' . ($automatic ? ' selected' : '') . '>'
             . \Initiator::e(_('Detect at capture')) . '</option>';
-        return substr_replace($select, $option, strpos($select, '>') + 1, 0);
+        return substr_replace($select, $option, $openingTagEnd + 1, 0);
     }
 
     /**
@@ -989,7 +999,7 @@ class ImageManagement extends FOGPage
             $osID,
             null === $postedOS ? $this->obj->detectsOS() : 'detect' === $postedOS,
             $this->obj->get('engine'),
-            self::fogField('osID') . ' ' . self::fogField('detectOS')
+            true
         );
         $path = (
             filter_input(INPUT_POST, 'path') ?:

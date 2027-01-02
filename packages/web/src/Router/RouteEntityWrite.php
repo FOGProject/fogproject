@@ -4199,6 +4199,10 @@ final class RouteEntityWrite extends FOGBase
                     [(int)$value]
                 );
         }
+        if ('image' === $classname && 'osID' === $key) {
+            // V2 can omit this reference for automatic detection; an explicit ID must be valid.
+            return !self::_isReferenceId($value);
+        }
         return is_bool($value)
             && in_array($key, RouteFieldPolicy::_requiredReferenceFields($classname, $classVars), true);
     }

@@ -15,6 +15,7 @@ use FOG\Agent\DirectoryJoin;
 use FOG\Agent\MachineIdentity;
 use FOG\Base\FOGCore;
 use FOG\Boot\BootMenuBase;
+use FOG\Boot\ClientCapture;
 use FOG\Boot\WinpeConfig;
 use FOG\Exception\DeployRefused;
 use FOG\Items\MulticastSession;
@@ -668,6 +669,11 @@ try {
     ) {
         $repFields['fogcaptureos'] = 1;
         $repFields['fogcaptureauto'] = (int)$Image->detectsOS();
+        // A USB boot has no kernel line from the boot menu. With this, a
+        // capture from the boot menu holds after an error there too.
+        if (ClientCapture::taskReceipt((int)$Task->get('id'))['user'] > 0) {
+            $repFields['clientcapture'] = (int)$Task->get('id');
+        }
     }
     // The first IP that boots a task owns its FOS secrets (#2607). A FOS that
     // asked for the report token arms the task here when no boot has armed it

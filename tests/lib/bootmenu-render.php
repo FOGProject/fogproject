@@ -892,6 +892,7 @@ register_shutdown_function(
                     . "use FOG\\Net\\ContentToken;\n"
                     . "use FOG\\Net\\FirmwareCache;\n"
                     . "use FOG\\Net\\ReportToken;\n"
+                    . "use FOG\\Boot\\ClientCapture;\n"
                     . "use FOG\\Net\\TaskBootArm;\n"
                     . "use FOG\\Net\\UploadToken;\n"
                     . "use FOG\\Router\\Route;\n"

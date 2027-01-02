@@ -411,6 +411,39 @@ $t->check('a successful manual recapture stores Windows metadata separately',
     && $windows['edition_id'] === ($manualOS[1]['editionID'] ?? null)
     && 19044 === ($manualOS[1]['build'] ?? null));
 
+// A person edits the image while the capture runs. The capture still lands.
+$id = $add();
+$pdo->exec("UPDATE images SET imageDetectOS = 1, imageOSID = NULL WHERE imageID = $id");
+$edited = ['capturetask' => $id] + $capture;
+$request('checkin', $id, ['captureos' => 'prepare', 'capturereport' => json_encode($detected)] + $edited);
+$request('checkin', $id, ['captureos' => 'admit'] + $edited);
+$pdo->exec("UPDATE images SET imageDetectOS = 0, imageOSID = 9 WHERE imageID = $id");
+$silent = $checkout($id);
+$t->check('a checkout that leaves out its admission does not publish', '##' !== trim($silent['body']) && 4 === $storedOS($id)[2]);
+$landed = $checkout($id, ['captureos' => 'checkout'] + $edited);
+$t->check("an operating system that a person picks during the capture stays ({$landed['body']})",
+    '##' === trim($landed['body']) && 9 === $storedOS($id)[0] && 5 === $storedOS($id)[2]);
+$id = $add();
+$pdo->exec("UPDATE images SET imageDetectOS = 0, imageOSID = 50 WHERE imageID = $id");
+$edited = ['capturetask' => $id] + $capture;
+$request('checkin', $id, ['captureos' => 'prepare', 'capturereport' => json_encode($detected)] + $edited);
+$request('checkin', $id, ['captureos' => 'admit'] + $edited);
+$pdo->exec("UPDATE images SET imageDetectOS = 1, imageOSID = NULL WHERE imageID = $id");
+$landed = $checkout($id, ['captureos' => 'checkout'] + $edited);
+$t->check("a capture whose image lost its system lands with the one it was captured as ({$landed['body']})",
+    '##' === trim($landed['body']) && 50 === $storedOS($id)[0] && 5 === $storedOS($id)[2]);
+$id = $add();
+$pdo->exec("UPDATE images SET imageDetectOS = 1, imageOSID = 50 WHERE imageID = $id");
+$waiting = $request('checkin', $id);
+$t->check("nor does it stop one that waits ({$waiting['body']})", false === strpos($waiting['body'], '##@FAIL'));
+$landed = $checkout($id);
+$t->check("the detection turned on during a plain capture does not lose it ({$landed['body']})",
+    '##' === trim($landed['body']) && 50 === $storedOS($id)[0] && 5 === $storedOS($id)[2]);
+$id = $add();
+$pdo->prepare('UPDATE tasks SET taskCaptureOS = ? WHERE taskID = ?')->execute(['{"boot":"earlier","admitted":true}', $id]);
+$landed = $checkout($id);
+$t->check("the decision of an earlier boot does not stop a plain capture ({$landed['body']})", '##' === trim($landed['body']));
+
 $id = $sized('1500:');
 $pdo->exec('ALTER TABLE `tasks` DROP COLUMN `taskCapturedSize`');
 $got = $checkout($id);
