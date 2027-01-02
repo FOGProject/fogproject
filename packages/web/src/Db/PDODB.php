@@ -1600,6 +1600,10 @@ class PDODB extends DatabaseManager
      * transaction(), run again when askedToRestart() says so, three times at
      * the most (#3437).
      *
+     * It waits a random time before each new run: 20 to 100 ms, then 40 to
+     * 200 ms. Two requests that run again at the same pace can meet again
+     * each time (#4747).
+     *
      * $work must be safe to run from its start: it changes nothing outside
      * the database that a second run would repeat or miss.
      *
@@ -1615,14 +1619,17 @@ class PDODB extends DatabaseManager
     public function retryTransaction(callable $work)
     {
         $runs = self::$_txDepth > 0 ? 1 : 3;
-        while (true) {
+        for ($run = 1;; $run++) {
             try {
                 return $this->transaction($work);
             } catch (\PDOException $e) {
-                if (--$runs < 1 || !self::askedToRestart($e)) {
+                if ($run >= $runs || !self::askedToRestart($e)) {
                     throw $e;
                 }
             }
+            // The rollback let go of the row locks. A GET_LOCK() lock of the
+            // request, such as the one for If-Match, is still held.
+            usleep(random_int(20000 * $run, 100000 * $run));
         }
     }
 
