@@ -183,12 +183,11 @@ foreach (['first' => 'a', 'second' => 'z'] as $place => $name) {
         85 => ['taskStateID' => RUNS, 'taskTypeID' => 1, 'taskHostID' => 2]
     ];
     // what => [the fields, the task of the reply]
-    $byName = 'first' === $place ? 83 : 84;
     foreach ([
         'the number of 83' => [['taskid' => '83'], 83],
         'the number of 84' => [['taskid' => '84'], 84],
-        'no number' => [[], $byName],
-        'an empty number' => [['taskid' => ''], $byName]
+        'no number' => [[], 83],
+        'an empty number' => [['taskid' => ''], 83]
     ] as $what => [$more, $want]) {
         $what = "hostinfo, 83 sorts $place, $what";
         $fresh($tasks);

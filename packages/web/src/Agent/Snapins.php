@@ -21,10 +21,12 @@ use FOG\Boot\FosTlsPin;
 use FOG\Boot\UbootTftpSync;
 use FOG\Items\Host;
 use FOG\Items\Snapin;
+use FOG\Items\SnapinJob;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Items\TaskState;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
 use FOG\Net\ContentToken;
@@ -554,20 +556,37 @@ class Snapins extends FOGBase
      * @param SnapinTask $SnapinTask the task being fetched
      *
      * @return bool|null true when every save answered success, false when one
-     *                   of the three had ended, null when a save failed
+     *                   of the three had ended, null when waiting or a save failed
      */
     public static function markInProgress(Host $Host, SnapinTask $SnapinTask): ?bool
     {
         $hostID = (int)$Host->get('id');
         return TaskOrder::withHosts([$hostID], static function () use ($hostID, $SnapinTask): ?bool {
             $host = new Host($hostID);
-            $task = TaskOrder::next($host);
-            $job = $host->get('snapinjob');
-            if (($task->isValid() && !$task->isSnapinTasking())
-                || !TaskOrder::mayHandOffSnapinJob($job)
-                || (int)$job->get('id') !== (int)$SnapinTask->get('jobID')
+            $job = new SnapinJob((int)$SnapinTask->get('jobID'));
+            if (!$job->isValid()
+                || (int)$job->get('hostID') !== $hostID
+                || !in_array((int)$job->get('stateID'), TaskState::getLiveStates(), true)
             ) {
                 return false;
+            }
+            $parentID = (int)$job->get('taskID');
+            if ($parentID > 0) {
+                $parent = new Task($parentID);
+                $state = (int)$parent->get('stateID');
+                $deployCompleted = !$parent->isSnapinTasking() && $state === (int)TaskState::getCompleteState();
+                if (!$parent->isValid() || (int)$parent->get('hostID') !== $hostID
+                    || (!$deployCompleted && !in_array($state, TaskState::getLiveStates(), true))
+                ) {
+                    return false;
+                }
+            }
+            $task = TaskOrder::next($host);
+            if (($task->isValid() && !$task->isSnapinTasking())
+                || !TaskOrder::mayHandOffSnapinJob($job)
+                || (int)$host->get('snapinjob')->get('id') !== (int)$job->get('id')
+            ) {
+                return null;
             }
             return (new SnapinTaskManager())->advance(
                 TaskOrder::snapinParent($job, $task),

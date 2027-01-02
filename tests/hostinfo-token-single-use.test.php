@@ -120,6 +120,11 @@ class StubTask
     {
         $this->fields = $fields;
     }
+
+    public function isValid(): bool
+    {
+        return true;
+    }
     /**
      * Reads a field.
      *
@@ -235,6 +240,11 @@ class FOGCore
     {
         return 'random-reset-value';
     }
+
+    public static function requestParam($name, $default)
+    {
+        return $default;
+    }
 }
 
 /**
@@ -252,6 +262,14 @@ class TaskingElement
     public static function namedTask($task)
     {
         return $task;
+    }
+}
+
+class TaskOrder
+{
+    public static function next(StubHost $host): StubTask
+    {
+        return $host->get('task');
     }
 }
 
@@ -330,6 +348,7 @@ function run($block, $token, array $row, array $loaded = [])
     // The task was loaded before the consume, with its own Host built from
     // the old row.
     $Task = new StubTask(['host' => new StubHost(FOGCore::$Host->fields)]);
+    FOGCore::$Host->set('task', $Task);
     $GLOBALS['lastTask'] = $Task;
     try {
         eval("namespace HostinfoTokenTest;\n" . $block);

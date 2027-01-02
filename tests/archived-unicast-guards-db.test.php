@@ -31,7 +31,6 @@ use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
-use FOG\Items\TaskType;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentSender;
 use FOG\Net\ContentToken;
@@ -498,34 +497,10 @@ $checks->check("checkIn: a Ready source is checked in (got: $out)", $task->check
 // BootMenuBase::getTasking: the node pinned on the task wins over a node a
 // BOOT_TASK_NEW_SETTINGS listener sets (#3332), and the pinned node must
 // still pass ArchiveUnicast::forTask().
-class ArchiveBootTask extends ArchiveCheckinTask
-{
-    public function isValid()
-    {
-        return true;
-    }
-    public function isSnapinTasking($nums = false)
-    {
-        return false;
-    }
-    public function getTaskType()
-    {
-        return new TaskType(1);
-    }
-    public function getImage()
-    {
-        return new Image(10);
-    }
-}
 class ArchiveBootHost extends Host
 {
-    /** @var ArchiveBootTask the host's task */
-    public $bootTask;
     public function get($key = '')
     {
-        if ('task' === $key) {
-            return $this->bootTask;
-        }
         if ('mac' === $key) {
             return new class {
                 public function isImageIgnored()
@@ -591,10 +566,12 @@ FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
     }
 );
 $db->exec("UPDATE nfsGroupMembers SET ngmHostname = '10.0.0.2' WHERE ngmID = 2");
+$db->exec("INSERT INTO hosts (hostID, hostName, hostImage) VALUES (103, 'archive-boot', 10)");
+$db->exec("INSERT INTO tasks (taskName, taskHostID, taskImageID, taskNFSGroupID, taskNFSMemberID, taskTypeID,
+    taskArchiveGeneration, taskStateID, taskStateChangedTime) VALUES ('archive-boot', 103, 10, 1, 1, 1, 0, 1, NOW())");
 $boot = static function (int $listenerNode) use ($bootListener): ArchiveBootMenu {
     $bootListener->node = $listenerNode;
-    $host = new ArchiveBootHost();
-    $host->bootTask = new ArchiveBootTask();
+    $host = new ArchiveBootHost(103);
     FogTestHarness::setStatic('FOGBase', 'Host', $host);
     FogTestHarness::setStatic('FOGBase', 'remoteaddr', '10.0.0.50');
     $menu = new ArchiveBootMenu();
