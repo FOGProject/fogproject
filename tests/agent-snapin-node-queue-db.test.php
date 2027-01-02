@@ -29,6 +29,15 @@ if (!getenv('FOG_TEST_DSN')) {
 
 require __DIR__ . '/lib/directory-db-connect.php';
 
+// commons/base.inc.php gives PHP 7.4 this function. The test does not load it,
+// and SnapinClient::json() calls the function.
+if (!function_exists('str_starts_with')) {
+    function str_starts_with($haystack, $needle)
+    {
+        return strncmp($haystack, $needle, strlen($needle)) === 0;
+    }
+}
+
 FogTestHarness::boot('agent-snapin-node-queue-db');
 FogTestHarness::fakeDb();
 
