@@ -4703,7 +4703,8 @@ class GroupManagement extends FOGPage
                 'msg' => &$msg,
                 'serverFault' => &$serverFault
             ],
-            $hook
+            $hook,
+            $e ?? null
         );
     }
     /**

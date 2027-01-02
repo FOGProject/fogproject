@@ -250,4 +250,61 @@ foreach ([['group', 1, $group], ['bulk', 1, $bulk], ['group', 8, $group], ['retr
     $t->check("$form type $type works: 201 (got $status " . json_encode($body) . ')', 201 === $status);
 }
 
+// Loading the host form distinguishes a missing type from a failed ID query.
+tffSeed($pdo);
+efdRequest('host', '', []);
+$GLOBALS['sub'] = 'deploy';
+$GLOBALS['type'] = 999;
+$missing = null;
+try {
+    (new TffHostPage())->deploy();
+} catch (EfdSent $sent) {
+    $missing = $sent;
+}
+$t->check(
+    'missing task type preserves HTTP 400 and its existing reference-free refusal',
+    $missing !== null && 400 === $missing->status
+        && 'Task type 999 is missing from this server.' === ($missing->body['error'] ?? null)
+        && !isset($missing->body['instance'])
+);
+
+$GLOBALS['type'] = 1;
+$throwing = \FOG\Db\PDODB::$throwOnQueryError;
+$refusedRead = $refusedPost = null;
+$pdo->exec('RENAME TABLE `taskTypes` TO `tffTaskTypes`');
+try {
+    try {
+        (new TffHostPage())->deploy();
+    } catch (EfdSent $sent) {
+        $refusedRead = $sent;
+    }
+    efdRequest('host', '', ['scheduleType' => 'instant']);
+    $GLOBALS['sub'] = 'deploy';
+    try {
+        (new TffHostPage())->deployPost();
+    } catch (EfdSent $sent) {
+        $refusedPost = $sent;
+    }
+} finally {
+    $pdo->exec('RENAME TABLE `tffTaskTypes` TO `taskTypes`');
+}
+$readBody = $refusedRead->body ?? [];
+$hasId = 1 === preg_match('/^urn:fog:request:[0-9a-f]{32}$/D', (string)($readBody['instance'] ?? ''));
+$t->check(
+    'host form read returns HTTP 400 and a database reference (got ' . json_encode($readBody) . ')',
+    400 === ($refusedRead->status ?? null) && 'server.database' === ($readBody['code'] ?? null) && $hasId
+);
+$t->check(
+    'failed host form read has generic text and restores the query error mode',
+    \FOG\Router\Problem::genericText() === ($readBody['error'] ?? null)
+        && $throwing === \FOG\Db\PDODB::$throwOnQueryError
+);
+
+$t->check(
+    'failed host task type lookup at submission is a referenced 500 without a new task',
+    500 === ($refusedPost->status ?? null) && $plain === ($refusedPost->body['error'] ?? null)
+        && 1 === preg_match('/^urn:fog:request:[0-9a-f]{32}$/D', (string)($refusedPost->body['instance'] ?? ''))
+        && 2 === (int)$pdo->query('SELECT COUNT(*) FROM tasks')->fetchColumn()
+);
+
 $t->finish();

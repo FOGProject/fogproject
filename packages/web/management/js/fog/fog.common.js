@@ -6367,8 +6367,11 @@ $.apiErrorText = function(res) {
   if (own && typeof text === 'string' && res.detail === text && text.indexOf(own) < 0) {
     text = own;
   }
-  if (typeof res.instance === 'string' && res.instance) {
-    text += '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+  if (typeof text === 'string' && typeof res.instance === 'string'
+        && res.instance.length === 48 && /^urn:fog:request:[a-f0-9]{32}$/.test(res.instance)) {
+    var label = $('#errorReferenceText').val();
+    text += '\n' + (typeof label === 'string' && label ? label : 'Reference')
+      + ': ' + res.instance.slice('urn:fog:request:'.length);
   }
   return text;
 };

@@ -21,6 +21,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Base\SmbiosIdentity;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ServerFault;
 use FOG\Items\Bundle;
 use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareModel;
@@ -975,7 +976,7 @@ class HardwareModelManagement extends FOGPage
         } catch (\RuntimeException $e) {
             // An empty list would say that the model has no minimum.
             header('Content-type: application/json');
-            self::sendFail($e, _('Firmware minimums'));
+            self::sendFail(new ServerFault($e->getMessage(), 0, $e), _('Firmware minimums'));
         }
         $names = FirmwareCompliance::deviceNames($this->_minimumDevices());
         $data = [];

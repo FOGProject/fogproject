@@ -1923,12 +1923,12 @@ abstract class FOGBase
              * operator actually needs is the part before the tail: the
              * driver, the SQLSTATE and the message.
              */
-            $line = trim(self::faultText((string) $message));
+            $line = self::_faultLogText((string)$message);
             if ('' === $line) {
                 return;
             }
-            if (strlen($line) > self::FAULT_LINE_MAX) {
-                $line = substr($line, 0, self::FAULT_LINE_MAX) . ' [truncated]';
+            if ('cli' !== PHP_SAPI) {
+                $line = 'request=' . Problem::requestId() . ' ' . $line;
             }
             $stamped = sprintf(
                 '[%s] %s%s',
@@ -2003,10 +2003,12 @@ abstract class FOGBase
             // The end of the log is enough: older lines are older than that.
             $tail = "\n" . @file_get_contents($file, false, null, max(0, $size - 65536));
             // As logFault() writes it, without the quoted values (#4377).
-            $line = trim(self::maskQueryValues((string)preg_replace('#\s+#', ' ', $message)));
-            $end = strrpos($tail, '] ' . $line . PHP_EOL);
-            if (false !== $end && $end >= 20) {
-                $at = \DateTime::createFromFormat('Y-m-d H:i:s', substr($tail, $end - 19, 19), self::niceDate()->getTimezone());
+            $line = self::_faultLogText($message);
+            $prefix = 'cli' === PHP_SAPI ? '' : 'request=[a-f0-9]{32} ';
+            $pattern = '/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] ' . $prefix
+                . preg_quote($line, '/') . '\r?$/m';
+            if (preg_match_all($pattern, $tail, $matches)) {
+                $at = \DateTime::createFromFormat('Y-m-d H:i:s', end($matches[1]), self::niceDate()->getTimezone());
                 if (false !== $at && abs(self::niceDate()->getTimestamp() - $at->getTimestamp()) < $seconds) {
                     return;
                 }
@@ -2071,16 +2073,42 @@ abstract class FOGBase
     public static function faultText(string $message): string
     {
         $raw = self::stripQueryDebug($message);
+        $raw = self::logText($raw);
+        return self::maskQueryValues($raw);
+    }
+
+    /**
+     * Makes one dynamic log field valid UTF-8 and safe to write on one line.
+     *
+     * @param string $text The dynamic field.
+     *
+     * @return string
+     */
+    public static function logText(string $text): string
+    {
+        if (1 !== preg_match('//u', $text)) {
+            $text = (string)json_decode((string)json_encode($text, JSON_INVALID_UTF8_SUBSTITUTE));
+        }
         // One line per fault, so `tail -f` on the fault log is readable and
         // a multi-line message cannot be mistaken for several faults.
-        $flat = preg_replace('#\s+#', ' ', $raw);
-        // Never let a message become an empty one. preg_replace returns
-        // null when it gives up, and a (string) cast of that is '', which
-        // would lose the one record of the fault. The pattern carries no
-        // /u, so it works bytewise and invalid UTF-8 cannot trip it; this
-        // covers whatever else might.
-        // Hidden on the one line, so that a value cannot span two (#4377).
-        return self::maskQueryValues(null === $flat ? $raw : $flat);
+        return preg_replace('/[\p{Cc}\p{Cf}\x{2028}\x{2029} ]+/u', ' ', $text)
+            ?? (string)preg_replace('/[\x00-\x20\x7f]+/', ' ', $text);
+    }
+
+    /**
+     * Formats the message matched by the fault log's duplicate check.
+     *
+     * @param string $message The original fault.
+     *
+     * @return string
+     */
+    private static function _faultLogText(string $message): string
+    {
+        $line = trim(self::faultText($message));
+        if (strlen($line) > self::FAULT_LINE_MAX) {
+            $line = mb_strcut($line, 0, self::FAULT_LINE_MAX, 'UTF-8') . ' [truncated]';
+        }
+        return $line;
     }
     /**
      * The exception for a statement that the database refused.
@@ -2102,7 +2130,7 @@ abstract class FOGBase
         if ($info) {
             $fault->errorInfo = (array)$info;
         }
-        Problem::noteThrown(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $fault->getMessage());
+        Problem::noteThrown(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $fault->getMessage(), 'server.database');
 
         return $fault;
     }

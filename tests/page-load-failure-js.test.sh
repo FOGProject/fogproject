@@ -140,8 +140,8 @@ const answers = [
     ['JSON with an error', { responseJSON: { title: 'Service unavailable', error: 'No list.' } }, ['Service unavailable', 'No list.', 'error']],
     [
         'an internal error',
-        { responseJSON: { title: 'Internal error', error: 'Failed.', code: 'server.internal', instance: 'urn:fog:request:0a1b' } },
-        ['Internal error', 'Failed.\nReference: 0a1b', 'error'],
+        { responseJSON: { title: 'Internal error', error: 'Failed.', code: 'server.internal', instance: 'urn:fog:request:0a1b0a1b0a1b0a1b0a1b0a1b0a1b0a1b' } },
+        ['Internal error', 'Failed.\nReference: 0a1b0a1b0a1b0a1b0a1b0a1b0a1b0a1b', 'error'],
     ],
     ['JSON without one', { responseJSON: {} }, ['Error', generic, 'error']],
     ['HTML', { status: 503, responseText: '<h1>no</h1>' }, ['Error', generic, 'error']],

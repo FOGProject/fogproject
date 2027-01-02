@@ -82,7 +82,7 @@ class Problem
      */
     private static $_logged = [];
     /**
-     * The messages of the 5xx answers that the router threw, as keys.
+     * The status and known problem code of thrown answers, keyed by message.
      *
      * @var array
      */
@@ -263,37 +263,40 @@ class Problem
      *
      * @param int    $status  The status of the answer.
      * @param string $message The message of the exception.
+     * @param string $code    The problem code, when known by the caller.
      *
      * @return void
      */
-    public static function noteThrown(int $status, string $message): void
+    public static function noteThrown(int $status, string $message, string $code = ''): void
     {
-        if ($status >= 500 && 'cli' !== PHP_SAPI) {
-            self::$_thrown[$message] = true;
+        if ($status >= 400 && 'cli' !== PHP_SAPI) {
+            self::$_thrown[$message] = [$status, $code];
         }
     }
     /**
-     * Whether the router threw this message for a 5xx answer.
+     * The status and type associated with a trusted failure message.
      *
      * @param string $message The message of the exception.
      *
-     * @return bool
+     * @return array{int, string}|null
      */
-    public static function isThrownFault(string $message): bool
+    public static function thrownError(string $message): ?array
     {
-        return isset(self::$_thrown[$message]);
+        return self::$_thrown[$message] ?? null;
     }
     /**
      * Writes a text to the server log, when it is not there yet.
      *
-     * @param string $text The full text of the failure.
+     * @param string|\Throwable $failure The failure.
+     * @param string            $context The operation that failed.
      *
      * @return void
      */
-    public static function logOnce(string $text): void
+    public static function logOnce($failure, string $context = ''): void
     {
+        $text = $failure instanceof \Throwable ? $failure->getMessage() : $failure;
         if (!isset(self::$_logged[$text])) {
-            self::logInternal($text);
+            self::logInternal($failure, $context);
         }
     }
     /**
@@ -308,22 +311,22 @@ class Problem
         self::$_saveNote = $text;
     }
     /**
-     * Writes the cause of a failed save that is not in the log yet, and says
-     * whether the log has a cause under the ID of this request.
+     * Writes the pending failed save to PHP's log, and consumes the note.
      *
-     * The cause of a failed save goes to the log here, and not when the save
-     * fails: a page or a daemon can handle that failure. It is written also
-     * when the log has an older entry, which is not the cause.
+     * The original write is already in the fault log. Mirror its cause in
+     * PHP's log when the failed save is used in a page response.
      *
      * @return bool
      */
     public static function logCause(): bool
     {
-        if ('' !== self::$_saveNote) {
-            self::logInternal(self::$_saveNote, 'save');
+        if ('' === self::$_saveNote) {
+            return false;
         }
-
-        return [] !== self::$_logged;
+        $cause = self::$_saveNote;
+        self::$_saveNote = '';
+        self::logInternal($cause, 'save');
+        return true;
     }
     /**
      * Reads a request header from the server table.
@@ -483,31 +486,29 @@ class Problem
         if ('cli' === PHP_SAPI) {
             self::$_requestId = null;
         }
-        // This entry is newer than a failed save, so it is the cause.
-        self::$_saveNote = '';
         self::$_logged[$what instanceof \Throwable ? $what->getMessage() : (string)$what] = true;
-        $method = self::_server('REQUEST_METHOD');
-        $path = (string)strtok(self::_server('REQUEST_URI'), '?');
+        $method = \FOG\Base\FOGBase::logText(self::_server('REQUEST_METHOD'));
+        $path = \FOG\Base\FOGBase::logText((string)strtok(self::_server('REQUEST_URI'), '?'));
         $line = sprintf(
             'FOG API %s %s %s: %s',
             self::logIds(),
             $method,
             $path,
-            '' !== $context ? $context . ': ' : ''
+            '' !== $context ? \FOG\Base\FOGBase::logText($context) . ': ' : ''
         );
         if ($what instanceof \Throwable) {
             $line .= sprintf(
                 '%s: %s at %s:%d' . "\n" . '%s',
                 // Log text, so the short name (ADR 0013); the file and line
                 // that follow say where it came from.
-                \FOG\Base\FOGBase::shortName($what),
-                $what->getMessage(),
-                $what->getFile(),
+                \FOG\Base\FOGBase::logText(\FOG\Base\FOGBase::shortName($what)),
+                \FOG\Base\FOGBase::faultText($what->getMessage()),
+                \FOG\Base\FOGBase::logText($what->getFile()),
                 $what->getLine(),
                 self::_traceWithoutArguments($what)
             );
         } else {
-            $line .= (string)$what;
+            $line .= \FOG\Base\FOGBase::faultText((string)$what);
         }
         error_log($line);
     }
@@ -532,11 +533,11 @@ class Problem
                 '#%d %s: %s%s%s()',
                 $i,
                 isset($frame['file'])
-                    ? $frame['file'] . '(' . (int)($frame['line'] ?? 0) . ')'
+                    ? \FOG\Base\FOGBase::logText($frame['file']) . '(' . (int)($frame['line'] ?? 0) . ')'
                     : '[internal function]',
-                (string)($frame['class'] ?? ''),
+                \FOG\Base\FOGBase::logText((string)($frame['class'] ?? '')),
                 (string)($frame['type'] ?? ''),
-                $frame['function']
+                \FOG\Base\FOGBase::logText($frame['function'])
             );
         }
         $lines[] = '#' . count($lines) . ' {main}';

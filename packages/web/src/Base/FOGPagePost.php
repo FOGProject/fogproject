@@ -39,7 +39,9 @@ use FOG\Items\User;
 use FOG\Items\UserGroup;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
+use FOG\Router\ProblemCode;
 use FOG\Router\Route;
+use FOG\Router\RouteProblem;
 use FOG\Util\FOGCron;
 use FOG\Util\StoragePools;
 
@@ -80,6 +82,10 @@ trait FOGPagePost
         if (HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode()) {
             return HTTPResponseCodes::HTTP_FORBIDDEN;
         }
+        $status = (int)$e->getCode();
+        if (!$serverFault && in_array($status, [502, 503], true)) {
+            return $status;
+        }
 
         return $serverFault ?
             HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
@@ -101,15 +107,18 @@ trait FOGPagePost
      */
     protected static function pageWriteFault(\Exception $e, string $text, string $label): \Exception
     {
-        $message = $e->getMessage();
-        $database = !$e instanceof DuplicateKey
-            && ($e instanceof \PDOException
-            || false !== strpos($message, 'SQLSTATE')
-            || false !== strpos($message, '"code":"server.'));
-        if (!$database) {
+        if ($e instanceof ServerFault) {
             return $e;
         }
-        Problem::logInternal(self::faultText($message), $label);
+        $router = self::_routerError($e->getMessage(), $e);
+        if (null !== $router && '' === $router[1]) {
+            return $e;
+        }
+        $cause = self::_databaseCause($e);
+        if (null === $cause && null === $router) {
+            return $e;
+        }
+        Problem::logOnce(($cause ?? $e)->getMessage(), $label);
 
         return new ServerFault($text, 0, $e);
     }
@@ -484,7 +493,7 @@ trait FOGPagePost
     protected static function jsonSend($code, $body)
     {
         if ($code >= 400) {
-            $body = self::_withReference($body, (int)$code);
+            $body = self::formatErrorResponse((string)$body, (int)$code);
         }
         http_response_code($code);
         echo $body;
@@ -492,58 +501,83 @@ trait FOGPagePost
     }
 
     /**
-     * Adds the reference that the generic error text asks the user to quote
-     * (#4543), and puts the sentence in place of a router error (#4556). A 500
-     * with a text of the page gets it too, when the log has the cause (#4627).
-     * Every other body is returned as it is.
+     * Formats a web error before sending it or saving its idempotent answer.
      *
-     * @param string $body   The response body (already JSON-encoded).
-     * @param int    $status The HTTP status of the answer.
+     * @param string          $body   The response body (already JSON-encoded).
+     * @param int             $status The HTTP status of the answer.
+     * @param \Throwable|null $cause  The failure caught by the page.
      *
      * @return string
      */
-    private static function _withReference($body, int $status)
+    public static function formatErrorResponse(string $body, int $status, ?\Throwable $cause = null): string
     {
-        $payload = json_decode((string)$body, true);
+        $payload = json_decode($body, true);
         if (!is_array($payload) || !is_string($payload['error'] ?? null)) {
             return $body;
         }
-        $code = 'server.internal';
-        $router = self::_routerError($payload['error']);
-        if (null !== $router) {
-            list($payload['error'], $code) = $router;
-            if ('' === $code) {
-                return json_encode($payload);
-            }
-        } elseif (isset($payload['instance'])
-            || (Problem::genericText() !== $payload['error'] && !self::_logPageCause($payload['error'], $status))
+        if (isset($payload['instance'])
+            || false !== strpos($payload['error'], _('Reference') . ': ' . Problem::requestId())
         ) {
             return $body;
         }
-
-        return json_encode(
-            $payload + [
-                'code' => $code,
-                'instance' => Problem::instance()
-            ]
-        );
+        $error = $payload['error'];
+        list($sentence, $code) = self::_pageError($error, $status, $cause);
+        if ('' === $code && $sentence === $error) {
+            return $body;
+        }
+        $payload['error'] = $sentence;
+        if ('' !== $code) {
+            $payload['code'] = $code;
+            $payload['instance'] = Problem::instance();
+        }
+        return (string)json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     /**
-     * Writes the cause of a 500 with a text of the page, and says whether the
-     * text gets the reference. It does not when the log has no cause, or when
-     * the text has the reference already, as errorSentence() gives it.
+     * Classifies the same error for HTML and JSON responses.
      *
-     * @param string $error  The text of the page.
-     * @param int    $status The HTTP status of the answer.
+     * @param string          $error  The text of the page.
+     * @param int             $status The HTTP status of the answer.
+     * @param \Throwable|null $cause  The failure caught by the page.
      *
-     * @return bool
+     * @return array{string, string}
      */
-    private static function _logPageCause(string $error, int $status): bool
+    private static function _pageError(string $error, int $status, ?\Throwable $cause): array
     {
-        return HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $status
-            && false === strpos($error, Problem::requestId())
-            && Problem::logCause();
+        $router = self::_routerError($error, $cause);
+        if (null !== $router) {
+            return [$router[0], $router[1]];
+        }
+        if (in_array($status, [401, 403, 404, 409], true)) {
+            return [$error, ''];
+        }
+        if (null !== $cause && !$cause instanceof DuplicateKey) {
+            $database = self::_databaseCause($cause);
+            if (null !== $database) {
+                Problem::logOnce($database, 'page');
+                $safe = $error !== $database->getMessage()
+                    && ($cause instanceof ServerFault || $error !== $cause->getMessage());
+                $code = 500 === $status ? 'server.internal' : 'server.database';
+                return [$safe ? $error : Problem::genericText(), $code];
+            }
+            if ($cause instanceof \Error) {
+                Problem::logOnce($cause, 'page');
+                return [Problem::genericText(), 'server.internal'];
+            }
+            $router = self::_routerError($cause->getMessage(), $cause);
+            if (null !== $router) {
+                return [$error, $router[1]];
+            }
+            if ($cause instanceof ServerFault || HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $status) {
+                Problem::logOnce($cause, 'page');
+                Problem::logCause();
+                return [$error, 'server.internal'];
+            }
+        }
+        if (HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $status && Problem::logCause()) {
+            return [$error, 'server.internal'];
+        }
+        return [$error, ''];
     }
 
     /**
@@ -551,30 +585,42 @@ trait FOGPagePost
      * router. Its message is the JSON body of the answer, not a sentence
      * (ADR 0011).
      *
-     * A refusal keeps its sentence. A failure is a 5xx, or has a server.* code
-     * with any status. Its text can name a file or a host, so it goes to the
-     * log, and the generic text takes its place.
+     * Only a message recorded by the router supplies its status and code.
+     * Raw peer and temporary failure details are replaced with safe text.
      *
-     * @param string $message The message of the exception.
+     * @param string          $message The message of the exception.
+     * @param \Throwable|null $cause   The exception, when still available.
      *
-     * @return string[]|null [sentence, the server.* code or '' for a refusal],
-     *                       or null when the router did not make the message.
+     * @return array{string, string, int}|null Sentence, local fault code, status.
      */
-    private static function _routerError($message)
+    private static function _routerError($message, ?\Throwable $cause = null)
     {
+        $thrown = $cause instanceof RouteProblem && $message === $cause->getMessage()
+            ? [(int)$cause->getCode(), '']
+            : Problem::thrownError($message);
+        if (null === $thrown) {
+            return null;
+        }
+        list($status, $code) = $thrown;
         $body = json_decode($message, true);
         $isBody = is_array($body) && is_string($body['error'] ?? null);
-        $code = $isBody ? (string)($body['code'] ?? '') : '';
-        $isServer = 0 === strpos($code, 'server.');
-        if ($isServer || Problem::isThrownFault($message)) {
+        if ('' === $code && $isBody && is_string($body['code'] ?? null)) {
+            $code = $body['code'];
+        }
+        if (502 === $status || 503 === $status) {
+            Problem::logOnce($message);
+            $registered = ProblemCode::lookup($code);
+            $text = 502 === $status ? _('Server unreachable.') : _('Service unavailable');
+            return [null !== $registered && $status === $registered[0] ? $registered[1] : $text, '', $status];
+        }
+        if ($status >= 500 || in_array($code, ['server.internal', 'server.database'], true)) {
             if (!$isBody || Problem::genericText() !== $body['error']) {
                 Problem::logOnce($message);
             }
-
-            return [Problem::genericText(), $isServer ? $code : 'server.internal'];
+            $database = 'server.database' === $code || self::_driverMessage($message);
+            return [Problem::genericText(), $database ? 'server.database' : 'server.internal', $status];
         }
-
-        return $isBody ? [$body['error'], ''] : null;
+        return [$isBody ? $body['error'] : $message, '', $status];
     }
 
     /**
@@ -590,16 +636,14 @@ trait FOGPagePost
      */
     public static function errorSentence(\Throwable $e): string
     {
-        if ($e instanceof \PDOException || $e instanceof \Error) {
-            Problem::logInternal($e, 'errorSentence');
-        } else {
-            list($sentence, $code) = self::_routerError($e->getMessage()) ?? [$e->getMessage(), ''];
-            if ('' === $code) {
-                return $sentence;
+        list($sentence, $code) = self::_pageError($e->getMessage(), (int)$e->getCode(), $e);
+        if ('' !== $code) {
+            if (!$e instanceof ServerFault) {
+                $sentence = Problem::genericText();
             }
+            $sentence .= ' ' . _('Reference') . ': ' . Problem::requestId();
         }
-
-        return Problem::genericText() . ' ' . _('Reference') . ': ' . Problem::requestId();
+        return $sentence;
     }
 
     /**
@@ -625,11 +669,19 @@ trait FOGPagePost
             continue;
         }
         header_remove('Content-Disposition');
-        $code = (int)$e->getCode();
-        list($error, $problem) = self::_routerError($e->getMessage()) ?? ['', 'server.internal'];
-        if ('' !== $problem || $code < 400 || $code > 499) {
-            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-            $error = Problem::genericText();
+        $router = self::_routerError($e->getMessage(), $e);
+        $status = (int)$e->getCode();
+        if (null !== $router && '' === $router[1]) {
+            list($error, $problem, $status) = $router;
+        } elseif (in_array($status, [502, 503], true) && !$e instanceof ServerFault
+            && null === self::_databaseCause($e)
+        ) {
+            $error = 502 === $status ? _('Server unreachable.') : _('Service unavailable');
+            $problem = '';
+        } else {
+            $status = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            list($error) = self::_pageError(Problem::genericText(), $status, $e);
+            $problem = 'server.internal';
         }
         try {
             if (self::$DB instanceof PDODB) {
@@ -640,16 +692,28 @@ trait FOGPagePost
             // The database can be the fault, and the user still gets an answer.
             Problem::logInternal($second, 'uncaught, audit');
         }
+        if (503 === $status && $e instanceof RouteProblem) {
+            foreach ($e->headers() as $header) {
+                if (0 === stripos($header, 'Retry-After: ')) {
+                    header($header);
+                }
+            }
+        }
         // A script asked, also the one that loads a page into the shell.
+        http_response_code($status);
         if ('' !== (string)self::$httpreqwith) {
             header('Content-Type: application/json');
-            self::jsonSend($code, (string)json_encode(['error' => $error, 'title' => _('Error')]));
+            echo json_encode(
+                ['error' => $error, 'title' => _('Error')]
+                + ('' !== $problem ? ['code' => $problem, 'instance' => Problem::instance()] : []),
+                JSON_INVALID_UTF8_SUBSTITUTE
+            );
+            exit;
         }
-        http_response_code($code);
         header('Content-Type: text/html; charset=utf-8');
         echo '<!DOCTYPE html><html><head><title>' . \Initiator::e(_('Error')) . '</title></head><body><p>'
             . \Initiator::e($error) . '</p>';
-        if (HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $code) {
+        if ('' !== $problem) {
             echo '<p>' . \Initiator::e(_('Reference')) . ': ' . Problem::requestId() . '</p>';
         }
         echo '</body></html>';
@@ -670,7 +734,40 @@ trait FOGPagePost
     protected static function isDatabaseError(\Throwable $e): bool
     {
         return $e instanceof \PDOException
-            || false !== strpos($e->getMessage(), 'SQLSTATE');
+            || self::_driverMessage($e->getMessage());
+    }
+
+    /**
+     * Recognizes raw driver text from a legacy caller or plugin.
+     *
+     * @param string $message Error text.
+     *
+     * @return bool
+     */
+    private static function _driverMessage(string $message): bool
+    {
+        return 1 === preg_match('/^(?:Failed to query: Error:\s*)?SQLSTATE\[[A-Z0-9]{5}\]/', $message);
+    }
+
+    /**
+     * Finds the database exception carried by a page or operation error.
+     *
+     * @param \Throwable $e The failure caught by the page.
+     *
+     * @return \Throwable|null
+     */
+    private static function _databaseCause(\Throwable $e): ?\Throwable
+    {
+        do {
+            if ($e instanceof DuplicateKey || in_array((int)$e->getCode(), [401, 403, 404, 409], true)) {
+                return null;
+            }
+            if (self::isDatabaseError($e)) {
+                return $e;
+            }
+            $e = $e->getPrevious();
+        } while (null !== $e);
+        return null;
     }
 
     /**
@@ -704,16 +801,14 @@ trait FOGPagePost
         // The text of a database error holds the statement. It goes to the
         // fault log and the audit row; the page gets a plain phrase (#3490).
         $error = $e->getMessage();
-        if (self::isDatabaseError($e)) {
-            self::logFault($title . ': ' . $error);
-            // The reference of the answer finds this entry (#4630).
-            Problem::logInternal(self::faultText($error), 'sendFail');
+        $database = self::_databaseCause($e);
+        if (null !== $database && !$e instanceof ServerFault) {
+            self::logFault($title . ': ' . $database->getMessage());
+            Problem::logInternal($database->getMessage(), 'sendFail');
             $error = _('The database reported an error. The fault log has the details.');
         }
-        static::jsonSend(
-            $code,
-            (string)json_encode(['error' => $error, 'title' => $title])
-        );
+        $body = (string)json_encode(['error' => $error, 'title' => $title], JSON_INVALID_UTF8_SUBSTITUTE);
+        static::jsonSend($code, self::formatErrorResponse($body, $code, $e));
     }
     /**
      * The minimum of free space that was posted from minFreeInput(), in bytes.
@@ -816,16 +911,20 @@ trait FOGPagePost
      * is passed by value, so $args['code']/$args['msg'] resolve to the
      * caller's $code/$msg exactly as the inline code did.
      *
-     * @param array  $args The by-reference hook argument array; must
-     *                      contain 'code' and 'msg' keys.
-     * @param string $hook The hook event name to fire.
+     * @param array           $args  The by-reference hook argument array.
+     * @param string          $hook  The hook event name to fire.
+     * @param \Throwable|null $cause The failure caught by the page.
      *
      * @return void
      */
-    protected function jsonHookResponse(array $args, $hook)
+    protected function jsonHookResponse(array $args, $hook, ?\Throwable $cause = null)
     {
         self::$HookManager->processEvent($hook, $args);
-        $this->jsonSend($args['code'], $args['msg']);
+        $body = $args['msg'];
+        if (null !== $cause && $args['code'] >= 400) {
+            $body = self::formatErrorResponse((string)$body, (int)$args['code'], $cause);
+        }
+        $this->jsonSend($args['code'], $body);
     }
 
     /**
@@ -926,6 +1025,9 @@ trait FOGPagePost
         // today, but that is a snapshot, and a caller that stopped receiving
         // the created object would fail in a confusing place.
         $msg = self::attachCreatedObject($msg, $Entity);
+        if ($code >= 400 && isset($e)) {
+            $msg = self::formatErrorResponse((string)$msg, $code, $e);
+        }
         $this->jsonSend($code, $msg);
     }
     /**
@@ -1125,6 +1227,12 @@ trait FOGPagePost
                 $decoded + $reveal,
                 JSON_INVALID_UTF8_SUBSTITUTE
             );
+        }
+        // The build may already have reported a handled failure, for example
+        // the recovery details of a staged snapin upload. Only pass a typed
+        // cause through this catch. jsonSend() still handles a pending write.
+        if ($code >= 400 && isset($e) && ($e instanceof ServerFault || $e instanceof RouteProblem)) {
+            $msg = self::formatErrorResponse((string)$msg, $code, $e);
         }
         $this->jsonSend($code, $msg);
     }
@@ -1579,7 +1687,7 @@ trait FOGPagePost
                 Problem::logInternal($e, 'siteTabPost');
                 throw new ServerFault(Problem::genericText(), 0, $e);
             }
-            $router = self::_routerError($e->getMessage());
+            $router = self::_routerError($e->getMessage(), $e);
             if (null !== $router) {
                 $class = '' !== $router[1] ? ServerFault::class : \Exception::class;
                 throw new $class($router[0], 0, $e);

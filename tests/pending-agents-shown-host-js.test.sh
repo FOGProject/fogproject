@@ -178,11 +178,11 @@ check('an old answer is dropped, and an error shows', ['It failed', true], [body
 // The check of the person's sites answers before the page, with the reference
 // in a field of its own (#4567). The page's own text has it already.
 $('#selectHost').trigger('click');
-answer({}, { error: 'It failed', code: 'server.internal', instance: 'urn:fog:request:0123abcd' });
-check('an internal failure shows its reference', 'It failed\nReference: 0123abcd', body.text());
+answer({}, { error: 'It failed', code: 'server.internal', instance: 'urn:fog:request:0123abcd0123abcd0123abcd0123abcd' });
+check('an internal failure shows its reference', 'It failed\nReference: 0123abcd0123abcd0123abcd0123abcd', body.text());
 $('#selectHost').trigger('click');
-answer({}, { error: 'It failed\nReference: 0123abcd' });
-check('a text with the reference shows it once', 'It failed\nReference: 0123abcd', body.text());
+answer({}, { error: 'It failed\nReference: 0123abcd0123abcd0123abcd0123abcd' });
+check('a text with the reference shows it once', 'It failed\nReference: 0123abcd0123abcd0123abcd0123abcd', body.text());
 
 // Allow Again submits the batch the dialog showed, with the version of each
 // denial, and treats all request fields as text.

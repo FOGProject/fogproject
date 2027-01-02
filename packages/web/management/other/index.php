@@ -542,6 +542,7 @@ $apiBase = '/' . ($apiBase === '' ? '' : $apiBase . '/');
                 // internal error text of an API answer (#4556).
 ?>
                 <?= FOGPage::makeInput('internalErrorText', 'internalErrorText', '', 'hidden', 'internalErrorText', Problem::genericText()); ?>
+                <?= FOGPage::makeInput('errorReferenceText', 'errorReferenceText', '', 'hidden', 'errorReferenceText', _('Reference')); ?>
                 <?php
                 // Display-timezone picker. Lives in the shell rather than on a
                 // page of its own because every signed-in user must be able to

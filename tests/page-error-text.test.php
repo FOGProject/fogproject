@@ -13,6 +13,8 @@
 
 use FOG\Router\Problem;
 use FOG\Router\Route;
+use FOG\Router\RouteProblem;
+use FOG\Base\FOGBase;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/problem-cgi.php';
@@ -58,6 +60,15 @@ function refusedStatement($what)
 }
 
 if (isset($_GET['case'])) {
+    if ('correlated write' === $_GET['case'] && '1' === getenv('PROBE_FILE')) {
+        register_shutdown_function(static function () {
+            // Read the original records before the harness removes its directory.
+            $lines = file(FOG_LOG_DIR . '/' . FOGBase::FAULT_LOG_SUBDIR . '/faults-web.log', FILE_IGNORE_NEW_LINES);
+            foreach ($lines ?: [] as $line) {
+                error_log('Fault file ' . $line);
+            }
+        });
+    }
     FogTestHarness::boot('page-error-text-child');
     require_once __DIR__ . '/lib/problem-server-shim.php';
     FogTestHarness::fakeDb();
@@ -82,6 +93,25 @@ if (isset($_GET['case'])) {
                 'sendFail',
                 [new \FOG\Exception\ServerFault(Problem::genericText()), 'Save Failed']
             );
+            break;
+        case 'same router text':
+            $busy = new RouteProblem(503, 'shared diagnostic');
+            Problem::noteThrown(500, 'shared diagnostic');
+            echo \FOG\Base\FOGPage::errorSentence($busy);
+            break;
+        case 'correlated write':
+            $marker = (string)getenv('PROBE_MARKER');
+            $dir = FOG_LOG_DIR . '/' . FOGBase::FAULT_LOG_SUBDIR;
+            if ('1' === getenv('PROBE_FILE')) {
+                mkdir($dir, 0700, true);
+            }
+            FOGBase::logFault('Earlier operation');
+            FOGBase::logFault("Write $marker\r\n\t\0\x1b\x7f\xff request=ffffffffffffffffffffffffffffffff");
+            FOGBase::logFault('Cleanup operation');
+            FogTestHarness::callStatic('FOGPage', 'sendFail', [
+                new \FOG\Exception\ServerFault('Host update failed!', 400, new \PDOException("SQLSTATE[45000] $marker")),
+                'Save Failed'
+            ]);
             break;
         case 'a page catch':
         case 'no page catch':
@@ -109,6 +139,8 @@ if (isset($_GET['case'])) {
                         case 'plain text':
                             Route::sendResponse(503, 'ssh 192.0.2.9: refused');
                             break;
+                        case 'busy':
+                            throw RouteProblem::coded(503, 'server.busy', 'internal lock', ['Retry-After: 1']);
                         case 'batch':
                         case 'resolver':
                         case 'wake':
@@ -146,6 +178,7 @@ if (isset($_GET['case'])) {
                     }
                 });
             };
+            ob_start();
             echo 'the start of a page';
             ob_start();
             echo 'and a card';
@@ -293,7 +326,7 @@ $found = ['Quote the reference' => [], 'Give the reference to' => [], '$apiReque
 $routes = $inScripts = $noReference = [];
 $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($web, \FilesystemIterator::SKIP_DOTS));
 foreach ($files as $file) {
-    $path = substr((string)$file, strlen($web) + 1);
+    $path = str_replace('\\', '/', substr((string)$file, strlen($web) + 1));
     if (0 === strpos($path, 'vendor/') || 0 === strpos($path, 'lib/plugins/')) {
         continue;
     }
@@ -425,8 +458,8 @@ $t->check(
     ['error' => 'No <b>such</b> image.', 'title' => 'Fail'] === json_decode($got['body'], true)
 );
 
-// Every 5xx of the router, also one that has no server.* code.
-foreach (['no code', 'another code', 'plain text'] as $fail) {
+// A 500 without a problem code is still an internal error.
+foreach (['no code'] as $fail) {
     $got = problemCgi(__FILE__, 'a page catch', ['PROBE_FAIL' => $fail]);
     $t->check(
         "a page catch of a 5xx, $fail: the generic text and the reference, got {$got['body']}",
@@ -437,13 +470,58 @@ foreach (['no code', 'another code', 'plain text'] as $fail) {
         $inLog($got) && false !== strpos($got['log'], 'ssh 192.0.2.9: refused')
     );
 }
+foreach (['another code' => [502, 'Server unreachable.'], 'plain text' => [503, 'Service unavailable']] as $fail => [$status, $text]) {
+    $got = problemCgi(__FILE__, 'a page catch', ['PROBE_FAIL' => $fail]);
+    $t->check("$status through a catch keeps a safe sentence", 400 === $got['status']
+        && ['error' => $text, 'title' => 'Fail'] === json_decode($got['body'], true));
+    $got = problemCgi(__FILE__, 'no page catch', [
+        'PROBE_FAIL' => $fail, 'PROBE_NODE' => 'host', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'
+    ]);
+    $t->check("$status through the uncaught handler keeps its status and safe sentence", $status === $got['status']
+        && ['error' => $text, 'title' => 'Error'] === json_decode($got['body'], true));
+}
+$got = problemCgi(__FILE__, 'no page catch', [
+    'PROBE_FAIL' => 'busy', 'PROBE_NODE' => 'host', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'
+]);
+$t->check('an uncaught busy answer keeps its Retry-After header and omits the lock detail', 503 === $got['status']
+    && '1' === ($got['headers']['retry-after'] ?? null)
+    && ['error' => 'The server is busy', 'title' => 'Error'] === json_decode($got['body'], true));
+$got = problemCgi(__FILE__, 'same router text');
+$t->check('the exception keeps its own kind when a later router error has the same text',
+    'Service unavailable' === $got['body']);
+
+$ids = [];
+foreach (['fallback' => '0', 'file' => '1'] as $sink => $file) {
+    $marker = "cause-$sink";
+    $got = problemCgi(__FILE__, 'correlated write', [
+        'PROBE_MARKER' => $marker, 'PROBE_FILE' => $file,
+        'HTTP_X_REQUEST_ID' => 'ffffffffffffffffffffffffffffffff'
+    ]);
+    $body = (array)json_decode($got['body'], true);
+    $id = substr((string)($body['instance'] ?? ''), strlen('urn:fog:request:'));
+    $ids[] = $id;
+    $t->check("$sink: a 400 carries the safe page text and actual database fault", 400 === $got['status']
+        && 'Host update failed!' === ($body['error'] ?? null) && 'server.database' === ($body['code'] ?? null));
+    $t->check("$sink: the ID belongs to the original write, including its marker",
+        1 === preg_match('/^[a-f0-9]{32}$/D', $id)
+        && preg_match('/request=' . $id . ' Write ' . $marker . ' [^\r\n]+(?=\r?$)/m', $got['log'], $entry)
+        && 0 === preg_match('/[\x00-\x1f\x7f]/', $entry[0])
+        && 1 === preg_match('//u', $entry[0]));
+    $t->check("$sink: uses the expected sink",
+        ('file' === $sink) === (false !== strpos($got['log'], 'Fault file [')));
+    foreach (['Earlier operation', 'Cleanup operation'] as $operation) {
+        $t->check("$sink: the $operation has its own record under that ID",
+            '' !== $id && false !== strpos($got['log'], 'request=' . $id . ' ' . $operation));
+    }
+}
+$t->check('independent requests have distinct server IDs', 2 === count(array_unique($ids)));
 
 // The text of the database driver, outside a transaction and inside one.
 foreach (['batch', 'resolver', 'wake', 'mac list', 'transaction'] as $fail) {
     $got = problemCgi(__FILE__, 'a page catch', ['PROBE_FAIL' => $fail]);
     $t->check(
         "a page catch of a refused statement, $fail: the generic text and the reference, got {$got['body']}",
-        '{"error":"' . FOR_PAGE . '","title":"Fail","code":"server.internal","instance":"urn:fog:request:ID"}' === $json($got)
+        '{"error":"' . FOR_PAGE . '","title":"Fail","code":"server.database","instance":"urn:fog:request:ID"}' === $json($got)
     );
     $t->check(
         "a page catch of a refused statement, $fail: the log has the reference and the full text",
@@ -483,11 +561,11 @@ $t->check(
 
 // ---- A page that puts the text in a text of its own.
 $joined = FOR_PAGE . ' Reference: ID';
-foreach (['' => $joined, 'batch' => $joined, 'transaction' => $joined,'no code' => $joined, 'plain text' => $joined, 'refused' => 'No <b>such</b> image.'] as $fail => $want) {
+foreach (['' => $joined, 'batch' => $joined, 'transaction' => $joined,'no code' => $joined, 'plain text' => 'Service unavailable', 'refused' => 'No <b>such</b> image.'] as $fail => $want) {
     $got = problemCgi(__FILE__, 'a page catch', ['PROBE_FAIL' => $fail, 'PROBE_JOIN' => '1']);
     $t->check(
         "a joined text, $fail: the sentence, got {$got['body']}",
-        "Row #2: $want" === $json($got) && ('refused' === $fail || $inLog($got))
+        "Row #2: $want" === $json($got) && (in_array($fail, ['refused', 'plain text'], true) || $inLog($got))
     );
 }
 $got = problemCgi(__FILE__, 'an import');

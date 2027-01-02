@@ -48,6 +48,9 @@ const reference = '\nReference: ' + id;
   check('another code: the text stays', 'Busy.', text(problem('Busy.', { code: 'server.busy' })));
   win = open('');
   check('a page with no shell text keeps what it got', ofApi + reference, text(problem(ofApi)));
+  win = open(shell + '<input type="hidden" id="errorReferenceText" value="Referenz">');
+  check('the shell translates the reference label', ofPage + '\nReferenz: ' + id, text(problem(ofApi)));
+  check('a malformed instance cannot add text to the reference', ofPage, text(problem(ofApi, { instance: 'urn:fog:request:' + id + '\n' })));
 
   // ---- the seven places.
   win = open(shell

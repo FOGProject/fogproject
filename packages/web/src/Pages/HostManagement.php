@@ -10408,8 +10408,10 @@ class HostManagement extends FOGPage
                     'title' => $remove
                         ? _('Remove Hosts from Groups Fail')
                         : _('Add Hosts to Group Fail')
-                ]
+                ],
+                JSON_INVALID_UTF8_SUBSTITUTE
             );
+            $msg = self::formatErrorResponse((string)$msg, $code, $e);
         }
         $this->jsonSend($code, $msg);
     }
@@ -11886,7 +11888,8 @@ class HostManagement extends FOGPage
                 'msg' => &$msg,
                 'serverFault' => &$serverFault
             ],
-            $hook
+            $hook,
+            $e ?? null
         );
     }
     /**
@@ -11904,17 +11907,7 @@ class HostManagement extends FOGPage
             if (!is_numeric($type) || $type < 1) {
                 $type = 1;
             }
-            // getItem(), not indiv(): a deleted task type used to end the
-            // response with a 404 rather than report it. Refs ADR 0011.
-            $TaskType = Route::getItem('tasktype', $type);
-            if (!$TaskType) {
-                throw new \Exception(
-                    sprintf(
-                        _('Task type %d is missing from this server.'),
-                        $type
-                    )
-                );
-            }
+            $TaskType = self::_taskTypeForHostPage($type);
             Authorization::assertTaskType(
                 $TaskType->id,
                 'host',
@@ -12049,8 +12042,30 @@ class HostManagement extends FOGPage
                 ]
             );
             $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $msg = self::formatErrorResponse((string)$msg, $code, $e);
         }
         $this->jsonSend($code, $msg);
+    }
+    /**
+     * Reads the task type for the host form and its submission. The router's
+     * ID preflight can treat a refused SELECT as an empty list. Surface that
+     * failure here while keeping the existing message for a missing type.
+     * @param mixed $type The task type from the form.
+     * @return object
+     */
+    private static function _taskTypeForHostPage($type): object
+    {
+        $throwing = PDODB::$throwOnQueryError;
+        PDODB::$throwOnQueryError = true;
+        try {
+            $taskType = Route::getItem('tasktype', $type);
+        } finally {
+            PDODB::$throwOnQueryError = $throwing;
+        }
+        if (null === $taskType) {
+            throw new \Exception(sprintf(_('Task type %d is missing from this server.'), $type));
+        }
+        return $taskType;
     }
     /**
      * The generations a host form offers.
@@ -12133,17 +12148,7 @@ class HostManagement extends FOGPage
                 $type = 1;
             }
 
-            // getItem(), not indiv(): a deleted task type used to end the
-            // response with a 404 rather than report it. Refs ADR 0011.
-            $TaskType = Route::getItem('tasktype', $type);
-            if (!$TaskType) {
-                throw new \Exception(
-                    sprintf(
-                        _('Task type %d is missing from this server.'),
-                        $type
-                    )
-                );
-            }
+            $TaskType = self::_taskTypeForHostPage($type);
             Authorization::assertTaskType(
                 $TaskType->id,
                 'host',
@@ -12370,25 +12375,31 @@ class HostManagement extends FOGPage
                     )
                 )
             );
-        } catch (RouteProblem $e) {
-            $code = $e->getCode();
-            $hook = 'HOST_DEPLOY_FAIL';
-            $msg = TaskConflicts::webReply($e);
         } catch (\Exception $e) {
-            // Before the status: a server fault sets $serverFault here.
-            $error = self::taskFailureText($e, $serverFault);
-            // 403 for a task type the role may not start.
-            $code = self::failureCode($e, $serverFault);
-            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
-                $code = MulticastSession::busyStatus();
-            }
             $hook = 'HOST_DEPLOY_FAIL';
-            $msg = json_encode(
-                [
-                    'error' => $error,
-                    'title' => _('Create Task Fail')
-                ]
-            );
+            // Router reads also throw RouteProblem for a database failure.
+            if ($e instanceof RouteProblem && !in_array(
+                json_decode((string)$e->body(), true)['code'] ?? '',
+                ['server.database', 'server.internal'],
+                true
+            )) {
+                $code = $e->getCode();
+                $msg = TaskConflicts::webReply($e);
+            } else {
+                // Before the status: a server fault sets $serverFault here.
+                $error = self::taskFailureText($e, $serverFault);
+                // 403 for a task type the role may not start.
+                $code = self::failureCode($e, $serverFault);
+                if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                    $code = MulticastSession::busyStatus();
+                }
+                $msg = json_encode(
+                    [
+                        'error' => $error,
+                        'title' => _('Create Task Fail')
+                    ]
+                );
+            }
         }
 
         $this->jsonHookResponse(
@@ -12399,7 +12410,8 @@ class HostManagement extends FOGPage
                 'msg' => &$msg,
                 'serverFault' => &$serverFault
             ],
-            $hook
+            $hook,
+            $e ?? null
         );
     }
     /**

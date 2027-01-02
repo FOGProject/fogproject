@@ -560,7 +560,7 @@ foreach ($saves as $what => list($mode, $event, $name, $status, $error, $hook)) 
     $body = json_decode(trim($r['out']), true) ?: [];
     preg_match_all('/FOG API ([0-9a-f]{32}) .*$/m', $logText, $entries, PREG_SET_ORDER);
     $t->check("$what: answers the text of the page [{$r['out']}]", $error === ($body['error'] ?? null));
-    $t->check("$what: the status is $status", 1 === preg_match("/STP status $status\$/m", $logText));
+    $t->check("$what: the status is $status", 1 === preg_match("/STP status $status\r?\$/m", $logText));
     $t->check(
         "$what: the event name $hook was stored after the save",
         1 === (int)$pdo->query("SELECT COUNT(*) FROM `hookEvents` WHERE `heName` = '$hook'")->fetchColumn()
@@ -577,7 +577,10 @@ foreach ($saves as $what => list($mode, $event, $name, $status, $error, $hook)) 
         continue;
     }
     $t->check("$what: with the code server.internal", 'server.internal' === ($body['code'] ?? null));
-    $t->check("$what: the log has exactly one entry [" . count($entries) . ']', 1 === count($entries));
+    $entries = array_values(array_filter($entries, static function ($entry) {
+        return false !== strpos($entry[0], ': save: Database save failed: ');
+    }));
+    $t->check("$what: the log has exactly one entry for the failed save", 1 === count($entries));
     $entry = $entries[0][0] ?? '';
     $t->check(
         "$what: the entry names the save, the table and the cause [$entry]",
@@ -653,7 +656,7 @@ function stpNote()
 function stpAnswer500(array $body)
 {
     return json_decode(
-        FogTestHarness::callStatic('FOGPagePost', '_withReference', [json_encode($body), 500]),
+        \FOG\Base\FOGPage::formatErrorResponse((string)json_encode($body), 500),
         true
     );
 }
@@ -718,7 +721,7 @@ $entries = stpEntries(function () use ($pdo, $t) {
     Problem::logInternal('other');
     stpFailedSave($pdo);
     $t->check('older entry: the log has a cause', Problem::logCause());
-    $t->check('older entry: it still has one', Problem::logCause());
+    $t->check('older entry: the save note was consumed', !Problem::logCause());
 });
 $t->check(
     'older entry: the note is written once, after it [' . implode(' | ', $entries) . ']',
@@ -729,10 +732,13 @@ $entries = stpEntries(function () use ($pdo, $t) {
     stpFailedSave($pdo);
     $held = stpNote();
     Problem::logInternal('newer');
-    $t->check('newer entry: the note is gone', '' !== $held && '' === stpNote());
-    $t->check('newer entry: the log has a cause', Problem::logCause());
+    $t->check('newer entry: the note still names the failed save', '' !== $held && $held === stpNote());
+    $t->check('newer entry: the failed save is logged', Problem::logCause());
 });
-$t->check('newer entry: it is the only one', 1 === count($entries) && ': newer' === substr($entries[0], -7));
+$t->check(
+    'newer entry: both failures are recorded',
+    2 === count($entries) && ': newer' === substr($entries[0], -7) && false !== strpos($entries[1], ': save: ')
+);
 
 $entries = stpEntries(function () use ($pdo, $t, $page) {
     stpFailedSave($pdo);
