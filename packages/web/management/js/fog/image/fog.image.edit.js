@@ -550,12 +550,6 @@
         });
     }
 
-    // The Storage Node Overview's Integrity badge links here with
-    // #image-integrity, so open this tab when the page loads with that hash.
-    if (window.location.hash === '#image-integrity') {
-        $('a[data-bs-toggle="tab"][href="#image-integrity"]').tab('show');
-    }
-
     // Verify Image asks the service; it hashes nothing here. The answer
     // carries the rows, now Pending, for the table.
     integrityVerify.on('click', function(e) {
@@ -1431,14 +1425,9 @@
                 $.hideModal(genLabelModal);
             });
         });
-        // A link to #image-generations opens the tab, which loads it. A tab
-        // already open fires no shown event, so it loads here.
-        if (window.location.hash === '#image-generations') {
-            if ($('#image-generations').hasClass('active')) {
-                loadGenerations();
-            } else {
-                genTab.tab('show');
-            }
+        // A tab that is already open fires no shown event, so it loads here.
+        if ($('#image-generations').hasClass('active')) {
+            loadGenerations();
         }
     }
 

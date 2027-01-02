@@ -347,8 +347,8 @@ const one = {type: 'success', title: 'Saved', text: 'It is saved.', stay: false,
   }(path.join(JSDIR, 'fog')));
   const want = {
     // The preferences dialog (no toast), the helper itself, and a Back that
-    // could not load its page (no toast).
-    'fog.common.js': 3,
+    // could not load its page, or was signed out (no toast).
+    'fog.common.js': 4,
     // The sign-in page.
     'fog.login.js': 1,
     // engineJobReload(): no message before it.

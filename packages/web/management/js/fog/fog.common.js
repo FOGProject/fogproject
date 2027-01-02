@@ -9364,21 +9364,6 @@ $(document).on('input change select2:select', '#ajaxPageWrapper form :input', fu
   $(e.target).find('form').removeData('fogUnsaved');
 });
 
-// A reload keeps the tab that the address names (fogGroupChoose()). Outer tabs
-// first. A page script that opens its own tab from the address did it before.
-$(window).on('load', function() {
-  var pane = document.getElementById(window.location.hash.slice(1));
-  if (!pane) {
-    return;
-  }
-  $(pane).filter('.tab-pane').parents('.tab-pane').addBack('.tab-pane').not('.active').each(function() {
-    var hash = '#' + this.id;
-    $('[data-bs-toggle="tab"]').filter(function() {
-      return hash === (this.getAttribute('data-bs-target') || this.getAttribute('href'));
-    }).tab('show');
-  });
-});
-
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
   fogHostAssetColumns($(this), opts);
@@ -10835,10 +10820,6 @@ function setupWimReadiness() {
     return;
   }
   tab.one('shown.bs.tab', load);
-  // The link in the answer of a new task names the tab.
-  if (location.hash === '#' + pane.attr('id')) {
-    tab.tab('show');
-  }
 }
 
 /**
@@ -12389,7 +12370,49 @@ $(document)
     if(!addressMoved) shownPage = pageAddress();
   };
 
+  // The tab that the address names (#4513). Read before the scripts of the page
+  // run, because one of them can change the address. They open it at the end.
+  var namedTab = window.location.hash;
+  // Counts the pages: a script of an old page that loads late opens no tab.
+  var pageNumber = 0;
+
   reinitialize();
+  $(window).on('load', function(){
+    if(!pageNumber) openTab(namedTab);
+  });
+  // A # that a person typed, or Back to one, on the page that is on the screen.
+  $(window).on('hashchange', function(){
+    if(!addressMoved) openTab(window.location.hash);
+  });
+
+  // The address names the open tab, so Back, a reload and a link open it again.
+  // In place: Back goes to the page before, not through every tab.
+  $(document).on('shown.bs.tab', function(event){
+    var pane = $(document.getElementById(tabHash(event.target).slice(1)));
+    // The address is already the one of the next page, the tab is in a dialog,
+    // or another tab opened while this one faded in.
+    if(addressMoved || !pane.is('.tab-pane.active') || pane.closest('.modal').length) return;
+    // With tabs inside it, the open one of those: its outer tabs open with it.
+    pane = pane.find('.tab-pane.active[id]').not('.modal .tab-pane').last().add(pane).last();
+    history.replaceState(history.state, '', '#' + pane.attr('id'));
+  });
+
+  // The # of the pane that a tab opens.
+  function tabHash(tab){
+    return $(tab).attr('data-bs-target') || $(tab).attr('href') || '';
+  }
+
+  // Opens the tab of a #, its outer tabs first. A name that is not on the page
+  // changes nothing: the first tab stays open.
+  function openTab(hash){
+    $(document.getElementById(hash.slice(1))).filter('.tab-pane')
+      .parents('.tab-pane').addBack('.tab-pane').not('.active').each(function(){
+        var name = '#' + this.id;
+        $('[data-bs-toggle="tab"]').filter(function(){
+          return tabHash(this) === name;
+        }).tab('show');
+      });
+  }
 
   function pageAddress(){
     return window.location.pathname + window.location.search;
@@ -12540,7 +12563,9 @@ $(document)
       // A signed-out response has no page assets. Let a full navigation
       // run the normal login flow before touching the current page.
       if (req.getResponseHeader('X-FOG-Stylesheets') === null) {
-        window.location.assign(targetPage);
+        // After Back the address is already the page, with its tab.
+        if (addressMoved) window.location.reload();
+        else window.location.assign(targetPage);
         return;
       }
       // End the old page: what it started while this one loaded, then its
@@ -12566,6 +12591,8 @@ $(document)
       }
       addressMoved = false;
       shownPage = pageAddress();
+      namedTab = window.location.hash;
+      pageNumber++;
 
       // Reinitialize, render and display the new page.
       reinitialize();
@@ -12710,6 +12737,7 @@ $(document)
     }
 
     // Now act according to the script delta:
+    var lastScript = null;
     Object.keys(scriptDelta).forEach(function(key){
       var value = scriptDelta[key];
       switch(value){
@@ -12725,6 +12753,7 @@ $(document)
           scriptEl.type = "text/javascript";
           scriptEl.async = false;
           document.getElementById("scripts").appendChild(scriptEl);
+          lastScript = scriptEl;
           break;
           // Remove script
         case -1:
@@ -12732,6 +12761,17 @@ $(document)
           break;
       }
     });
+
+    // The scripts run in order, so after the last one each tab has its handlers.
+    var number = pageNumber,
+      hash = namedTab,
+      open = function(){ if(number === pageNumber) openTab(hash); };
+    if(!lastScript) {
+      open();
+      return;
+    }
+    lastScript.addEventListener('load', open);
+    lastScript.addEventListener('error', open);
   }
 
   // The name of an area in the side menu opens the area and loads the page of

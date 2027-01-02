@@ -19,7 +19,7 @@ const end = source.indexOf('  function renderPage(', start);
 assert.ok(start !== -1 && end > start, 'The AJAX navigation handler must be present');
 const handler = source.slice(start, end);
 
-function openPage(headers) {
+function openPage(headers, addressMoved = false) {
     const target = 'index.php?node=host&sub=list';
     const visits = [];
     const contents = [];
@@ -55,7 +55,9 @@ function openPage(headers) {
     const sandbox = {
         $,
         document: { title: '' },
-        window: { location: { assign: url => visits.push(url) } },
+        addressMoved,
+        pageNumber: 0,
+        window: { location: { assign: url => visits.push(url), reload: () => visits.push('reload') } },
         history: { pushState: (state, title, url) => history.push(url) },
         redirectedPage() { return null; },
         pageAddress() { return ''; },
@@ -76,6 +78,9 @@ const expired = openPage({});
 assert.deepEqual(expired.visits, [expired.target]);
 assert.deepEqual(expired.contents, []);
 assert.deepEqual(expired.history, []);
+
+// After Back the address already names the page and its tab: a reload keeps both.
+assert.deepEqual(openPage({}, true).visits, ['reload']);
 
 const valid = openPage({ 'X-FOG-Stylesheets': '[]', 'X-FOG-PageTitle': 'Hosts' });
 assert.deepEqual(valid.visits, []);

@@ -2587,3 +2587,10 @@ body.fog-col-resizing {
 #fos-screen-modal .modal-dialog {
   max-width: min(75rem, 95vw);
 }
+
+// The address names the open tab (#4513). A browser scrolls to the element that
+// the address names, so a link to the first tab opened below its tabs. With a
+// margin of a whole screen the page stays at its top.
+.tab-pane {
+  scroll-margin-top: 100vh;
+}
