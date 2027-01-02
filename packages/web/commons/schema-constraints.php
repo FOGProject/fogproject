@@ -794,4 +794,9 @@ return [
     ['child' => 'certificateAssoc', 'column' => 'caCertificateID', 'parent' => 'certificates', 'pcolumn' => 'certID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
     ['child' => 'groupCertificateAssoc', 'column' => 'gcaGroupID', 'parent' => 'groups', 'pcolumn' => 'groupID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
     ['child' => 'groupCertificateAssoc', 'column' => 'gcaCertificateID', 'parent' => 'certificates', 'pcolumn' => 'certID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 47],
+    // What a host reported for a client certificate (gh4440-certificate-status,
+    // #4440). A result goes with either end. The table is new, so there is
+    // nothing to sweep.
+    ['child' => 'certificateStatus', 'column' => 'cstHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 48],
+    ['child' => 'certificateStatus', 'column' => 'cstCertificateID', 'parent' => 'certificates', 'pcolumn' => 'certID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 48],
 ];

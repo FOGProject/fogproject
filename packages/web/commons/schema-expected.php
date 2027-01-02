@@ -403,6 +403,19 @@ return [
                 'certCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
             ],
         ],
+        'certificateStatus' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `certificateStatus` ( `cstID` int(11) NOT NULL AUTO_INCREMENT, `cstHostID` int(11) NOT NULL, `cstCertificateID` int(11) NOT NULL, `cstOS` varchar(20) NOT NULL DEFAULT \'\', `cstStatus` varchar(16) NOT NULL DEFAULT \'\', `cstReason` varchar(255) NOT NULL DEFAULT \'\', `cstSha256` char(64) NOT NULL DEFAULT \'\', `cstChecked` datetime DEFAULT NULL, PRIMARY KEY (`cstID`), UNIQUE KEY `cstHostCertificateOS` (`cstHostID`,`cstCertificateID`,`cstOS`), KEY `cstCertificateID` (`cstCertificateID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'cstID' => 'int(11) NOT NULL',
+                'cstHostID' => 'int(11) NOT NULL',
+                'cstCertificateID' => 'int(11) NOT NULL',
+                'cstOS' => 'varchar(20) NOT NULL DEFAULT \'\'',
+                'cstStatus' => 'varchar(16) NOT NULL DEFAULT \'\'',
+                'cstReason' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'cstSha256' => 'char(64) NOT NULL DEFAULT \'\'',
+                'cstChecked' => 'datetime DEFAULT NULL',
+            ],
+        ],
         'contentTransfers' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `contentTransfers` ( `ctID` int(11) NOT NULL AUTO_INCREMENT, `ctTokenHash` char(64) NOT NULL, `ctImageID` int(11) NOT NULL, `ctGeneration` int(11) NOT NULL, `ctNodeID` int(11) NOT NULL, `ctAPITokenID` int(11) NOT NULL, `ctExpires` datetime NOT NULL, `ctCreated` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`ctID`), UNIQUE KEY `ctTokenHash` (`ctTokenHash`), KEY `ctImageID` (`ctImageID`), KEY `ctNodeID` (`ctNodeID`), KEY `ctAPITokenID` (`ctAPITokenID`), KEY `ctExpires` (`ctExpires`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

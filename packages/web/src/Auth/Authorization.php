@@ -1111,6 +1111,8 @@ class Authorization extends FOGBase
         'certificate' => 'certificate',
         'certificateassociation' => 'certificate',
         'groupcertificateassociation' => 'certificate',
+        // What the agents reported. Read only (Route::$readOnlyClasses).
+        'certificatestatus' => 'certificate',
         // Bundles (#2707): the four classes share the one `bundle` node, as
         // the software classes share `software`. A grant row is gated on
         // bundle.* only, as groupsoftwareassociation is gated on software.*;

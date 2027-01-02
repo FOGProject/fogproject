@@ -1197,6 +1197,7 @@ class Route extends FOGBase
         'hardwaremodelimageassociation',
         'certificateassociation',
         'groupcertificateassociation',
+        'certificatestatus',
         'storagegroup',
         'storagenode',
         'syncpath',
@@ -1340,6 +1341,9 @@ class Route extends FOGBase
      * of every row it writes, so opening REST later needs no second copy of
      * the rules.
      *
+     * `certificatestatus` (#4440) is what the agents reported about client
+     * certificates. Only a report of the computer writes it.
+     *
      * An unmatched route is a 404, not a 403, and that is the honest answer:
      * the operation does not exist rather than being withheld.
      *
@@ -1355,7 +1359,8 @@ class Route extends FOGBase
         'tasklog',
         'usertracking',
         'syncpath',
-        'syncpathassociation'
+        'syncpathassociation',
+        'certificatestatus'
     ];
     /**
      * $validClasses minus the read-only ones, for the write routes.

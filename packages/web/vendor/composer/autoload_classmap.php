@@ -7,6 +7,7 @@ $baseDir = dirname($vendorDir);
 
 return array(
     'Composer\\InstalledVersions' => $vendorDir . '/composer/InstalledVersions.php',
+    'FOG\\Agent\\CertificateSet' => $baseDir . '/src/Agent/CertificateSet.php',
     'FOG\\Agent\\DirectoryFacts' => $baseDir . '/src/Agent/DirectoryFacts.php',
     'FOG\\Agent\\DirectoryJoin' => $baseDir . '/src/Agent/DirectoryJoin.php',
     'FOG\\Agent\\DirectoryOperation' => $baseDir . '/src/Agent/DirectoryOperation.php',
@@ -155,6 +156,7 @@ return array(
     'FOG\\Items\\BundleItem' => $baseDir . '/src/Items/BundleItem.php',
     'FOG\\Items\\Certificate' => $baseDir . '/src/Items/Certificate.php',
     'FOG\\Items\\CertificateAssociation' => $baseDir . '/src/Items/CertificateAssociation.php',
+    'FOG\\Items\\CertificateStatus' => $baseDir . '/src/Items/CertificateStatus.php',
     'FOG\\Items\\DMIKey' => $baseDir . '/src/Items/DMIKey.php',
     'FOG\\Items\\FileDeleteQueue' => $baseDir . '/src/Items/FileDeleteQueue.php',
     'FOG\\Items\\FileHash' => $baseDir . '/src/Items/FileHash.php',
@@ -296,6 +298,7 @@ return array(
     'FOG\\Managers\\BundleManager' => $baseDir . '/src/Managers/BundleManager.php',
     'FOG\\Managers\\CertificateAssociationManager' => $baseDir . '/src/Managers/CertificateAssociationManager.php',
     'FOG\\Managers\\CertificateManager' =>$baseDir . '/src/Managers/CertificateManager.php',
+    'FOG\\Managers\\CertificateStatusManager' => $baseDir . '/src/Managers/CertificateStatusManager.php',
     'FOG\\Managers\\DMIKeyManager' => $baseDir . '/src/Managers/DMIKeyManager.php',
     'FOG\\Managers\\FileDeleteQueueManager' => $baseDir . '/src/Managers/FileDeleteQueueManager.php',
     'FOG\\Managers\\FileHashManager' => $baseDir . '/src/Managers/FileHashManager.php',

@@ -44,6 +44,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
 
     public static $classMap = array (
         'Composer\\InstalledVersions' => __DIR__ . '/..' . '/composer/InstalledVersions.php',
+        'FOG\\Agent\\CertificateSet' => __DIR__ . '/../..' . '/src/Agent/CertificateSet.php',
         'FOG\\Agent\\DirectoryFacts' => __DIR__ . '/../..' . '/src/Agent/DirectoryFacts.php',
         'FOG\\Agent\\DirectoryJoin' => __DIR__ . '/../..' . '/src/Agent/DirectoryJoin.php',
         'FOG\\Agent\\DirectoryOperation' => __DIR__ . '/../..' . '/src/Agent/DirectoryOperation.php',
@@ -192,6 +193,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Items\\BundleItem' => __DIR__ . '/../..' . '/src/Items/BundleItem.php',
         'FOG\\Items\\Certificate' => __DIR__ . '/../..' . '/src/Items/Certificate.php',
         'FOG\\Items\\CertificateAssociation' => __DIR__ . '/../..' . '/src/Items/CertificateAssociation.php',
+        'FOG\\Items\\CertificateStatus' => __DIR__ . '/../..' . '/src/Items/CertificateStatus.php',
         'FOG\\Items\\DMIKey' => __DIR__ . '/../..' . '/src/Items/DMIKey.php',
         'FOG\\Items\\FileDeleteQueue' => __DIR__ . '/../..' . '/src/Items/FileDeleteQueue.php',
         'FOG\\Items\\FileHash' => __DIR__ . '/../..' . '/src/Items/FileHash.php',
@@ -333,6 +335,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Managers\\BundleManager' => __DIR__ . '/../..' . '/src/Managers/BundleManager.php',
         'FOG\\Managers\\CertificateAssociationManager' => __DIR__ . '/../..' . '/src/Managers/CertificateAssociationManager.php',
         'FOG\\Managers\\CertificateManager' =>__DIR__ . '/../..' . '/src/Managers/CertificateManager.php',
+        'FOG\\Managers\\CertificateStatusManager' => __DIR__ . '/../..' . '/src/Managers/CertificateStatusManager.php',
         'FOG\\Managers\\DMIKeyManager' => __DIR__ . '/../..' . '/src/Managers/DMIKeyManager.php',
         'FOG\\Managers\\FileDeleteQueueManager' => __DIR__ . '/../..' . '/src/Managers/FileDeleteQueueManager.php',
         'FOG\\Managers\\FileHashManager' => __DIR__ . '/../..' . '/src/Managers/FileHashManager.php',

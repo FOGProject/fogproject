@@ -166,7 +166,9 @@ class RecyclePolicy extends FOGBase
     const RUNTIME = [
         'task', 'scheduledtask', 'snapinjob', 'snapintask', 'nodefailure',
         'filedeletequeue', 'multicastsession', 'multicastsessionassociation',
-        'plugin', 'hookevent', 'history', 'tasklog', 'usertracking'
+        'plugin', 'hookevent', 'history', 'tasklog', 'usertracking',
+        // What the computers reported (#4440). They report it again.
+        'certificatestatus'
     ];
 
     /**

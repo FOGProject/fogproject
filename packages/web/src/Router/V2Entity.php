@@ -13,6 +13,7 @@
 
 namespace FOG\Router;
 
+use FOG\Agent\CertificateSet;
 use FOG\Agent\DirectoryFacts;
 use FOG\Agent\PrinterFacts;
 use FOG\Agent\Snapins;
@@ -1011,6 +1012,8 @@ final class V2Entity extends FOGBase
                     'backend' => array_keys(Software::BACKENDS),
                     'detectType' => Software::DETECT_TYPES,
                 ];
+            case 'certificatestatus':
+                return ['status' => CertificateSet::STATUSES];
             case 'softwarestatus':
                 return ['status' => array_merge(SoftwareSet::STATUSES, Snapins::OUTCOMES)];
             case 'tasklog':
