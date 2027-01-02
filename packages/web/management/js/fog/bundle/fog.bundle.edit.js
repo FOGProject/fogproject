@@ -69,6 +69,20 @@
         validate: ':input:visible'
     });
 
+    // ---------------------------------------------------------------
+    // CLIENT CERTIFICATES TAB (#4440). No order. An add asks first: the
+    // bundle then needs certificate.edit to be granted.
+    if ($('#bundle-certificate-table').length) {
+        var bundleCertificatesTable = $.registerAssociationTab({
+            slug: 'bundle-certificate',
+            item: 'certificate',
+            sub: 'getCertificatesList',
+            allowAdd: $('#bundle-certificate-send').attr('data-add-locked') !== '1',
+            confirmAdd: '#bundle-certificate-dialog'
+        });
+        $.registerCreateAndAssociate('bundle-certificate', bundleCertificatesTable);
+    }
+
     // Enable searching
     if (Common.search && Common.search.length > 0) {
         bundleSnapinsTable.search(Common.search).draw();

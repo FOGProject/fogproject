@@ -1053,6 +1053,19 @@
     $.registerCreateAndAssociate('host-bundle', hostBundlesTable);
 
     // ---------------------------------------------------------------
+    // CLIENT CERTIFICATES TAB (#4440). The server leaves the tab out for a
+    // user without certificate.view, and locks it without certificate.edit.
+    if ($('#host-certificate-table').length) {
+        var hostCertificatesTable = $.registerAssociationTab({
+            slug: 'host-certificate',
+            item: 'certificate',
+            sub: 'getCertificatesList',
+            allowAdd: $('#host-certificate-send').attr('data-add-locked') !== '1'
+        });
+        $.registerCreateAndAssociate('host-certificate', hostCertificatesTable);
+    }
+
+    // ---------------------------------------------------------------
     // SOFTWARE STATUS TAB (read only)
     var hostSoftwareStatusTable = $('#host-software-status-table').registerTable(null, {
         columns: [
@@ -2069,6 +2082,9 @@
         hostPrintersTable.search(Common.search).draw();
         hostSnapinsTable.search(Common.search).draw();
         hostBundlesTable.search(Common.search).draw();
+        if (hostCertificatesTable) {
+            hostCertificatesTable.search(Common.search).draw();
+        }
         if (hostSoftwareTable) {
             hostSoftwareTable.search(Common.search).draw();
         }

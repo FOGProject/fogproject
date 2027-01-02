@@ -641,6 +641,46 @@ class GroupManagement extends FOGPage
         }
     }
     /**
+     * The certificates of this group (#4440).
+     *
+     * @return void
+     */
+    public function groupCertificates()
+    {
+        $this->renderCertificateTab(
+            'group-certificate',
+            _('Group Client Certificate Assignment'),
+            _(
+                'Each member of this group gets the certificates granted here, '
+                . 'also a host that joins later.'
+            )
+        );
+    }
+    /**
+     * Certificates tab post.
+     *
+     * @return void
+     */
+    public function groupCertificatePost()
+    {
+        $this->assocPost('addCertificate', 'removeCertificate');
+    }
+    /**
+     * The certificates list, flagged with the ones granted to this group.
+     *
+     * @return void
+     */
+    public function getCertificatesList()
+    {
+        $this->certificateItemsList(
+            'groupcertificateassociation',
+            'groupCertificateAssoc',
+            'gcaCertificateID',
+            'gcaGroupID',
+            'groupAssoc'
+        );
+    }
+    /**
      * Group snapins.
      *
      * @return void
@@ -779,7 +819,7 @@ class GroupManagement extends FOGPage
                 'A bundle granted here reaches every host in this group, '
                 . 'including hosts added later. Its software, snapins and '
                 . 'printers apply to each host after the host\'s own.'
-            ),
+            ) . ' ' . \Initiator::e(self::certificateBundleNote()),
             'bundle'
         );
 
@@ -3290,7 +3330,14 @@ class GroupManagement extends FOGPage
                         'generator' => function () {
                             $this->groupBundles();
                         }
-                    ]
+                    ],
+                    ...(!Authorization::can('certificate.view') ? [] : [[
+                        'name' => _('Client Certificates'),
+                        'id' => 'group-certificate',
+                        'generator' => function () {
+                            $this->groupCertificates();
+                        }
+                    ]])
                 ]
             ]
         ];
@@ -3422,6 +3469,9 @@ class GroupManagement extends FOGPage
                         break;
                     case 'group-bundle':
                         $this->groupBundlePost();
+                        break;
+                    case 'group-certificate':
+                        $this->groupCertificatePost();
                         break;
                     case 'group-module':
                         $this->groupModulePost();

@@ -285,13 +285,19 @@ class RecycleBinManagement extends FOGPage
             'bundle' => [
                 'missing' => _('Bundle #%d was not restored: it no longer exists.'),
                 'scope' => _('Bundle #%d was not restored: it is outside your sites.'),
-                'assigned' => _('Bundle #%d was not restored: it already holds this printer.')
+                'assigned' => _('Bundle #%d was not restored: it already holds this printer.'),
+                'certificate' => _('Bundle #%d was not restored: it holds a client certificate, and you cannot change who gets one.')
+            ],
+            'certificate' => [
+                'missing' => _('Client certificate #%d was not restored: it no longer exists.'),
+                'certificate' => _('Client certificate #%d was not restored: you cannot change who gets a client certificate.')
             ],
             'hardwaremodelimageassociation' => [
                 'permission' => _('Image #%1$d of hardware model #%2$d was not restored: you cannot change the images of a hardware model.')
             ],
             'hardwaremodelbundleassociation' => [
-                'permission' => _('Bundle #%1$d of hardware model #%2$d was not restored: you cannot change what a hardware model grants.')
+                'permission' => _('Bundle #%1$d of hardware model #%2$d was not restored: you cannot change what a hardware model grants.'),
+                'certificate' => _('Bundle #%1$d of hardware model #%2$d was not restored: it holds a client certificate, and you cannot change who gets one.')
             ],
             'hardwaremodelrule' => [
                 'duplicate' => _('Rule #%1$d of hardware model #%2$d was not restored: another rule for any manufacturer has the same conditions.')
