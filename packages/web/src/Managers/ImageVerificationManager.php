@@ -381,31 +381,70 @@ class ImageVerificationManager extends FOGManagerController
     public function masterCheck(int $imageID, int $nodeID, int $masterID, int $generation): string
     {
         $st = self::$DB->link()->prepare(
-            'SELECT `m`.`ivState` = ? AND `m`.`ivGeneration` = ? AND `m`.`ivReadAt` IS NOT NULL AS `isDone`,'
-            . ' `m`.`ivRequested` <> 0 AS `isOpen`, IFNULL(`n`.`ivRequested`, 0) AS `flag`,'
-            . ' IFNULL(`m`.`ivReadAt` >= `n`.`ivRequestedAt`, 0) AS `isNew`,'
-            . ' IFNULL(`m`.`ivRequestedAt` > NOW() - INTERVAL ? SECOND, 0) AS `isSoon`,'
-            . ' IFNULL(`n`.`ivRequestedAt` > NOW() - INTERVAL ? SECOND, 0) AS `isSoonScheduled`'
+            'SELECT `m`.`ivState` = ? AND `m`.`ivGeneration` = ? AND `m`.`ivRequested` <> ?'
+            . ' AND `m`.`ivReadAt` IS NOT NULL AS `isDone`,'
+            // A result of this version and a scheduled check is no open check.
+            . ' `m`.`ivRequested` <> 0 AND NOT (`m`.`ivRequested` = ? AND `m`.`ivGeneration` = ?)'
+            . ' AND IFNULL(`m`.`ivRequestedAt` > NOW() - INTERVAL ? SECOND, 0) AS `isOpen`,'
+            . ' IFNULL(`m`.`ivLastAttempt` > NOW() - INTERVAL ? SECOND, 0) AS `isAlive`,'
+            . ' IFNULL(`n`.`ivRequested`, 0) AS `flag`,'
+            . ' IFNULL(`n`.`ivState` = ? AND `n`.`ivGeneration` = ? AND `n`.`ivReadAt` >= `m`.`ivReadAt`, 0) AS `isTaken`,'
+            . ' IFNULL(`n`.`ivRequestedAt` > NOW() - INTERVAL ? SECOND, 0) AS `isSoon`'
             . ' FROM `imageVerifications` AS `m` LEFT JOIN `imageVerifications` AS `n`'
             . ' ON `n`.`ivImageID` = `m`.`ivImageID` AND `n`.`ivNodeID` = ?'
             . ' WHERE `m`.`ivImageID` = ? AND `m`.`ivNodeID` = ?'
         );
-        $st->execute([ImageIntegrity::VERIFIED, $generation, self::MASTER_WAIT, self::MASTER_WAIT_SCHEDULED, $nodeID, $imageID, $masterID]);
+        $st->execute([
+            ImageIntegrity::VERIFIED, $generation, ImageIntegrity::DUE,
+            ImageIntegrity::SCHEDULED, $generation, self::MASTER_WAIT,
+            self::MASTER_WAIT_SCHEDULED + ((int)self::getSetting('IMAGEVERIFYSLEEPTIME') ?: 3600),
+            ImageIntegrity::VERIFIED, $generation,
+            self::MASTER_WAIT_SCHEDULED,
+            $nodeID, $imageID, $masterID
+        ]);
         $row = $st->fetch(\PDO::FETCH_ASSOC);
         $st->closeCursor();
         // A person who asks for a check of this node gets one.
         if (!is_array($row) || ImageIntegrity::REQUESTED === (int)$row['flag']) {
             return 'own';
         }
-        if (ImageIntegrity::SCHEDULED === (int)$row['flag']) {
-            // Only a read of the master from after the request answers it.
-            if ((int)$row['isOpen'] || !(int)$row['isNew']) {
-                return (int)$row['isSoonScheduled'] ? 'wait' : 'own';
-            }
-        } elseif ((int)$row['isOpen'] && (int)$row['isSoon']) {
-            return 'wait';
+        if (!(int)$row['isDone']) {
+            return (int)$row['isOpen'] ? 'wait' : 'own';
         }
-        return (int)$row['isDone'] ? 'take' : 'own';
+        // Each pass of the master writes the time of its check. Without a new
+        // one, nobody looks at the files, and its Verified says nothing.
+        if (!(int)$row['isAlive']) {
+            return 'own';
+        }
+        // The schedule wants a new read, and this node has the last one. The
+        // times of the two requests are not compared: each machine writes its
+        // own, and the read of the master can come before the request here.
+        if (ImageIntegrity::SCHEDULED === (int)$row['flag'] && (int)$row['isTaken']) {
+            return (int)$row['isSoon'] ? 'wait' : 'own';
+        }
+        return 'take';
+    }
+    /**
+     * Whether a node has the Verified result of its master, or a newer one of
+     * its own, and the master is still confirmed (FOGService::copyConfirmed()).
+     *
+     * @param int $imageID    The image.
+     * @param int $nodeID     The node.
+     * @param int $masterID   Its master.
+     * @param int $generation The image's generation.
+     *
+     * @return bool
+     */
+    public function hasResultOf(int $imageID, int $nodeID, int $masterID, int $generation): bool
+    {
+        $node = $this->currentRow($imageID, $nodeID);
+        $master = $this->currentRow($imageID, $masterID);
+        foreach ([$node, $master] as $row) {
+            if (null === $row || ImageIntegrity::VERIFIED !== $row['state'] || $generation !== $row['generation'] || null === $row['readAt']) {
+                return false;
+            }
+        }
+        return ImageIntegrity::DUE !== $master['requested'] && $node['readAt'] >= $master['readAt'];
     }
     /**
      * Gives a node the Verified result of the master whose files it uses
@@ -476,8 +515,8 @@ class ImageVerificationManager extends FOGManagerController
      * What takeVerified() writes, or null when there is nothing to take: the
      * image has another generation, the master is not confirmed
      * (FOGService::copyConfirmed()) or its read time is not known, the node is
-     * confirmed already with a read that is not older, a check found problems in it, or it has a repair mark
-     * since $since.
+     * confirmed already with a read that is not older, a check found problems
+     * in it, or it has a repair mark since $since.
      *
      * @param int    $imageID    The image.
      * @param int    $nodeID     The node.

@@ -508,52 +508,57 @@ abstract class FOGItemScanner extends FOGService
                 $StorageNode->get('name')
             )
         );
-        $reader = $StorageNode;
-        $why = '';
-        if (!$StorageNode->sftpConnect(self::$FOGSSH)) {
-            $why = self::$FOGSSH->failureText('');
-            $reader = null;
-            foreach ($this->standIns($StorageNode) as $other) {
-                if ($other->sftpConnect(self::$FOGSSH)) {
-                    $reader = $other;
-                    break;
-                }
-            }
-        }
-        if (null === $reader) {
-            self::outall(
-                sprintf(
-                    ' * %s',
-                    sprintf(
-                        _('Cannot connect to %s over SFTP, skipping its group'),
-                        $StorageNode->get('name')
-                    )
-                ) . ('' === $why ? '' : ': ' . $why)
-            );
+        $items = self::unscannedItems(
+            $this->_groupItems($StorageNode->get('storagegroupID')),
+            $scanned
+        );
+        if ($StorageNode->sftpConnect(self::$FOGSSH)) {
+            $this->_scanOver($StorageNode, $items);
             return;
         }
-        if ($reader !== $StorageNode) {
+        $why = self::$FOGSSH->failureText('');
+        self::outall(
+            sprintf(
+                ' * %s',
+                sprintf(
+                    _('Cannot connect to %s over SFTP, skipping its group'),
+                    $StorageNode->get('name')
+                )
+            ) . ('' === $why ? '' : ': ' . $why)
+        );
+        // Each item that another node has on the store of the master.
+        foreach ($this->standIns($StorageNode) as $other) {
+            $shared = array_filter($items, function ($Item) use ($StorageNode, $other): bool {
+                return $this->isOnOneStore($StorageNode, $other, $Item);
+            });
+            if ([] === $shared || !$other->sftpConnect(self::$FOGSSH)) {
+                continue;
+            }
             self::outall(
                 sprintf(
                     ' * %s',
                     sprintf(
-                        _('%1$s does not answer, so %2$s is read for the images that both have on one image store'),
-                        $StorageNode->get('name'),
-                        $reader->get('name')
+                        _('%s is read for the images that it has on the same image store'),
+                        $other->get('name')
                     )
                 )
             );
+            $this->_scanOver($other, $shared);
+            $items = array_diff_key($items, $shared);
         }
+    }
+    /**
+     * Reads items over the open SFTP session of a node, and closes it.
+     *
+     * @param object $reader The node.
+     * @param array  $items  The items.
+     *
+     * @return void
+     */
+    private function _scanOver($reader, array $items): void
+    {
         try {
-            $myStorageGroupID = $StorageNode->get('storagegroupID');
-            $items = self::unscannedItems(
-                $this->_groupItems($myStorageGroupID),
-                $scanned
-            );
             foreach ($items as $Item) {
-                if ($reader !== $StorageNode && !$this->isOnOneStore($StorageNode, $reader, $Item)) {
-                    continue;
-                }
                 self::outall(
                     sprintf(
                         ' * %s: %s, %s: %d',

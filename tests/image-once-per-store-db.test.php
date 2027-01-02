@@ -57,6 +57,16 @@ class OnceVerifier extends ImageVerify
         return $this->_asked;
     }
 
+    public function setSlowAnswer(int $seconds): void
+    {
+        $this->slowAnswer = $seconds;
+    }
+
+    public function look($requests, $node): void
+    {
+        $this->serveNodeRequests($requests, $node, 3600);
+    }
+
     public function verify($node, int $image, bool $tick = false): void
     {
         $this->_verifyImage($node, $image, $tick);
@@ -116,7 +126,7 @@ $reset = static function () use ($rig, $rows, $attach, $hash): OnceVerifier {
         touch("{$rig->root}/$folder/office/d1p1.img", time() - 180);
     }
     $attach();
-    $rows->record(2, 1, ['generation' => 4, 'state' => ImageIntegrity::VERIFIED, 'readAt' => READ, 'requested' => 0]);
+    $rows->record(2, 1, ['generation' => 4, 'state' => ImageIntegrity::VERIFIED, 'readAt' => READ, 'requested' => 0, 'lastAttempt' => $rows->dbNow()]);
     return new OnceVerifier();
 };
 $row = static function () use ($rows): array {
@@ -126,12 +136,6 @@ $row = static function () use ($rows): array {
 /** How many files the node read. */
 $reads = static function () use ($rig): int {
     return (int)$rig->one('SELECT COUNT(*) FROM fileHashes');
-};
-$flag = static function (int $nodeID, int $value, string $age) use ($rig): void {
-    $rig->sql(
-        "INSERT INTO imageVerifications (ivImageID, ivNodeID, ivRequested, ivRequestedAt) VALUES (2, $nodeID, $value, NOW() - INTERVAL $age)"
-        . ' ON DUPLICATE KEY UPDATE ivRequested = VALUES(ivRequested), ivRequestedAt = VALUES(ivRequestedAt)'
-    );
 };
 $taken = [ImageIntegrity::VERIFIED, 4, READ, 0];
 /** The node read the files itself and found them right. */
@@ -189,32 +193,114 @@ $worker->verify($node, 2);
 $t->check('a fault on the node: it reads the files again', $isOwn());
 
 // ---- who waits -----------------------------------------------------------------------------------------------
+$old = ImageIntegrity::SCHEDULED;
 foreach ([
-    'a capture landed on the master' => [1, ImageIntegrity::DUE, '1 MINUTE', true],
-    'the master did not check for 7 hours' => [1, ImageIntegrity::DUE, '7 HOUR', false],
-    'the schedule came, and the master did not read yet' => [2, ImageIntegrity::SCHEDULED, '1 MINUTE', true],
-    'the schedule came a day ago, and the master did not read' => [2, ImageIntegrity::SCHEDULED, '25 HOUR', false],
-    'a person asks for a check of the node' => [2, ImageIntegrity::REQUESTED, '1 MINUTE', false]
-] as $label => list($of, $value, $age, $isWaiting)) {
-    $worker = $reset();
-    if (1 === $of) {
-        $rig->sql('UPDATE imageVerifications SET ivState = \'pending\'');
-    }
-    $flag($of, $value, $age);
-    $worker->verify($node, 2);
-    $t->check(
-        "$label: " . ($isWaiting ? 'the node waits, and its flag stays' : 'the node reads the files'),
-        $isWaiting ? "0 0 $value" === implode(' ', [$reads(), $worker->asked(), $rows->requestedFlag(2, $of)]) : $isOwn()
-    );
+    'a capture landed on the master' => ["1 ivState = 'pending', ivRequested = 2, ivRequestedAt = NOW()", 'wait'],
+    'the master did not check the capture for 7 hours' => ["1 ivState = 'pending', ivRequested = 2, ivRequestedAt = NOW() - INTERVAL 7 HOUR", 'own'],
+    'the same, and the master still has an old Verified' => ['1 ivRequested = 2, ivRequestedAt = NOW() - INTERVAL 7 HOUR', 'own'],
+    'the master found a fault, and the schedule came' => ["1 ivState = 'failed', ivRequested = $old, ivRequestedAt = NOW()", 'own'],
+    'the schedule came for the master only' => ["1 ivRequested = $old, ivRequestedAt = NOW()", 'take'],
+    'the schedule came, and the node has the last read' => ["2 ivRequested = $old, ivRequestedAt = NOW()", 'wait'],
+    'the same, a day ago' => ["2 ivRequested = $old, ivRequestedAt = NOW() - INTERVAL 25 HOUR", 'own'],
+    'the schedule came, and the master read before the request of the node' => [
+        "2 ivRequested = $old, ivRequestedAt = NOW(), ivReadAt = ivReadAt - INTERVAL 7 DAY", 'take'
+    ],
+    'the service of the master stopped two days ago' => ['1 ivLastAttempt = NOW() - INTERVAL 2 DAY', 'own'],
+    'the same, and a daily schedule renews the request' => [
+        "2 ivRequested = $old, ivRequestedAt = NOW()", 'own', 'UPDATE imageVerifications SET ivLastAttempt = NOW() - INTERVAL 2 DAY WHERE ivNodeID = 1'
+    ],
+    'a person asks for a check of the node' => ['2 ivRequested = 1, ivRequestedAt = NOW()', 'own']
+] as $label => $case) {
+    $reset();
+    $rows->record(2, 2, ['generation' => 4, 'state' => ImageIntegrity::VERIFIED, 'readAt' => READ]);
+    $rig->sql('UPDATE imageVerifications SET ' . substr($case[0], 2) . ' WHERE ivNodeID = ' . $case[0][0], ...array_slice($case, 2));
+    $said = $rows->masterCheck(2, 2, 1, 4);
+    $t->check("$label: $said", $case[1] === $said);
 }
+
+$worker = $reset();
+$rig->sql("UPDATE imageVerifications SET ivState = 'pending', ivRequested = 2, ivRequestedAt = NOW()");
+$worker->verify($node, 2, true);
+$t->check('a node that waits reads nothing and asks nothing', '0 0' === $reads() . ' ' . $worker->asked());
+
 $worker = $reset();
 $rows->record(2, 2, ['generation' => 4, 'state' => ImageIntegrity::VERIFIED, 'readAt' => READ]);
-$flag(2, ImageIntegrity::SCHEDULED, '1 HOUR');
-$new = (string)$rig->one('SELECT NOW()');
-$rig->sql("UPDATE imageVerifications SET ivReadAt = '$new' WHERE ivNodeID = 1");
+$rig->sql(
+    "UPDATE imageVerifications SET ivRequested = $old, ivRequestedAt = NOW() - INTERVAL 1 HOUR WHERE ivNodeID = 2",
+    'UPDATE imageVerifications SET ivReadAt = NOW() WHERE ivNodeID = 1'
+);
+$new = (string)$rig->one('SELECT ivReadAt FROM imageVerifications WHERE ivNodeID = 1');
 $worker->verify($node, 2, true);
-$t->check('the master read after the schedule: the node takes the new time and is done: ' . json_encode($row()),
-    [ImageIntegrity::VERIFIED, 4, $new, 0] === $row() && 0 === $reads());
+$t->check(
+    'the master read for the schedule: the node takes the new time and is done: ' . json_encode($row()),
+    [ImageIntegrity::VERIFIED, 4, $new, 0] === $row() && 0 === $reads()
+);
+
+// The result of the master ends during the question. The old one of the node is no answer.
+$worker = $reset();
+$rows->record(2, 2, ['generation' => 4, 'state' => ImageIntegrity::VERIFIED, 'readAt' => '2026-12-01 00:00:00']);
+$worker->after = static function () use ($rig): void {
+    $rig->sql("UPDATE imageVerifications SET ivState = 'failed' WHERE ivNodeID = 1");
+};
+$worker->verify($node, 2);
+$t->check('the master finds a fault after the proof: the node with an old result reads the files', 1 === $reads());
+
+// ---- a master that does not answer ---------------------------------------------------------------------------
+$worker = $reset();
+$worker->isSame = false;
+$worker->setSlowAnswer(0);
+$worker->verify($node, 2);
+$worker->verify($node, 2);
+$t->check('a master that does not answer for a long time is not asked again at once', 1 === $worker->asked());
+
+// ---- the cost of the look ------------------------------------------------------------------------------------
+$worker = $reset();
+$many = new class {
+    /** @var int */
+    public $flags = 0;
+    /** @var int[] the images with a request, in the order of the service */
+    public $ids = [];
+
+    public function requestedImageIDs(int $nodeID, int $seconds): array
+    {
+        return $this->ids;
+    }
+    public function requestedFlag(int $imageID, int $nodeID): int
+    {
+        $this->flags++;
+        return ImageIntegrity::SCHEDULED;
+    }
+};
+$many->ids = range(101, 160);
+$rig->sql(
+    'INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID, imageOSID, imageEnabled, imageGeneration) VALUES '
+    . implode(', ', array_map(static function (int $id): string {
+        return "($id, 'i$id', 'p$id', 1, 1, 1, '1', 4)";
+    }, $many->ids)),
+    'INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) SELECT imageID, 1, 1 FROM images WHERE imageID > 100',
+    "INSERT INTO imageVerifications (ivImageID, ivNodeID, ivState, ivRequested, ivRequestedAt) SELECT imageID, 1, 'pending', 2, NOW() FROM images WHERE imageID > 100"
+);
+$worker->look($many, $node);
+$t->check("60 images that wait: one flag is read for each step of the look, not one for each image: {$many->flags}", 0 === $reads() && $many->flags <= 60);
+$many->flags = 0;
+$worker->look($many, $node);
+$t->check("the next look leaves them alone: {$many->flags}", $many->flags <= 1);
+
+// ---- who may ask the master ----------------------------------------------------------------------------------
+$gate = new \ReflectionMethod(\FOG\Net\ContentEndpoint::class, '_isOnStore');
+$gate->setAccessible(true);
+foreach ([
+    'both folders are on one store' => ['', true],
+    'the image is disabled' => ["UPDATE images SET imageEnabled = '0' WHERE imageID = 2", false],
+    'the image is not in the group' => ['DELETE FROM imageGroupAssoc WHERE igaImageID = 2', false],
+    'the folder of the node is not attached' => ['UPDATE imageStorePlaces SET ispAttachedStoreID = NULL WHERE ispNodeID = 2', false],
+    'the master does not serve over HTTPS' => ["UPDATE nfsGroupMembers SET ngmServeHttps = '0' WHERE ngmID = 1", false],
+    'the master has no pin' => ["UPDATE nfsGroupMembers SET ngmTlsPin = '' WHERE ngmID = 1", false]
+] as $label => list($sql, $may)) {
+    $reset();
+    $rig->sql("UPDATE nfsGroupMembers SET ngmServeHttps = '1', ngmTlsPin = 'pin' WHERE ngmID = 1", ...('' === $sql ? [] : [$sql]));
+    $t->check("$label: " . ($may ? 'the master answers' : 'refused'), $may === $gate->invoke(null, 2, 1, 2));
+}
 
 // ---- the size ------------------------------------------------------------------------------------------------
 $size = static function () use ($rig): int {

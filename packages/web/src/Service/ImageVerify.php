@@ -141,6 +141,18 @@ class ImageVerify extends FOGService
      * @var int
      */
     const MAX_SERVES_PER_LOOK = 2;
+
+    /**
+     * Seconds until an image that waits for the check of the master is looked
+     * at again (#4248). Each look costs some queries for each such image.
+     */
+    const MASTER_LOOK = 300;
+
+    /**
+     * Seconds in which a master that is off is not asked again. Each question
+     * to it can take half a minute, for each image.
+     */
+    const MASTER_OFF = 900;
     /**
      * Seconds to wait, as sleep() by default; a test replaces it.
      *
@@ -343,6 +355,15 @@ class ImageVerify extends FOGService
      * @var array<int, array<int, string>>
      */
     private $_ofMaster = [];
+
+    /** @var array<int, array<int, int>> node => image => when to look again at an image that waits for the check of the master */
+    private $_waits = [];
+
+    /** @var array<int, int> node => until when its master, which did not answer for a long time, is not asked */
+    private $_masterOff = [];
+
+    /** @var int seconds: a question that fails after this time is not asked again for MASTER_OFF */
+    protected $slowAnswer = 10;
     /**
      * The node id and the pool id of the last sweep, so the folders and the
      * pools of one machine take turns.
@@ -1213,6 +1234,9 @@ class ImageVerify extends FOGService
         /** @var array<int, bool> $disabled a disabled image: never served */
         $disabled = [];
         for (;;) {
+            // The requests of an administrator are first in the list. After one
+            // served image without such a request, no later one has it.
+            $isPast = false;
             // The manager's order is the order to serve: an administrator's
             // request, then the scheduled ones, then the due ones.
             $ids = array_values(
@@ -1221,11 +1245,12 @@ class ImageVerify extends FOGService
                         (int)$StorageNode->id,
                         $dueSeconds
                     ),
-                    function ($id) use ($served, $disabled, $verifications, $StorageNode) {
+                    function ($id) use ($served, $disabled, $verifications, $StorageNode, &$isPast) {
                         if (isset($disabled[(int)$id])) {
                             return false;
                         }
-                        if (!isset($served[(int)$id])) {
+                        $isWaiting = ($this->_waits[(int)$StorageNode->id][(int)$id] ?? 0) > time();
+                        if (!$isWaiting && !isset($served[(int)$id])) {
                             return true;
                         }
                         // An image served in this look comes back once, when
@@ -1233,9 +1258,12 @@ class ImageVerify extends FOGService
                         // pressed since, or a request the pass could not
                         // serve (a capture running). A second serve is the
                         // last; the rest waits for the next look, not a loop.
-                        return $served[(int)$id] < self::MAX_SERVES_PER_LOOK
-                            && ImageIntegrity::REQUESTED === (int)$verifications
-                                ->requestedFlag((int)$id, (int)$StorageNode->id);
+                        if ($isPast || ($served[(int)$id] ?? 0) >= self::MAX_SERVES_PER_LOOK) {
+                            return false;
+                        }
+                        $isPast = ImageIntegrity::REQUESTED !== (int)$verifications
+                            ->requestedFlag((int)$id, (int)$StorageNode->id);
+                        return !$isPast;
                     }
                 )
             );
@@ -4924,7 +4952,8 @@ class ImageVerify extends FOGService
     {
         unset(
             $this->verifiedPlacements[(int)$StorageNode->id][$imageID],
-            $this->_ofMaster[(int)$StorageNode->id][$imageID]
+            $this->_ofMaster[(int)$StorageNode->id][$imageID],
+            $this->_waits[(int)$StorageNode->id][$imageID]
         );
         // Before the image is read: a request that comes after this moment
         // is not cleared below.
@@ -4937,7 +4966,8 @@ class ImageVerify extends FOGService
         $generation = (int)$Image->get('generation');
         $fromMaster = $this->_masterCheck($StorageNode, $imageID, $generation);
         if ('wait' === $fromMaster['do']) {
-            // No line: the look comes here each minute. The flag stays.
+            // No line: the look comes here again and again. The flag stays.
+            $this->_waits[(int)$StorageNode->id][$imageID] = time() + self::MASTER_LOOK;
             return true;
         }
         self::outall(
@@ -5176,8 +5206,15 @@ class ImageVerify extends FOGService
         $nodeID = (int)$StorageNode->id;
         if (null === $placement['folder']
             || $generation !== $placement['generation']
-            || !$this->isFolderOfMaster($StorageNode, $imageID, $placement['folder'])
+            || ($this->_masterOff[$nodeID] ?? 0) > time()
         ) {
+            return false;
+        }
+        $asked = microtime(true);
+        if (!$this->isFolderOfMaster($StorageNode, $imageID, $placement['folder'])) {
+            if (microtime(true) - $asked >= $this->slowAnswer) {
+                $this->_masterOff[$nodeID] = time() + self::MASTER_OFF;
+            }
             return false;
         }
         $rows = new ImageVerificationManager();
@@ -5190,19 +5227,17 @@ class ImageVerify extends FOGService
             if (false === $rows->takeVerified($imageID, $nodeID, $masterID, $generation, 0, $since)) {
                 return false;
             }
-            $row = $rows->currentRow($imageID, $nodeID);
-            // A check that found a problem here, or a new mark of a repair,
-            // stays, and then the node reads the files itself.
-            if (null === $row
-                || ImageIntegrity::VERIFIED !== $row['state']
-                || $generation !== $row['generation']
+            // It also answers 0 when it refused: a check found a problem here or
+            // on the master, or one has a new mark of a repair. Then the node
+            // reads the files itself.
+            if (!$rows->hasResultOf($imageID, $nodeID, $masterID, $generation)
                 || $rows->repairedAfter($imageID, $nodeID, $since)
             ) {
                 return false;
             }
             $this->_ofMaster[$nodeID][$imageID] = rtrim($placement['root'], '/');
             // A storage node asks the main server for each write.
-            if (0 !== $row['requested']) {
+            if (0 !== $rows->requestedFlag($imageID, $nodeID)) {
                 $rows->clearRequested($imageID, $nodeID, $passStart);
             }
         } finally {

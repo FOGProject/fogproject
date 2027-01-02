@@ -103,8 +103,8 @@ changes is its reason:
     and the others find nothing to do. The target of a node that is off stays, as in 1.9. A node that
     **hangs** is not off (ADR 0071), so FOG waits for it. Each target asks again who uses the files,
     so a late one deletes nothing that is new.
-  - **Size.** The master is measured. When it does not answer, FOG measures through the enabled node
-    of the group with the lowest ID that has the image on the same store and answers. This needs no
+  - **Size.** The master is measured. When it does not answer, FOG measures each image through
+    the enabled node of the group with the lowest ID that has it on the same store and answers. This needs no
     live file: nothing is skipped or deleted, and a folder that cannot be read keeps the last size.
   - **Check.** The master reads the files. Another node takes its Verified result and its read time,
     after a live file proves the folder of the image. The proof counts for the version and the folder
@@ -114,6 +114,9 @@ changes is its reason:
     and the sweep of that root, to the master.
 - **A node waits for a check that the master still has to do:** 6 hours after a capture or a repair,
   and 24 hours for the schedule, which reads every image. Then it reads the files itself.
+- **The result of a master counts only while its service checks.** Each pass writes the time of its
+  check of each image. When that is older than a day and one pass, the node reads the files itself.
+  This also ends a wait that a daily schedule would renew for ever.
 - **Only the master is asked.** Two nodes that share a store which their master does not use both
   read the files, as in 1.9.
 - **A node that pulls nothing may ask for the live file too** (`op=probe`), for an image that it has

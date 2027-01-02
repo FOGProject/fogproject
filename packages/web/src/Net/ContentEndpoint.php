@@ -651,7 +651,8 @@ class ContentEndpoint extends FOGBase
     /**
      * Whether an enabled image of the storage group of a node is, on the node
      * and on its master, in folders that are attached to one image store (ADR
-     * 0076). The caller checked the node, its key and its master.
+     * 0076), and the master serves images over HTTPS. The caller checked the
+     * node, its key and its master.
      *
      * @return bool
      */
@@ -659,9 +660,11 @@ class ContentEndpoint extends FOGBase
     {
         $rows = ContentToken::rows(
             'SELECT 1 FROM `images` JOIN `imageGroupAssoc` ON `igaImageID` = `imageID`'
-            . ' JOIN `nfsGroupMembers` ON `ngmGroupID` = `igaStorageGroupID`'
-            . " WHERE `imageID` = :image AND `ngmID` = :node AND `imageEnabled` = '1' LIMIT 1",
-            [':image' => $imageID, ':node' => $nodeID]
+            . ' JOIN `nfsGroupMembers` AS `n` ON `n`.`ngmGroupID` = `igaStorageGroupID`'
+            . ' JOIN `nfsGroupMembers` AS `m` ON `m`.`ngmGroupID` = `igaStorageGroupID`'
+            . " WHERE `imageID` = :image AND `n`.`ngmID` = :node AND `m`.`ngmID` = :master AND `imageEnabled` = '1'"
+            . " AND `m`.`ngmServeHttps` = '1' AND TRIM(`m`.`ngmTlsPin`) <> '' LIMIT 1",
+            [':image' => $imageID, ':node' => $nodeID, ':master' => $masterID]
         );
         return [] !== $rows && StorePlaces::isImageShared($imageID, $nodeID, $masterID);
     }

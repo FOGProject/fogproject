@@ -202,8 +202,10 @@ $logged = static function (string $text = "\n") use ($faults): int {
     return substr_count((string)file_get_contents($faults), $text);
 };
 $_SERVER['FOG_SEND_HEADER'] = 'X-Accel-Redirect';
+// Whether the master sees node 2 as one that pulls.
+$isPulling = true;
 /** What the master says to a signed op=probe. */
-$answerProbe = static function (array $q, array $opt) use ($root): array {
+$answerProbe = static function (array $q, array $opt) use ($root, &$isPulling): array {
     $headers = [];
     foreach ($opt[CURLOPT_HTTPHEADER] as $line) {
         list($name, $value) = explode(': ', $line, 2);
@@ -224,8 +226,8 @@ $answerProbe = static function (array $q, array $opt) use ($root): array {
         'now' => static function (): int {
             return time();
         },
-        'pulls' => static function (): bool {
-            return true;
+        'pulls' => static function () use (&$isPulling): bool {
+            return $isPulling;
         }
     ], [
         'id' => $headers['X-FOG-Node-Id'],
@@ -382,6 +384,45 @@ foreach ([
 $reset();
 SameStorePull::$answers = [true, false];
 $t->check('a node that stopped to pull the image in the meantime gets no row', $isSkipped($pull()) && null === $row());
+
+// ---- the question of Image Verify, from a node that pulls nothing (#4248) -------------------------------------
+$isPulling = false;
+$asked = 0;
+$isOfMaster = static function () use ($root, $answerProbe, &$asked): bool {
+    $asked = 0;
+    ImagePull::$fetcher = static function (string $url, array $opt, callable $onBody) use ($answerProbe, &$asked): array {
+        $asked++;
+        parse_str((string)parse_url($url, PHP_URL_QUERY), $q);
+        list($status, $body) = $answerProbe($q, $opt);
+        $onBody($body, $status);
+        return ['status' => $status, 'error' => '', 'errno' => 0];
+    };
+    return (new SameStorePull(
+        ['uid' => 4242, 'gid' => 4343, 'name' => 'fogproject', 'dir' => '/home/fogproject'],
+        "$root/setpriv",
+        ['PATH' => '/usr/bin:/bin'],
+        '',
+        static function (): void {
+        }
+    ))->isFolderOfMaster(
+        (object)['id' => 2, 'name' => 'node2', 'ip' => '10.9.0.2', 'ftppath' => "$root/n2", 'storagegroupID' => 1],
+        10,
+        "$root/n2/win11"
+    );
+};
+$reset();
+$t->check('one folder: the real master answers a node that pulls nothing', $isOfMaster() && 1 === $asked);
+$reset(FILES);
+$isSame = $isOfMaster();
+$t->check("a copy of the folder, with the same records: no, after $asked questions", !$isSame && 1 <= $asked);
+$reset();
+$pdo->exec('UPDATE `imageStorePlaces` SET `ispAttachedStoreID` = NULL WHERE `ispNodeID` = 2');
+$t->check('a folder that is not attached: the master refuses', !$isOfMaster() && 1 === $asked);
+$reset();
+$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmServeHttps` = 0 WHERE `ngmID` = 1');
+$t->check('a master that does not serve over HTTPS is not asked', !$isOfMaster() && 0 === $asked);
+$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmServeHttps` = 1 WHERE `ngmID` = 1');
+$isPulling = true;
 
 // ---- a storage node, which reads views and writes through the main server ------------------------------------------
 $reset();
