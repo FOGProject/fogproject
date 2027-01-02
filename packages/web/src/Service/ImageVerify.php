@@ -5463,22 +5463,34 @@ class ImageVerify extends FOGService
                 'message' => _('The image path is not valid.')
             ];
         } else {
-            $result = self::verifyFolder(
-                $nodeID,
-                $imageID,
-                $generation,
-                $folder,
-                $root,
-                $force,
-                $canBuild,
-                $manifests,
-                $isCurrent,
-                ImageIntegrity::REQUESTED === $flag,
-                $nested,
-                $imported,
-                $engine,
-                $noManifest
-            );
+            $check = static function (bool $isForced) use ($nodeID, $imageID, $generation, $folder, $root, $canBuild, $manifests, $isCurrent, $flag, $nested, $imported, $engine, $noManifest): array {
+                return self::verifyFolder(
+                    $nodeID,
+                    $imageID,
+                    $generation,
+                    $folder,
+                    $root,
+                    $isForced,
+                    $canBuild,
+                    $manifests,
+                    $isCurrent,
+                    ImageIntegrity::REQUESTED === $flag,
+                    $nested,
+                    $imported,
+                    $engine,
+                    $noManifest
+                );
+            };
+            $result = $check($force);
+            // The node had the newer result of its master (#4248), so the
+            // hashes here are older than the read time that the row shows. To
+            // write them would move that time back, and the copy could expire.
+            if (!$force && ImageIntegrity::VERIFIED === $result['state'] && !empty($result['readAt'])) {
+                $row = $verifications->currentRow($imageID, $nodeID);
+                if (null !== $row && $generation === (int)$row['generation'] && (string)($row['readAt'] ?? '') > $result['readAt']) {
+                    $result = $check(true);
+                }
+            }
         }
         // The manifest was written, whatever becomes of the result below, so
         // the row is written here (#2429, ADR 0021).

@@ -385,7 +385,9 @@ class ImageVerificationManager extends FOGManagerController
             . ' AND `m`.`ivReadAt` IS NOT NULL AS `isDone`,'
             // A result of this version and a scheduled check is no open check.
             . ' `m`.`ivRequested` <> 0 AND NOT (`m`.`ivRequested` = ? AND `m`.`ivGeneration` = ?)'
-            . ' AND IFNULL(`m`.`ivRequestedAt` > NOW() - INTERVAL ? SECOND, 0) AS `isOpen`,'
+            // A transfer that stops again and again renews the request each
+            // time, but not the start of the repair (markRepairing()).
+            . ' AND IFNULL(IFNULL(`m`.`ivRepairAt`, `m`.`ivRequestedAt`) > NOW() - INTERVAL ? SECOND, 0) AS `isOpen`,'
             . ' IFNULL(`m`.`ivLastAttempt` > NOW() - INTERVAL ? SECOND, 0) AS `isAlive`,'
             . ' IFNULL(`n`.`ivRequested`, 0) AS `flag`,'
             . ' IFNULL(`n`.`ivState` = ? AND `n`.`ivGeneration` = ? AND `n`.`ivReadAt` >= `m`.`ivReadAt`, 0) AS `isTaken`,'

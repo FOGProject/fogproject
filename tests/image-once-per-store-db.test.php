@@ -197,6 +197,10 @@ $old = ImageIntegrity::SCHEDULED;
 foreach ([
     'a capture landed on the master' => ["1 ivState = 'pending', ivRequested = 2, ivRequestedAt = NOW()", 'wait'],
     'the master did not check the capture for 7 hours' => ["1 ivState = 'pending', ivRequested = 2, ivRequestedAt = NOW() - INTERVAL 7 HOUR", 'own'],
+    'a repair of the master started now' => ["1 ivState = 'pending', ivRequested = 2, ivRequestedAt = NOW(), ivRepairAt = NOW()", 'wait'],
+    'a repair of the master starts again and again for 7 hours' => [
+        "1 ivState = 'pending', ivRequested = 2, ivRequestedAt = NOW(), ivRepairAt = NOW() - INTERVAL 7 HOUR", 'own'
+    ],
     'the same, and the master still has an old Verified' => ['1 ivRequested = 2, ivRequestedAt = NOW() - INTERVAL 7 HOUR', 'own'],
     'the master found a fault, and the schedule came' => ["1 ivState = 'failed', ivRequested = $old, ivRequestedAt = NOW()", 'own'],
     'the schedule came for the master only' => ["1 ivRequested = $old, ivRequestedAt = NOW()", 'take'],
@@ -244,6 +248,20 @@ $worker->after = static function () use ($rig): void {
 };
 $worker->verify($node, 2);
 $t->check('the master finds a fault after the proof: the node with an old result reads the files', 1 === $reads());
+
+// The node read the files long ago, and then had the newer results of the master.
+$worker = $reset();
+$worker->isSame = false;
+$worker->verify($node, 2);
+$rig->sql(
+    "UPDATE fileHashes SET fhHashedAt = '2026-10-01 00:00:00'",
+    "UPDATE imageVerifications SET ivReadAt = '2026-12-20 01:02:03' WHERE ivNodeID = 2"
+);
+$worker->verify($node, 2);
+$t->check('an own check does not move the read time back, it reads again: ' . json_encode($row()), $row()[2] > READ);
+$rig->sql("UPDATE fileHashes SET fhSha256 = REPEAT('0', 64)");
+$worker->verify($node, 2);
+$t->check('the next check uses the stored hashes again: ' . json_encode($row()), ImageIntegrity::FAILED === $row()[0]);
 
 // ---- a master that does not answer ---------------------------------------------------------------------------
 $worker = $reset();
