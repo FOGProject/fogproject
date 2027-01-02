@@ -478,7 +478,8 @@ final class RouteEntityDelete extends FOGBase
                     // The bundles the host grants (#2707).
                     'bundleassociation' => $findWhere,
                     // The client certificates it grants (#4440).
-                    'certificateassociation' => $findWhere
+                    'certificateassociation' => $findWhere,
+                    'certificatestatus' => $findWhere
                 ];
                 break;
             case 'group':
@@ -508,7 +509,9 @@ final class RouteEntityDelete extends FOGBase
                 $removeItems = [
                     'certificateassociation' => $findWhere,
                     'groupcertificateassociation' => $findWhere,
-                    'bundleitem' => ['itemID' => $itemIDs, 'type' => BundleItem::TYPE_CERTIFICATE]
+                    // What hosts reported for it.
+                    'certificatestatus' => $findWhere,
+                    'bundleitem' =>['itemID' => $itemIDs, 'type' => BundleItem::TYPE_CERTIFICATE]
                 ];
                 break;
             case 'module':

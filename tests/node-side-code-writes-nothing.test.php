@@ -130,6 +130,7 @@ const WIDENED = [
     'web/src/Util/ImageMoveJob.php' => [3, false, 'the image page and the FOGFileDeleter service; each entry refuses a storage node or does nothing there'],
     'web/src/Util/PeerExportOrigin.php' => [1, true, 'admin ownership confirmation, refused when NodeWrites is active'],
     // The fog-client agent API: its server address is the main server.
+    'web/src/Agent/CertificateSet.php' => [2, false, 'the agent API, main server'],
     'web/src/Agent/DirectoryFacts.php' => [1, false, 'the agent API, main server'],
     'web/src/Agent/DirectoryJoin.php' => [2, false, 'the agent API, main server'],
     'web/src/Agent/DirectoryPlacementIntent.php' => [1, false, 'the agent API, main server'],

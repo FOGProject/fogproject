@@ -81,6 +81,8 @@ GET /bundles Bundle_List
 GET /bundles/{id} Bundle_Get
 GET /certificate-associations CertificateAssociation_List
 GET /certificate-associations/{id} CertificateAssociation_Get
+GET /certificate-statuses CertificateStatus_List
+GET /certificate-statuses/{id} CertificateStatus_Get
 GET /certificates Certificate_List
 GET /certificates/{id} Certificate_Get
 GET /file-deletions FileDeletion_List

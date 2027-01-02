@@ -2838,6 +2838,7 @@ class FOGConfigurationPage extends FOGPage
             'FOG_QUICKREG_AUTOPOP' => true,
             'FOG_CLIENT_AUTOUPDATE' => true,
             'FOG_CLIENT_AUTOLOGOFF_ENABLED' => true,
+            'FOG_CLIENT_CERTIFICATES_ENABLED' => true,
             'FOG_CLIENT_HOSTREGISTER_ENABLED' => true,
             'FOG_CLIENT_HOSTNAMECHANGER_ENABLED' => true,
             'FOG_CLIENT_POWERMANAGEMENT_ENABLED' => true,

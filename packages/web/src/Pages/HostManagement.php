@@ -19,6 +19,7 @@ use FOG\Router\RouteProblem;
 use FOG\TaskHandling\TaskConflicts;
 use FOG\Agent\DirectoryPlacementIntent;
 use FOG\Agent\DirectoryRejoin;
+use FOG\Agent\CertificateSet;
 use FOG\Agent\Enrollment;
 use FOG\Agent\MachineIdentity;
 use FOG\Agent\Seat;
@@ -40,6 +41,7 @@ use FOG\Exception\MulticastSplitRequired;
 use FOG\Exception\ServerFault;
 use FOG\Items\AgentEnrollment;
 use FOG\Items\Architecture;
+use FOG\Items\Bundle;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\HostAutoLogout;
@@ -76,6 +78,7 @@ use FOG\Router\Route;
 use FOG\Router\RouteAgent;
 use FOG\Router\RouteQuery;
 use FOG\Util\FOGCron;
+use FOG\Util\HardwareCatalogJson;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
@@ -6041,6 +6044,129 @@ class HostManagement extends FOGPage
                 . 'gets the certificates of its groups and bundles.'
             )
         );
+        $this->hostCertificateResults();
+    }
+    /**
+     * Prints the read-only card of the certificates the host gets, where each
+     * comes from, and what each system of the host last reported (#4440).
+     *
+     * The grants are Resolver::certificateSources(), the resolution the agent
+     * gets. When the agent gets no list, the card says why. It needs
+     * certificate.view. A certificate with a result but no grant is listed
+     * too: the computer still has it.
+     *
+     * @return void
+     */
+    public function hostCertificateResults()
+    {
+        if (!Authorization::can('certificate.view')) {
+            return;
+        }
+        $hostID = (int)$this->obj->get('id');
+        $problem = '';
+        try {
+            CertificateSet::certificatesOf($hostID);
+        } catch (\PDOException $e) {
+            $problem = self::databaseFault('FOG: host certificates', $e);
+        } catch (\RuntimeException $e) {
+            $problem = $e->getMessage();
+        }
+        $sources = $results = $ids = $names = [];
+        $fault = '';
+        try {
+            $sources = Resolver::certificateSources([$hostID])[$hostID] ?? [];
+            foreach (
+                HardwareCatalogJson::rows(
+                    'SELECT `cstCertificateID`, `cstOS`, `cstStatus`, `cstReason`, `cstChecked` '
+                    . 'FROM `certificateStatus` WHERE `cstHostID` = ? ORDER BY `cstOS`',
+                    [$hostID]
+                ) as $row
+            ) {
+                $results[(int)$row['cstCertificateID']][] = $row;
+            }
+            $ids = array_unique(array_merge(array_keys($sources), array_keys($results)));
+            if ($ids) {
+                foreach (
+                    HardwareCatalogJson::rows(
+                        'SELECT `certID`, `certName` FROM `certificates` WHERE `certID` IN ('
+                        . implode(',', array_map('intval', $ids)) . ')'
+                    ) as $row
+                ) {
+                    $names[(int)$row['certID']] = (string)$row['certName'];
+                }
+            }
+        } catch (\PDOException $e) {
+            // The other tabs of the host still show.
+            $fault = self::databaseFault('FOG: host certificate results', $e);
+            $sources = $results = $ids = $names = [];
+        }
+        // A group or a bundle the user cannot see is named by its type only.
+        // One of them can give many certificates, so each is read once.
+        $known = [];
+        $grantor = static function ($node, $id, $label, $hidden) use (&$known) {
+            if (!isset($known[$node][$id])) {
+                if (!Authorization::can($node . '.view') || !Authorization::objectInScope($node, $id)) {
+                    $known[$node][$id] = \Initiator::e($hidden);
+                } else {
+                    $Item = 'group' === $node ? new Group($id) : new Bundle($id);
+                    $known[$node][$id] = \Initiator::e($label) . ' '
+                        . self::entityLink($node, $id, $Item->get('name'));
+                }
+            }
+            return $known[$node][$id];
+        };
+
+        $rows = '';
+        foreach ($ids as $id) {
+            $from = [];
+            foreach ($sources[$id] ?? [] as $source) {
+                if ($source['bundleID']) {
+                    $text = $grantor('bundle', $source['bundleID'], _('Bundle'), _('A bundle'));
+                    if ($source['groupID']) {
+                        $text .= ', ' . $grantor('group', $source['groupID'], _('Group'), _('A group'));
+                    }
+                    $from[] = $text;
+                    continue;
+                }
+                $from[] = $source['groupID']
+                    ? $grantor('group', $source['groupID'], _('Group'), _('A group'))
+                    : \Initiator::e(_('This host'));
+            }
+            $from = $from ? implode('<br>', $from) : \Initiator::e(_('Not granted'));
+            $cell = isset($names[$id])
+                ? self::entityLink('certificate', $id, $names[$id])
+                : \Initiator::e(sprintf(_('Certificate %d cannot be read.'), $id));
+            foreach ($results[$id] ?? [null] as $result) {
+                $rows .= '<tr><td>' . $cell . '</td><td>' . $from . '</td>'
+                    . self::certificateResultCells($result) . '</tr>';
+            }
+        }
+
+        echo '<div class="card card-primary card-outline" id="host-certificate-results">';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . \Initiator::e(_('Certificates of this host'))
+            . '</h4></div>';
+        echo '<div class="card-body">';
+        if ('' !== $fault) {
+            echo '<div class="alert alert-warning">' . \Initiator::e($fault) . '</div>';
+        } elseif ('' !== $problem) {
+            echo '<div class="alert alert-warning">'
+                . \Initiator::e(
+                    _('The computer gets no certificate list, so its certificates do not change.')
+                    . ' ' . $problem
+                )
+                . '</div>';
+        }
+        echo self::listTable(
+            'host-certificate-results-table',
+            [
+                _('Certificate'), _('Granted by'), _('System'), _('Result'),
+                _('Reason'), _('Reported')
+            ],
+            $rows
+        );
+        echo '</div>';
+        echo '</div>';
     }
     /**
      * Certificates tab post.

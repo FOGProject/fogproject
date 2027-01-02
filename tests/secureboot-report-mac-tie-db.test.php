@@ -240,7 +240,7 @@ $error = static function (array $r): string {
     return $r['status'] . ' ' . (json_decode($r['body'], true)['error'] ?? '');
 };
 foreach (
-    ['AUTOLOGOFF', 'HOSTNAMECHANGER', 'HOSTREGISTER', 'POWERMANAGEMENT', 'PRINTERMANAGER', 'SNAPIN', 'SOFTWARE', 'TASKREBOOT', 'USERTRACKER'] as $module
+    ['AUTOLOGOFF', 'HOSTNAMECHANGER', 'HOSTREGISTER', 'POWERMANAGEMENT', 'PRINTERMANAGER', 'SNAPIN', 'SOFTWARE', 'TASKREBOOT', 'USERTRACKER', 'CERTIFICATES'] as $module
 ) {
     $pdo->exec("INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_CLIENT_{$module}_ENABLED', '', '0', 'test') ON DUPLICATE KEY UPDATE settingValue = '0'");
 }

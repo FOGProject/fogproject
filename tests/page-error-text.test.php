@@ -192,9 +192,9 @@ if (isset($_GET['case'])) {
             break;
         case 'a legacy client':
             FogTestHarness::getStatic('FOGBase', 'DB')->responder = static function ($sql) {
-                // Each of the nine modules is on.
+                // Each of the ten modules is on.
                 return false !== strpos($sql, 'globalSettings')
-                    ? array_fill(0, 9, ['settingValue' => '1'])
+                    ? array_fill(0, 10, ['settingValue' => '1'])
                     : null;
             };
             new class (false, false, true) extends \FOG\Client\FOGClient {
@@ -214,7 +214,7 @@ if (isset($_GET['case'])) {
         case 'the module status':
             FogTestHarness::getStatic('FOGBase', 'DB')->responder = static function ($sql) {
                 return false !== strpos($sql, 'globalSettings')
-                    ? array_fill(0, 9, ['settingValue' => '1'])
+                    ? array_fill(0, 10, ['settingValue' => '1'])
                     : null;
             };
             new class (false, false, true) extends \FOG\Client\ServiceModule {

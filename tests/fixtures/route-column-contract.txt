@@ -55,6 +55,16 @@ certificateassociation	1	caID	DT_RowId	f	-
 certificateassociation	2	caHostID	hostID	-	-
 certificateassociation	3	caHostID	hostLink	f:classname,scope	host
 certificateassociation	4	caCertificateID	certificateID	-	-
+certificatestatus	0	cstID	id	-	-
+certificatestatus	1	cstID	DT_RowId	f	-
+certificatestatus	2	cstHostID	hostID	-	-
+certificatestatus	3	cstHostID	hostLink	f:classname,scope	host
+certificatestatus	4	cstCertificateID	certificateID	-	-
+certificatestatus	5	cstOS	os	-	-
+certificatestatus	6	cstStatus	status	-	-
+certificatestatus	7	cstReason	reason	-	-
+certificatestatus	8	cstSha256	sha256	-	-
+certificatestatus	9	cstChecked	checked	-	-
 filedeletequeue	0	fdqID	id	-	-
 filedeletequeue	1	fdqID	DT_RowId	f	-
 filedeletequeue	2	fdqPathName	path	-	-

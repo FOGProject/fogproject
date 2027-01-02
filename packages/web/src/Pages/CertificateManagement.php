@@ -663,6 +663,43 @@ class CertificateManagement extends FOGPage
         );
     }
     /**
+     * What the hosts of the user's sites last reported for the certificate.
+     * Read only. A host with no report has no row.
+     *
+     * @return void
+     */
+    public function certificateResults()
+    {
+        $this->renderHistoryTab(
+            [_('Host'), _('System'), _('Result'), _('Reason'), _('Reported')],
+            [[], [], [], [], []],
+            _('Results of the hosts'),
+            'certificate-results-table'
+        );
+    }
+    /**
+     * The rows of that list, one page at a time. The read leaves out the hosts
+     * of other sites.
+     *
+     * @return void
+     */
+    public function getResultsList()
+    {
+        header('Content-type: application/json');
+        Authorization::assertActorPermission(
+            'host.view',
+            _('You do not have permission to see these.')
+        );
+        Route::listemGrid('certificatestatus', ['certificateID' => (int)$this->obj->get('id')]);
+        foreach (Route::$data['data'] as &$row) {
+            $row['os'] = self::certificateSystemLabel((string)$row['os']);
+            $row['status'] = self::certificateStatusLabel((string)$row['status']);
+        }
+        unset($row);
+        echo Route::getData();
+        exit;
+    }
+    /**
      * The edit display method
      *
      * @return void
@@ -693,6 +730,15 @@ class CertificateManagement extends FOGPage
         }
         if ($grants) {
             $tabData[] = ['tabs' => ['name' => _('Associations'), 'tabData' => $grants]];
+        }
+        if (Authorization::can('host.view')) {
+            $tabData[] = [
+                'name' => _('Results'),
+                'id' => 'certificate-results',
+                'generator' => function () {
+                    $this->certificateResults();
+                }
+            ];
         }
         $this->renderEditTabs($tabData, $this->obj);
     }

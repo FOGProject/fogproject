@@ -24,4 +24,29 @@
             });
         }
     );
+
+    // What the hosts reported. Read only.
+    $('#certificate-results-table').registerTable(null, {
+        columns: [
+            {data: 'hostLink'},
+            $.escapedColumn('os'),
+            $.escapedColumn('status'),
+            $.escapedColumn('reason'),
+            $.escapedColumn('checked')
+        ],
+        order: [
+            [4, 'desc']
+        ],
+        rowId: 'id',
+        processing: true,
+        serverSide: true,
+        select: false,
+        ajax: {
+            url: '../management/index.php?node='
+                + Common.node
+                + '&sub=getResultsList&id='
+                + Common.id,
+            type: 'post'
+        }
+    });
 })(jQuery);
