@@ -82,6 +82,10 @@ integer in the v1 document and answer. It has three values. This breaks the
 rule of section 5 for v1, and the maintainer approved it on 2026-12-27: the
 column is new in 1.9, so no release has sent the field.
 
+Amended 2027-01-02 (#4440): `type` of a bundle item takes the new value
+`certificate`, so its `maxLength` goes from 10 to 16 in every document (ADR 0073).
+Every older value stays valid.
+
 Amended 2026-12-27: v2 lists the kernels and initrds of the FOS releases and the
 log files of a storage node. See "Three live lists".
 
