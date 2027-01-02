@@ -2389,6 +2389,19 @@ applyNewInstallNodeDefaults() {
     $sqlclient $sqloptionsuser --password="${DB_password}" --execute="UPDATE nfsGroupMembers SET ngmServeHttps=1 WHERE ngmIsMasterNode=1 AND ngmServeHttps=0" ${DB_name} >>$error_log 2>&1
     errorStat $?
 }
+# #1902: a new server tells computers apart by their hardware, so a network
+# adapter that several computers share does not make them one host. An existing
+# server keeps its mode: no prior .fogsettings and no host, as above.
+applyNewInstallIdentityDefault() {
+    [[ $priorInstall -eq 1 ]] && return 0
+    local hosts
+    hosts=$($sqlclient $sqloptionsuser --password="${DB_password}" --skip-column-names --batch \
+        --execute="SELECT COUNT(*) FROM hosts" ${DB_name} 2>>$error_log)
+    [[ $hosts == 0 ]] || return 0
+    dots "Identifying hosts by their hardware (mode Register)"
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="UPDATE globalSettings SET settingValue='register' WHERE settingKey='FOG_HOST_IDENTIFY_SMBIOS' AND settingValue='log'" ${DB_name} >>$error_log 2>&1
+    errorStat $?
+}
 recordGitUpdateSettings() {
     dots "Recording fog_git_path/update channel/extra server names"
     $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_GIT_PATH', 'Filesystem path of the FOG git checkout on this server. Recorded automatically by installfog.sh/updatefog.sh -- editing it here has no effect on the next update.', \"${FOG_git_path}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingValue=\"${FOG_git_path}\"" ${DB_name} >>$error_log 2>&1
