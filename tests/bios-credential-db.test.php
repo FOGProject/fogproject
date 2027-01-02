@@ -40,7 +40,7 @@ register_shutdown_function(static function () use ($keyFile, $keyDir, $keyRoot) 
 require __DIR__ . '/lib/node-report-rig.php';
 $pdo = nodeReportRigOpen('bioscredential');
 $t = new FogChecks();
-$t->check('host deletion constraint installs', true === SchemaReconciler::applyConstraints(46));
+$t->check('host deletion constraint installs', true === SchemaReconciler::applyConstraints(47));
 $pdo->exec("INSERT INTO hosts (hostName, hostPending, hostMaintenanceOnly) "
     . "VALUES ('eligible', 0, 0), ('pending', 1, 0), ('maintenance', 0, 1), ('other-site', 0, 0)");
 $pdo->exec("INSERT INTO users (uId, uName, uPass) VALUES (10, 'manager', 'x'), (11, 'user', 'x'), (12, 'editor', 'x')");
