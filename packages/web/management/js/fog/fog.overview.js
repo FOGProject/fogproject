@@ -263,7 +263,7 @@
                 window.history.replaceState(
                     null,
                     '',
-                    itemUrl(selectedId, selectedKind)
+                    itemUrl(selectedId, selectedKind) + window.location.hash
                 );
             }
         }

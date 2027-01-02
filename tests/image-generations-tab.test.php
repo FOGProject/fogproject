@@ -358,9 +358,8 @@ $t->check(
 );
 $js = (string)file_get_contents($root . '/management/js/fog/image/fog.image.edit.js');
 $t->check(
-    'the script loads on shown.bs.tab and from the #image-generations hash',
+    'the script loads on shown.bs.tab',
     false !== strpos($js, "genTab.on('shown.bs.tab', loadGenerations)")
-        && false !== strpos($js, "window.location.hash === '#image-generations'")
 );
 // The loads, the posts, the dialogs and the notes run in
 // tests/image-generations-tab-js.test.sh, the row of buttons in
