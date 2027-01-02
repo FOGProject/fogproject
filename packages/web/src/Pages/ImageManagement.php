@@ -368,7 +368,8 @@ class ImageManagement extends FOGPage
         $image = filter_input(INPUT_POST, 'image');
         $description = filter_input(INPUT_POST, 'description');
         $storagegroup = (int)filter_input(INPUT_POST, 'storagegroup');
-        $os = (int)filter_input(INPUT_POST, 'os');
+        $postedOS = filter_input(INPUT_POST, 'os');
+        $os = (int)$postedOS;
         $imagetype = (int)filter_input(INPUT_POST, 'imagetype');
         $imagepartitiontype = (int)filter_input(INPUT_POST, 'imagepartitiontype');
         $compress = (int)filter_input(INPUT_POST, 'compression');
@@ -388,8 +389,7 @@ class ImageManagement extends FOGPage
                 'id'
             );
         $pools = self::_poolChoices((int)$sgID);
-        $OSs = (new OSManager())
-            ->buildSelectBox($os);
+        $OSs = self::_captureOSChoices($os, null === $postedOS || 'detect' === $postedOS, $engine);
         $itID = 1;
         if ($imagetype > 0) {
             $itID = $imagetype;
@@ -728,6 +728,24 @@ class ImageManagement extends FOGPage
             'Image'
         );
     }
+    /** Add the capture-time option to the native OS select. */
+    private static function _captureOSChoices(int $id, bool $automatic, $engine, bool $edit = false): string
+    {
+        $supportsDetection = ImagingEngine::WIM !== $engine;
+        $automatic = $supportsDetection && $automatic;
+        $select = (new OSManager())->buildSelectBox(
+            $automatic ? 'detect' : $id,
+            '', 'id', '', false, 'id', '', self::fogFieldIf($edit, 'osID')
+        );
+        $openingTagEnd = strpos($select, '>');
+        if (!$supportsDetection || false === $openingTagEnd) {
+            return $select;
+        }
+        $option = '<option value="detect"' . ($automatic ? ' selected' : '') . '>'
+            . \Initiator::e(_('Detect at capture')) . '</option>';
+        return substr_replace($select, $option, $openingTagEnd + 1, 0);
+    }
+
     /**
      * Refuses a missing required field and names it. Without this the model
      * fails the save, and the page answers 500 (#3495).
@@ -737,10 +755,11 @@ class ImageManagement extends FOGPage
      * @param int    $osID  the posted operating system id
      * @param int    $itID  the posted image type id
      * @param int    $iptID the posted partition type id
+     * @param bool   $detectOS the capture will choose an operating system
      *
      * @return void
      */
-    private static function _assertRequiredFields($name, $path, $osID, $itID, $iptID)
+    private static function _assertRequiredFields($name, $path, $osID, $itID, $iptID, bool $detectOS = false)
     {
         if ('' === $name) {
             throw new \Exception(_('An image name is required'));
@@ -748,7 +767,7 @@ class ImageManagement extends FOGPage
         if ('' === $path) {
             throw new \Exception(_('An image path is required'));
         }
-        if ($osID < 1) {
+        if ($osID < 1 && !$detectOS) {
             throw new \Exception(_('An image operating system is required'));
         }
         if ($itID < 1) {
@@ -786,9 +805,9 @@ class ImageManagement extends FOGPage
                 if (!$storagegroup) {
                     $storagegroup = self::minId(Route::getIds('storagegroup', false));
                 }
-                $os = (int)trim(
-                    (string)filter_input(INPUT_POST, 'os')
-                );
+                $postedOS = (string)filter_input(INPUT_POST, 'os');
+                $detectOS = 'detect' === $postedOS;
+                $os = (int)$postedOS;
                 $path = trim(
                     (string)filter_input(INPUT_POST, 'path')
                 );
@@ -810,7 +829,7 @@ class ImageManagement extends FOGPage
                 $imagemanage = (int)trim(
                     (string)filter_input(INPUT_POST, 'imagemanage')
                 );
-                self::_assertRequiredFields($image, $path, $os, $imagetype, $imagepartitiontype);
+                self::_assertRequiredFields($image, $path, $os, $imagetype, $imagepartitiontype, $detectOS);
                 $poolID = filter_input(INPUT_POST, 'storagePoolID', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
                 // The first choice of the select is empty.
                 if (false === $poolID && !in_array(filter_input(INPUT_POST, 'storagePoolID'), ['', 'auto'], true)) {
@@ -841,7 +860,8 @@ class ImageManagement extends FOGPage
                 $Image = (new Image())
                     ->set('name', $image)
                     ->set('description', $description)
-                    ->set('osID', $os)
+                    ->set('osID', $detectOS ? null : $os)
+                    ->set('detectOS', (int)$detectOS)
                     ->set('path', $path)
                     ->set('imageTypeID', $imagetype)
                     ->set(
@@ -968,8 +988,13 @@ class ImageManagement extends FOGPage
             filter_input(INPUT_POST, 'os') ?:
             ($this->obj->get('osID') ?: '')
         );
-        $OSs = (new OSManager())
-            ->buildSelectBox($osID, '', 'id', '', false, 'id', '', self::fogField('osID'));
+        $postedOS = filter_input(INPUT_POST, 'os');
+        $OSs = self::_captureOSChoices(
+            $osID,
+            null === $postedOS ? $this->obj->detectsOS() : 'detect' === $postedOS,
+            $this->obj->get('engine'),
+            true
+        );
         $path = (
             filter_input(INPUT_POST, 'path') ?:
             ($this->obj->get('path') ?: '')
@@ -1837,9 +1862,9 @@ class ImageManagement extends FOGPage
         $description = trim(
             (string)filter_input(INPUT_POST, 'description')
         );
-        $osID = (int)trim(
-            (string)filter_input(INPUT_POST, 'os')
-        );
+        $postedOS = (string)filter_input(INPUT_POST, 'os');
+        $detectOS = 'detect' === $postedOS;
+        $osID = $detectOS ? (int)$this->obj->get('osID') : (int)$postedOS;
         $path = trim(
             (string)filter_input(INPUT_POST, 'path')
         );
@@ -1867,7 +1892,7 @@ class ImageManagement extends FOGPage
         $toReplicate = (int)isset($_POST['toReplicate']);
         $allowRemotePull = (int)isset($_POST['allowRemotePull']);
         $cleanBootEntries = self::_postedCleanBootEntries();
-        self::_assertRequiredFields($image, $path, $osID, $itID, $iptID);
+        self::_assertRequiredFields($image, $path, $osID, $itID, $iptID, $detectOS);
         $exists = (new ImageManager())->exists($image);
         $compress = (int)trim(
             (string)filter_input(INPUT_POST, 'compression')
@@ -1895,7 +1920,8 @@ class ImageManagement extends FOGPage
         $this->obj
             ->set('name', $image)
             ->set('description', $description)
-            ->set('osID', $osID)
+            ->set('osID', $osID ?: null)
+            ->set('detectOS', (int)$detectOS)
             ->set('path', $path)
             ->set('imageTypeID', $itID)
             ->set('imagePartitionTypeID', $iptID)

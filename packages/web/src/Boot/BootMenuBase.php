@@ -77,7 +77,7 @@ abstract class BootMenuBase extends FOGBase
         'diskselect', 'fwfirst', 'fwafter', 'captureautorepair', 'wimcompress',
         'cleanbootentries', 'cleanorphanedbootentries', 'confirmreboot',
         'wimindex', 'wimappliedbytes', 'wimrecovery', 'wimfaststartupoff',
-        'faststartupoff',
+        'faststartupoff', 'fogcaptureauto', 'raid', 'mdraid',
     ];
     /**
      * True while a file is rendered for TFTP, with no client behind it (#2991).
@@ -1932,7 +1932,13 @@ abstract class BootMenuBase extends FOGBase
             isset($kargs) ? $kargs : '',
             self::$Host->get('kernelArgs'),
         ];
-        return array_merge($args, $archiveArgs, $managedArgs);
+        $args = array_merge($args, $archiveArgs, $managedArgs);
+        if ($TaskType->isCapture() && $Image instanceof Image && $Image->detectsOS()) {
+            // Neither the kernel nor an older FOS should assemble RAID before
+            // a capture that needs to identify its physical source.
+            array_push($args, 'fogcaptureauto=1', 'raid=noautodetect', 'mdraid=false');
+        }
+        return $args;
     }
 
     /**

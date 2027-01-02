@@ -2804,6 +2804,11 @@ class OpenAPI extends FOGBase
         $required = isset($vars['databaseFieldsRequired'])
             ? array_values((array)$vars['databaseFieldsRequired'])
             : [];
+        if ('image' === $class) {
+            // These are legacy documents. The v2 create route can omit osID.
+            unset($fields['detectOS'], $fields['detectedOS']);
+            $required[] = 'osID';
+        }
         // Required on a create, with a 0 or a null that says "none". In the
         // order of the fields: the unversioned document is frozen.
         if (isset(RouteFieldPolicy::EXPLICIT_NONE[$class])) {

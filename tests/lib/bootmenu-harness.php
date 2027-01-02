@@ -472,6 +472,13 @@ class BootMenuImageStub extends StubModel
         $OS = $this->getOS();
         return $OS->isValid() ? $OS->get('family') : '';
     }
+
+    /** Mirrors Image::detectsOS() for automatic capture fixtures. */
+    public function detectsOS(): bool
+    {
+        return 1 === (int)$this->get('detectOS');
+    }
+
     /**
      * Returns the image type (mps, mpa, n).
      *

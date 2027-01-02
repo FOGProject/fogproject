@@ -156,6 +156,11 @@ try {
             }
         }
     }
+    if ($TaskType->isCapture() && $Image->detectsOS()
+        && '1' !== (string)FOGCore::requestParam('captureos', '')
+    ) {
+        throw new \RuntimeException(_('Choose an operating system on the image or use a compatible FOS build.'));
+    }
     // The image that a person sees for this task: the edition (#3571).
     // Everything else in this reply is for the file.
     $ShownImage = WimEdition::isTask($Task) ? WimEdition::shownImage($Task) : null;
@@ -657,6 +662,13 @@ try {
         $Task,
         '1' === (string)FOGCore::requestParam('report', '')
     );
+    if ($Task->isCapture() && ImagingEngine::RUNNER_FOS === $runner
+        && '1' === (string)FOGCore::requestParam('captureos', '')
+        && '' !== $repFields[ReportToken::FIELD]
+    ) {
+        $repFields['fogcaptureos'] = 1;
+        $repFields['fogcaptureauto'] = (int)$Image->detectsOS();
+    }
     // The first IP that boots a task owns its FOS secrets (#2607). A FOS that
     // asked for the report token arms the task here when no boot has armed it
     // yet: a registration that runs on into a deploy never passed

@@ -111,7 +111,7 @@ final class V2Entity extends FOGBase
      */
     const FLAGS = [
         'host' => ['useAD'],
-        'image' => ['protected'],
+        'image' => ['protected', 'detectOS'],
         'imageassociation' => ['newest'],
         'ipxe' => ['success', 'failure'],
         'module' => ['isDefault'],
@@ -1285,7 +1285,9 @@ final class V2Entity extends FOGBase
                 $vars->{$field['key']} = 0;
                 continue;
             }
-            if ($field['required'] && (null === $value || '' === $value)) {
+            // Omit the OS on create to detect it at capture; an explicit value cannot be empty.
+            $requiresOS = 'image' === $class && 'osID' === $field['key'];
+            if (($field['required'] || $requiresOS) && (null === $value || '' === $value)) {
                 $errors[] = self::fieldError($name, 'validation.required', _('This field cannot be empty.'));
                 continue;
             }
