@@ -234,7 +234,8 @@ foreach ($cases as $label => [$tasks, $jobState, $rebootID, $snapinReady]) {
     FOGBase::$scriptname = 'jobs.php';
     $jobAnswer = $jobs->json();
     FOGBase::$scriptname = 'snapins.checkin.php';
-    $snapinAnswer = $legacy->json();
+    // The legacy client reads the serialized response, not the PHP value.
+    $snapinAnswer = json_decode(json_encode($legacy->json(), JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
     $t->check(
         "$label: Legacy reboot response and unchanged snapin task ID",
         (null === $rebootID ? ['error' => 'nj'] : ['job' => 'ok']) === $jobAnswer
