@@ -80,6 +80,9 @@ class ConstraintViolation extends FOGBase
         // A model with firmware minimums requires their explicit removal (#3148).
         'hardwareModelFirmwareMinimums' => 'firmware minimum',
         'hardwareModels' => 'hardware model',
+        'hardwareModelBiosProfiles' => 'BIOS profile',
+        'hardwareModelBiosProfileRevisions' => 'BIOS profile revision',
+        'biosProfileTasks' => 'BIOS profile task',
         // hardwareModelBundleAssoc.hmbaOSID is RESTRICT (#3178): an OS that
         // a model's bundle grant names cannot be deleted.
         'hardwareModelBundleAssoc' => 'hardware model bundle grant',

@@ -54,6 +54,7 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGPagePost.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGPage.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Boot/MenuBackground.php';
 require_once __DIR__ . '/firmware-node-fixture.php';
+require_once __DIR__ . '/hostinfo-source.php';
 
 use FOG\Base\FOGBase;
 use FOG\Router\Route;
@@ -786,18 +787,9 @@ register_shutdown_function(
                 echo "harness: hostinfo node block not found\n";
                 return;
             }
-            // The script's engine admission (#3029): from the image read to
-            // the init block. It runs before the node block, as in the script.
-            $admitAnchor = "    \$TaskType = \$Task->getTaskType();\n    \$Image = \$Task->getImage();\n";
-            $admitFrom = strpos($source, $admitAnchor);
-            $admitTo = false === $admitFrom
-                ? false
-                : strpos($source, "    if (\$TaskType->isInitNeededTasking()) {", $admitFrom);
-            if (false === $admitFrom || false === $admitTo) {
-                echo "harness: hostinfo admission block not found\n";
-                return;
-            }
-            $admitFrom += strlen($admitAnchor);
+            // Run native task classification and engine admission before
+            // storage selection, as the endpoint does.
+            $admission = hostinfoSourceBlock($source, '$biosProfile', '$ShownImage', true);
             if (!empty($scenario['hostinfoTaskinfo'])) {
                 $_GET['taskinfo'] = '1';
             }
@@ -822,7 +814,6 @@ register_shutdown_function(
                 $Task->set('storagegroupID', $scenario['hostinfoTaskNode'][1]);
             }
             $TaskType = $Task->getTaskType();
-            $Image = $Task->getImage();
             $HookManager = FOGBase::$HookManager;
             $StorageNode = null;
             $MulticastSession = null;
@@ -882,6 +873,7 @@ register_shutdown_function(
                     . "use FOG\\Boot\\WinpeConfig;\n"
                     . "use FOG\\Exception\\DeployRefused;\n"
                     . "use FOG\\Items\\MulticastSession;\n"
+                    . "use FOG\\Items\\Task;\n"
                     . "use FOG\\Net\\ContentToken;\n"
                     . "use FOG\\Net\\FirmwareCache;\n"
                     . "use FOG\\Net\\ReportToken;\n"
@@ -894,7 +886,7 @@ register_shutdown_function(
                     . "use FOG\\Util\\FirmwareApproval;\n"
                     . "use FOG\\Util\\ImagingEngine;\n"
                     . "use FOG\\Util\\WimEdition;\n"
-                    . substr($source, $admitFrom, $admitTo - $admitFrom)
+                    . $admission . "\n"
                     . $initBlock
                     . $mergeBlock
                 );

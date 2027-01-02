@@ -1154,6 +1154,7 @@ final class RouteEntityDelete extends FOGBase
                 HardwareModelBundleAssociation::assertModelsDeletable($ids);
                 HardwareModelImageAssociation::assertModelsDeletable($ids);
                 FirmwareCompliance::assertModelsDeletable($ids);
+                \FOG\Util\BiosProfileCatalog::assertModelsDeletable($ids);
             },
             // A rule that still names the manufacturer refuses the delete
             // with a 409 that counts them (#2651). The foreign key is

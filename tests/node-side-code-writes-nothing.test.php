@@ -47,6 +47,8 @@ const ROUTED = [
 ];
 /** Daemons that run on the main server; the node account never held a grant on their tables. */
 const MASTER_ONLY = [
+    'web/src/Util/BiosProfileCatalog.php' => 'BIOS profile mutations require the main server',
+    'web/src/Util/BiosProfileTask.php' => 'BIOS profile task binding and reporting require the main server',
     'web/src/Service/BootFileProbe.php' => 'bootFileNodes: the main server probes the boot files',
     'web/src/Service/FileDeleter.php' => 'images, snapins: the main server deletes files',
     'web/src/Service/ImageSize.php' => 'images: the main server measures image sizes',

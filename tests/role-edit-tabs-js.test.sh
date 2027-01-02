@@ -128,7 +128,7 @@ async function role(name) {
   check('View only includes a plugin area', true, views.indexOf('madeup.view') !== -1);
   await p.click('role-perm-fill-maintainer');
   const maintainer = p.ticked();
-  check('Maintainer replaces them again', [38, true, false, false, false],
+  check('Maintainer replaces them again', [39, true, false, false, false],
     [maintainer.length].concat(['host.task', 'image.delete', 'madeup.view', 'user.view']
       .map(v => maintainer.indexOf(v) !== -1)));
   await p.click('role-perm-fill-none');
@@ -138,7 +138,7 @@ async function role(name) {
   // One box by hand, and back.
   await p.click('role-perm-fill-maintainer');
   await p.click('perm-image-create');
-  check('a click on a box changes the number too', 'Boxes changed, not saved yet: 36', p.unsaved());
+  check('a click on a box changes the number too', 'Boxes changed, not saved yet: 37', p.unsaved());
 
   // A refusal, then a good save.
   const ticks = p.ticked();
@@ -146,7 +146,7 @@ async function role(name) {
   await p.click('permission-send');
   check('Update posts the ticked boxes and the names that have no box',
     [1, true, {'permission[]': ticks, 'nobox[]': ['location.view']}], [p.posts.length, /sub=edit/.test(p.last().url), p.last().body]);
-  check('a refusal keeps the ticks and the number', [ticks, 'Boxes changed, not saved yet: 36'], [p.ticked(), p.unsaved()]);
+  check('a refusal keeps the ticks and the number', [ticks, 'Boxes changed, not saved yet: 37'], [p.ticked(), p.unsaved()]);
   p.answer = [200, {msg: 'Saved', title: 'ok'}];
   await p.click('permission-send');
   check('a good save makes it the saved state', ['', ticks, 0], [p.unsaved(), p.ticked(), p.reloads]);

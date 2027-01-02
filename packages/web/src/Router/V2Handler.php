@@ -44,6 +44,7 @@ final class V2Handler extends FOGBase
         'list' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
         'peerExport' => ['limit', 'cursor', 'observations', 'imageAssignments', 'snapinAssignments', 'hostSettings', 'printerAssignments'],
         'get' => ['fields'],
+        'listBiosProfileObservations' => ['limit', 'cursor'],
         'liveList' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
     ];
     /**
@@ -59,6 +60,9 @@ final class V2Handler extends FOGBase
         'approve',
         'allowAgain',
         'setFirmwareMinimum',
+        'saveBiosProfile',
+        'saveBiosProfileRevision',
+        'renameBiosProfile',
         'uploadSnapinFiles',
         'importWim',
         'createWimEdition',
@@ -71,6 +75,7 @@ final class V2Handler extends FOGBase
      */
     const TASK_FIELDS = [
         'taskTypeID' => ['integer'],
+        'biosProfileRevisionID' => ['integer'],
         'taskName' => ['string'],
         'shutdown' => ['boolean'],
         'debug' => ['boolean'],
@@ -306,6 +311,22 @@ final class V2Handler extends FOGBase
                 return [HTTPResponseCodes::HTTP_NO_CONTENT, null, []];
             case 'startTask':
                 return self::_startTask($scope, $class, $id);
+            case 'getBiosProfiles':
+                return RouteBiosProfiles::read($id);
+            case 'listBiosProfileObservations':
+                return RouteBiosProfiles::observations($id, self::_limit($query), self::_text($query, 'cursor'));
+            case 'getBiosProfileRevision':
+                return RouteBiosProfiles::revision($id, $route['profileId'], $route['revisionId']);
+            case 'saveBiosProfile':
+            case 'saveBiosProfileRevision':
+                return RouteBiosProfiles::save($id, $route['profileId'] ?? null);
+            case 'renameBiosProfile':
+            case 'deleteBiosProfile':
+                self::_refuseMatch();
+                return RouteBiosProfiles::change($id, $route['profileId'], $route['op'] === 'deleteBiosProfile');
+            case 'getBiosProfileResult':
+                self::_load($class, $id);
+                return RouteBiosProfiles::result($id);
             case 'cancel':
                 self::_load($class, $id);
                 $confirmation = 'task' === $class ? ($_SERVER['HTTP_FOG_TASK_CONFIRMATION'] ?? null) : null;

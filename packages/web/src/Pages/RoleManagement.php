@@ -49,7 +49,7 @@ class RoleManagement extends FOGPage
      * @var array
      */
     private const AREA_GROUPS = [
-        ['host', 'group', 'task', 'regprofile', 'hardwaremodel'],
+        ['host', 'group', 'task', 'regprofile', 'hardwaremodel', 'biosprofile'],
         ['image', 'postdownload', 'fossecret', 'ipxe', 'winpe', 'bootpin'],
         [
             'storagegroup', 'storagenode', 'nodeshare', 'syncpath',
@@ -88,6 +88,7 @@ class RoleManagement extends FOGPage
         'printer' => ['view', 'create', 'edit'],
         'regprofile' => ['view', 'create', 'edit'],
         'hardwaremodel' => ['view', 'create', 'edit'],
+        'biosprofile' => ['edit'],
         'task' => ['view', 'task'],
         'module' => ['view'],
         'storagenode' => ['view'],

@@ -164,10 +164,14 @@ class TaskBootArm extends FOGBase
         if (!$newBoot) {
             return 'same';
         }
+        $typeID = (int)($row['taskTypeID'] ?? 0);
+        $resetReport = $typeID === \FOG\Items\TaskType::BIOS_PROFILE_COMPARE
+            && (new \FOG\Items\TaskType($typeID))->get('kernelArgs') === 'mode=biosprofile';
         $io['exec'](
             'UPDATE `tasks` SET `taskBootTime` = :now, '
-            . '`taskSecretsServed` = 0 '
-            . 'WHERE `taskID` = :id AND `taskBootIP` = :ip',
+            . '`taskSecretsServed` = 0'
+            . ($resetReport ? ", `taskReportTokenHash` = ''" : '')
+            . ' WHERE `taskID` = :id AND `taskBootIP` = :ip',
             [':now' => $now, ':id' => $taskId, ':ip' => $ip]
         );
         self::_say($io, $taskId, $who, $ip, 'arm: re-armed');
@@ -275,6 +279,16 @@ class TaskBootArm extends FOGBase
             return true;
         }
     }
+
+    /**
+     * A registered report always needs an armed boot. The site setting
+     * controls whether the report must come from that boot's address.
+     */
+    public static function reportAddressMatches(string $boot, string $address): bool
+    {
+        return $boot !== '' && $address !== ''
+            && ($boot === $address || !self::_matchRequired(self::defaultIo()));
+    }
     /**
      * The default seams: the FOG database, the clock and the fault log.
      *
@@ -287,7 +301,7 @@ class TaskBootArm extends FOGBase
             'exec' => [ContentToken::class, 'changed'],
             'row' => function (int $taskId): array {
                 $rows = self::$DB->query(
-                    'SELECT `taskBootIP`, `taskSecretsServed` FROM `tasks` '
+                    'SELECT `taskBootIP`, `taskSecretsServed`, `taskTypeID` FROM `tasks` '
                     . 'WHERE `taskID` = :id',
                     [],
                     [':id' => $taskId]

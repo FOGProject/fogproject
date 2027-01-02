@@ -135,6 +135,7 @@ try {
     // clone of the task, so the task takes this host object too.
     $Task->set('host', FOGCore::$Host);
     $TaskType = $Task->getTaskType();
+    $biosProfile = $Task instanceof Task && \FOG\Util\BiosProfileTask::isBiosTask($Task);
     $Image = $Task->getImage();
     // FOS or the FOG WinPE script (#3029). A WIM task gets its reply, and
     // so its tokens, only for the WinPE runner; a Partclone task only for
@@ -159,7 +160,10 @@ try {
     // The image that a person sees for this task: the edition (#3571).
     // Everything else in this reply is for the file.
     $ShownImage = WimEdition::isTask($Task) ? WimEdition::shownImage($Task) : null;
-    if ($TaskType->isInitNeededTasking()) {
+    if ($biosProfile) {
+        $osid = '';
+        $img = '';
+    } elseif ($TaskType->isInitNeededTasking()) {
         if ($TaskType->isMulticast()) {
             $ids = Route::getList(
                 'multicastsessionassociation',
@@ -473,7 +477,7 @@ try {
     // The join account goes to FOS only for a host that joins a domain.
     // With useAD off nothing on the client consumes it, so it stays here.
     $adUser = $pass = '';
-    if (FOGCore::$Host->get('useAD')) {
+    if (!$biosProfile && FOGCore::$Host->get('useAD')) {
         // One decoder for every stored shape (#2831).
         $pass = FOGCore::decodeStoredText(FOGCore::$Host->get('ADPass'));
         // The account for the host's domain, which a plugin may supply
@@ -484,7 +488,7 @@ try {
             (string)$pass
         );
     }
-    $productKey = FOGCore::decodeStoredText(FOGCore::$Host->get('productKey'));
+    $productKey = $biosProfile ? '' : FOGCore::decodeStoredText(FOGCore::$Host->get('productKey'));
     // GHSA-666x-5fjv-v8j9: the token that opens this reply comes from an
     // unauthenticated, MAC-resolved request (status/hostgetkey.php), and FOS
     // holds no secret that could make it otherwise. So the join password and
@@ -672,6 +676,14 @@ try {
         // FOS posts it back before it wipes a disk, so a task that replaced
         // this one is not taken for it (#4443).
         $repFields['fogtaskid'] = (int)$Task->get('id');
+    }
+    if ($biosProfile) {
+        $repFields['mode'] = 'biosprofile';
+        $repFields['type'] = '';
+        $repFields['isdebug'] = '';
+        $repFields['hostaduser'] = '';
+        $repFields['hostadpass'] = '';
+        $repFields['hostproductkey'] = '';
     }
     // The task a locally staged WinPE got this reply for. It posts the id at
     // the check-in, so it never checks in a task that replaced this one.

@@ -15,7 +15,9 @@ namespace FOG\Net;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Items\FosSecret;
+use FOG\Items\Task;
 use FOG\Managers\FosSecretManager;
+use FOG\Util\BiosProfileTask;
 
 /**
  * Sends the FOS secrets to a boot that holds its task's token (#2607).
@@ -107,6 +109,9 @@ class FosSecretsEndpoint extends FOGBase
                 return FosSecretManager::sealedByName();
             },
             'release' => function (int $taskId, string $ip): string {
+                if (BiosProfileTask::isBiosTask(new Task($taskId))) {
+                    return 'read-only BIOS profile task';
+                }
                 return TaskBootArm::release($taskId, $ip);
             },
             'differs' => function (int $taskId, string $ip): ?string {

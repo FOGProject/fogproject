@@ -730,6 +730,10 @@ require_once dirname(__DIR__) . '/packages/web/src/Util/FirmwareApproval.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/FirmwareCompliance.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/FirmwareHold.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/ArchiveUnicast.php';
+// TaskType provides the real task IDs without constructing a controller.
+class_alias(RejoinBase::class, \FOG\Base\FOGController::class);
+require_once dirname(__DIR__) . '/packages/web/src/Items/TaskType.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/BiosProfileTask.php';
 require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskingElement.php';
 require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskQueue.php';
 

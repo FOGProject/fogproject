@@ -293,6 +293,28 @@ return [
                 'alSpanID' => 'varchar(32) NOT NULL DEFAULT \'\'',
             ],
         ],
+        'biosProfileObservations' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `biosProfileObservations` ( `bpoID` int(11) NOT NULL AUTO_INCREMENT, `bpoTaskID` int(11) NOT NULL, `bpoHostID` int(11) NOT NULL, `bpoModelID` int(11) DEFAULT NULL, `bpoObserved` bigint(20) NOT NULL, `bpoBody` mediumtext NOT NULL, PRIMARY KEY (`bpoID`), UNIQUE KEY `bpoTaskID` (`bpoTaskID`), KEY `bpoModelID` (`bpoModelID`), KEY `bpoHostID` (`bpoHostID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'bpoID' => 'int(11) NOT NULL',
+                'bpoTaskID' => 'int(11) NOT NULL',
+                'bpoHostID' => 'int(11) NOT NULL',
+                'bpoModelID' => 'int(11) DEFAULT NULL',
+                'bpoObserved' => 'bigint(20) NOT NULL',
+                'bpoBody' => 'mediumtext NOT NULL',
+            ],
+        ],
+        'biosProfileTasks' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `biosProfileTasks` ( `bptTaskID` int(11) NOT NULL, `bptModelID` int(11) NOT NULL, `bptRevisionID` int(11) DEFAULT NULL, `bptStarted` bigint(20) NOT NULL DEFAULT 0, `bptAttempt` char(64) NOT NULL DEFAULT \'\', `bptResult` mediumtext DEFAULT NULL, PRIMARY KEY (`bptTaskID`), KEY `bptRevisionID` (`bptRevisionID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'bptTaskID' => 'int(11) NOT NULL',
+                'bptModelID' => 'int(11) NOT NULL',
+                'bptRevisionID' => 'int(11) DEFAULT NULL',
+                'bptStarted' => 'bigint(20) NOT NULL DEFAULT 0',
+                'bptAttempt' => 'char(64) NOT NULL DEFAULT \'\'',
+                'bptResult' => 'mediumtext DEFAULT NULL',
+            ],
+        ],
         'bootFile' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `bootFile` ( `bfID` int(11) NOT NULL AUTO_INCREMENT, `bfName` varchar(191) NOT NULL DEFAULT \'\', `bfSize` bigint(20) NOT NULL DEFAULT 0, `bfMtime` datetime DEFAULT NULL, `bfChecksum` varchar(64) NOT NULL DEFAULT \'\', `bfRole` varchar(20) NOT NULL DEFAULT \'unclassified\', `bfKernelVersion` varchar(191) NOT NULL DEFAULT \'\', `bfReleaseTag` varchar(191) NOT NULL DEFAULT \'\', `bfInspected` datetime DEFAULT NULL, `bfPinned` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`bfID`), UNIQUE KEY `bfName` (`bfName`), KEY `bfRole` (`bfRole`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -617,6 +639,23 @@ return [
                 'hwfName' => 'varchar(250) NOT NULL',
                 'hwfCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
                 'hwfCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
+            ],
+        ],
+        'hardwareModelBiosProfileRevisions' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelBiosProfileRevisions` ( `hbrID` int(11) NOT NULL AUTO_INCREMENT, `hbrProfileID` int(11) NOT NULL, `hbrBody` mediumtext NOT NULL, PRIMARY KEY (`hbrID`), KEY `hbrProfileID` (`hbrProfileID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hbrID' => 'int(11) NOT NULL',
+                'hbrProfileID' => 'int(11) NOT NULL',
+                'hbrBody' => 'mediumtext NOT NULL',
+            ],
+        ],
+        'hardwareModelBiosProfiles' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelBiosProfiles` ( `hbpID` int(11) NOT NULL AUTO_INCREMENT, `hbpModelID` int(11) DEFAULT NULL, `hbpName` varchar(128) NOT NULL, `hbpDefaultModelID` int(11) DEFAULT NULL, PRIMARY KEY (`hbpID`), UNIQUE KEY `hbpModelName` (`hbpModelID`,`hbpName`), UNIQUE KEY `hbpDefaultModelID` (`hbpDefaultModelID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hbpID' => 'int(11) NOT NULL',
+                'hbpModelID' => 'int(11) DEFAULT NULL',
+                'hbpName' => 'varchar(128) NOT NULL',
+                'hbpDefaultModelID' => 'int(11) DEFAULT NULL',
             ],
         ],
         'hardwareModelBundleAssoc' => [

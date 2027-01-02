@@ -3019,8 +3019,18 @@ class Host extends FOGController
         $diskSelect = false,
         $firmwareFirst = false,
         ?int $archiveGeneration = null,
-        ?callable $guard = null
+        ?callable $guard = null,
+        ?int $biosProfileRevisionID = null
     ) {
+        $biosProfile = (int)$TaskType->id === TaskType::BIOS_PROFILE_COMPARE
+            && ($TaskType->kernelArgs ?? '') === 'mode=biosprofile';
+        if ($biosProfile && !self::$DB->hasActiveTransaction()) {
+            $args = func_get_args();
+            return self::$DB->retryTransaction(function () use ($args) {
+                return $this->createImagePackage(...$args);
+            });
+        }
+        $biosSelection = $biosProfile ? \FOG\Util\BiosProfileTask::prepare($this, $biosProfileRevisionID) : null;
         if ($this->isMaintenanceOnly()) {
             throw new DeployRefused(_('A temporary maintenance host cannot receive a regular task.'));
         }
@@ -3615,7 +3625,8 @@ class Host extends FOGController
                 $deploySnapins,
                 $snapinAbortOnFailure,
                 $sessionjoin,
-                $guard
+                $guard,
+                $biosSelection
             ): void {
                 // The guard waited for its locks: the session can have started
                 // and another one can have taken the last place since then.
@@ -3868,6 +3879,9 @@ class Host extends FOGController
                     }
                     $newTask = $Task;
                     $this->set('task', $Task);
+                    if ($biosSelection !== null) {
+                        \FOG\Util\BiosProfileTask::bind((int)$Task->get('id'), $biosSelection);
+                    }
                 }
                 if ($TaskType->isSnapinTask) {
                     if ($deploySnapins === true) {

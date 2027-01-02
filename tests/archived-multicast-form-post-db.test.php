@@ -823,7 +823,31 @@ $broken = static function (string $message): Host {
     $host = new class (102) extends Host {
         /** @var string */
         public $fault = '';
-        public function createImagePackage($TaskType, $taskName = '', $shutdown = false, $debug = false, $deploySnapins = false, $isGroupTask = false, $username = '', $passreset = '', $sessionjoin = false, $wol = false, $bypassbitlocker = false, $snapinAbortOnFailure = false, $sessExpected = 0, $sessMaxwait = 0, $cancelSnapins = false, $family = 0, $imageID = 0, $taskImageID = 0, $diskSelect = false, $firmwareFirst = false, ?int $archiveGeneration = null, ?callable $guard = null)
+        public function createImagePackage(
+            $TaskType,
+            $taskName = '',
+            $shutdown = false,
+            $debug = false,
+            $deploySnapins = false,
+            $isGroupTask = false,
+            $username = '',
+            $passreset = '',
+            $sessionjoin = false,
+            $wol = false,
+            $bypassbitlocker = false,
+            $snapinAbortOnFailure = false,
+            $sessExpected = 0,
+            $sessMaxwait = 0,
+            $cancelSnapins = false,
+            $family = 0,
+            $imageID = 0,
+            $taskImageID = 0,
+            $diskSelect = false,
+            $firmwareFirst = false,
+            ?int $archiveGeneration = null,
+            ?callable $guard = null,
+            ?int $biosProfileRevisionID = null
+        )
         {
             throw new \Exception($this->fault);
         }

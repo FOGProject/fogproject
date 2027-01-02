@@ -212,7 +212,9 @@ foreach ($doc['paths'] as $path => $item) {
 }
 $t->check('every DELETE with a GET names If-Match and its 412, and no other: ' . implode(', ', $bare), [] === $bare);
 sort($untagged);
-$t->check('two have no GET: ' . implode(', ', $untagged), ['/agent-tokens/{id}', '/boot-pins/{id}'] === $untagged);
+$t->check('deletions without a paired GET: ' . implode(', ', $untagged), [
+    '/agent-tokens/{id}', '/boot-pins/{id}', '/hardware-models/{id}/bios-profiles/{profileId}',
+] === $untagged);
 foreach ($untagged as $path) {
     $t->check("$path says an If-Match is refused", false !== strpos((string)$doc['paths'][$path]['delete']['responses']['422']['description'], 'request.if_match_refused'));
 }
@@ -290,6 +292,7 @@ $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'Im
     'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged',
     'ImageEngineDelete', 'ImageEngineJob', 'ImageEngineJobAnswer', 'ImageEngineCanceled',
     'ImagePools', 'ImagePoolNode', 'ImagePoolCurrent', 'ImagePool', 'ImagePoolMove', 'ImagePoolJob', 'ImagePoolFolder', 'ImagePoolJobAnswer', 'ImagePoolCanceled']);
+$names = array_merge($names, \FOG\Router\V2OpenAPI::BIOS_PROFILE_SCHEMAS);
 $wires = array_merge(\FOG\Webhook\Endpoints::WIRE_NAMES, [\FOG\Webhook\Endpoints::TEST_WIRE]);
 foreach ($wires as $wire) {
     $event = 'Event' . V2Name::pascal(str_replace('.', '-', $wire));
@@ -313,6 +316,7 @@ foreach ($schemas as $name => $schema) {
         $ref = (string)substr((string)($property['$ref'] ?? $property['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
         if ('' !== $ref && !isset($schemas[$ref]['enum']) && $ref !== $name . 'Data'
             && $ref !== $name . V2Name::pascal($field)
+            && !($name === 'BiosProfileCatalogProfile' && $field === 'profile' && $ref === 'BiosProfileRevisionProfile')
             && !in_array($ref, ['ImageCaptureFactsInput', 'ImageEngineJob', 'ImagePool', 'ImagePoolCurrent', 'ImagePoolJob', 'ImageVerificationFailures', 'Page', 'PageLinks'], true)
         ) {
             $wrong[] = "$name.$field is $ref";

@@ -143,6 +143,18 @@ $canaries = cfxCanaries($pdo);
 $pdo->exec('UPDATE `images` SET `imageOSID` = (SELECT MIN(`osID`) FROM `os`) WHERE `imageOSID` IS NULL');
 v2fSeed($pdo);
 cfxCaptureFacts($pdo);
+$biosTarget = ['vendor' => 'Fixture', 'model' => 'Model', 'variant' => 'A', 'firmware' => 'V2', 'provider' => 'thinklmi'];
+$pdo->exec('UPDATE `hosts` SET `hostHardwareModelID` = 1 WHERE `hostID` = 1');
+$pdo->prepare(
+    'INSERT INTO `biosProfileObservations` (`bpoTaskID`, `bpoHostID`, `bpoModelID`, `bpoObserved`, `bpoBody`) VALUES (900001, 1, 1, ?, ?)'
+)->execute([time(), json_encode(['thinklmi' => ['target' => $biosTarget, 'settings' => [[
+    'provider' => 'thinklmi', 'id' => 'Beep', 'label' => 'Beep', 'type' => 'enumeration',
+    'access' => 'read-only', 'choices' => ['On', 'Off'], 'current' => 'On',
+    'min' => null, 'max' => null, 'step' => null, 'minLength' => null, 'maxLength' => null,
+]]]])]);
+$biosTaskID = (int)$pdo->query('SELECT MIN(`taskID`) FROM `tasks`')->fetchColumn();
+$pdo->prepare('INSERT INTO `biosProfileTasks` (`bptTaskID`, `bptModelID`, `bptResult`) VALUES (?, 1, ?)')
+    ->execute([$biosTaskID, json_encode(['revision' => 0, 'status' => 'observed', 'settings' => (object)[], 'observedTargets' => [$biosTarget]])]);
 // No class of v1 has the PINs, so the fixture seeds none. $bodyless needs one.
 $pdo->exec("INSERT INTO `bootPins` (`bpID`, `bpHash`, `bpScope`, `bpTargetID`, `bpCreatedBy`, `bpExpires`) VALUES (1, 'walk', 'image', 1, 1, '2099-01-01 00:00:00')");
 $pdo->prepare('INSERT INTO `peerExportIdentity` VALUES (1, ?)')->execute([bin2hex(random_bytes(16))]);
@@ -168,7 +180,7 @@ $doc = v2wShared();
 $defsId = '';
 
 /** One request, checked against the document. */
-$send = static function ($method, $template, $id = 0, $query = '', $body = null, array $headers = []) use ($db, $iso, $validator, $canaries, &$findings, $walked, $doc, &$defsId, $http, $down) {
+$send = static function ($method, $template, $id = 0, $query = '', $body = null, array $headers = [], array $ids = []) use ($db, $iso, $validator, $canaries, &$findings, $walked, $doc, &$defsId, $http, $down) {
     // Only the live lists get the stub: it answers that every node is online.
     if (1 === preg_match('#^/(available-|storage-nodes/\{id\}/log-files)#', $template)) {
         $headers += ['V2F_HTTP' => $http];
@@ -177,7 +189,7 @@ $send = static function ($method, $template, $id = 0, $query = '', $body = null,
         'method' => $method,
         'script' => __FILE__,
         'work' => $iso['work'],
-        'uri' => '/fog/api/v2' . str_replace('{id}', (string)$id, $template) . $query,
+        'uri' => '/fog/api/v2' . strtr($template, $ids + ['{id}' => (string)$id, '{profileId}' => '1', '{revisionId}' => '1']) . $query,
         'body' => null === $body ? '' : json_encode($body),
         'env' => wsafeEnv($db, $headers + [
             'CFW_PKI' => $iso['pki'],
@@ -231,7 +243,7 @@ $send = static function ($method, $template, $id = 0, $query = '', $body = null,
 
         return $r;
     }
-    $type = (string)strtok((string)$r['headers']['content-type'], ';');
+    $type = (string)strtok((string)($r['headers']['content-type'] ?? ''), ';');
     if (!isset($content[$type])) {
         $find('the content type is ' . $type);
 
@@ -242,7 +254,7 @@ $send = static function ($method, $template, $id = 0, $query = '', $body = null,
     foreach (openapi_contract_validate($validator, $r['json'], $schema, $defsId) as $problem) {
         $find($problem);
     }
-    if ((int)$status >= 400 && property_exists($r['json'], 'error')) {
+    if ((int)$status >= 400 && is_object($r['json']) && property_exists($r['json'], 'error')) {
         $find('the problem has the v1 `error` key');
     }
 
@@ -363,6 +375,10 @@ $keeps = static function ($base, $class, array $verbs) use ($send, $note, $valid
         $id = $page['array']['data'][0]['id'] ?? 0;
         $get = yield from $send('GET', $one, $id);
         $row = $get['array'];
+        if (200 !== $get['status'] || !is_array($row)) {
+            $note("$one: cannot test the PUT round-trip after GET answered " . $get['status']);
+            return;
+        }
         $tag = (string)($get['headers']['etag'] ?? '');
         $problems = $valid($row, $class . 'Replace');
         if ($problems) {
@@ -372,9 +388,9 @@ $keeps = static function ($base, $class, array $verbs) use ($send, $note, $valid
         // A rewritten field changes the tag too.
         $rewrites = isset(V2W_REWRITES[$base]) ? V2W_REWRITES[$base] + ['etag' => ''] : [];
         $kept = array_diff_key($row, $rewrites);
-        if (200 !== $put['status'] || array_diff_key($put['array'], $rewrites) !== $kept) {
+        if (200 !== $put['status'] || !is_array($put['array']) || array_diff_key($put['array'], $rewrites) !== $kept) {
             $note("$one: a PUT of what was read is not a no-op: " . $put['status'] . ' '
-                . (200 === $put['status']
+                . (200 === $put['status'] && is_array($put['array'])
                     ? json_encode(array_diff_assoc(array_map('json_encode', $put['array']), array_map('json_encode', $row)))
                     : $put['body']));
         }
@@ -748,6 +764,34 @@ $logs = (static function () use ($send, $names, $note, $down) {
         $note("$path: a node that does not answer answered " . $off['status'] . ' ' . $off['body']);
     }
 })();
+$biosProfiles = (static function () use ($send, $note, $biosTaskID) {
+    $collection = '/hardware-models/{id}/bios-profiles';
+    $profile = $collection . '/{profileId}';
+    $revisions = $profile . '/revisions';
+    $observations = yield from $send('GET', '/hardware-models/{id}/bios-profile-observations', 1, '?limit=1');
+    $result = yield from $send('GET', '/tasks/{id}/bios-profile-result', $biosTaskID);
+    $body = [
+        'observation' => $observations['array']['data'][0]['id'] ?? 0,
+        'provider' => 'thinklmi', 'name' => 'Walk profile', 'expectedRevision' => 0, 'default' => true,
+        'desired' => [['id' => 'Beep', 'mode' => 'required', 'textValue' => 'On']],
+    ];
+    $made = yield from $send('POST', $collection, 1, '', $body);
+    $ids = ['{profileId}' => (string)($made['array']['id'] ?? 1)];
+    $body['expectedRevision'] = $made['array']['revision'] ?? 0;
+    $saved = yield from $send('POST', $revisions, 1, '', $body, [], $ids);
+    $ids['{revisionId}'] = (string)($saved['array']['revision'] ?? 1);
+    $loaded = yield from $send('GET', $revisions . '/{revisionId}', 1, '', null, [], $ids);
+    $renamed = yield from $send('PATCH', $profile, 1, '', ['name' => 'Renamed walk profile'], [], $ids);
+    $catalog = yield from $send('GET', $collection, 1);
+    $deleted = yield from $send('DELETE', $profile, 1, '', null, [], $ids);
+    if ($observations['status'] !== 200 || $result['status'] !== 200 || $made['status'] !== 201
+        || $saved['status'] !== 201 || $loaded['status'] !== 200 || $renamed['status'] !== 204
+        || $catalog['status'] !== 200 || $deleted['status'] !== 204
+        || !in_array('Renamed walk profile', array_column($catalog['array']['profiles'] ?? [], 'name'), true)
+    ) {
+        $note('BIOS profiles did not round-trip through the documented read and write operations');
+    }
+})();
 // The screen of a task is a read that no list has (#4012). The seed's row is no
 // screen, so give task 1 one.
 $screen = (static function () use ($send, $pdo, $note) {
@@ -761,7 +805,7 @@ $screen = (static function () use ($send, $pdo, $note) {
     }
     yield from $send('GET', '/tasks/{id}/screen', 999999);
 })();
-$keepJobs = [$tasks(), $actions(), $secrets(), $firmwareMinimums, $logs, $screen];
+$keepJobs = [$biosProfiles, $tasks(), $actions(), $secrets(), $firmwareMinimums, $logs, $screen];
 $writeJobs = [];
 foreach ($doc['paths'] as $template => $item) {
     // Before the writes, and beside the reads: none of these changes a row.

@@ -104,7 +104,7 @@ class BootArmTable
         $out = [];
         $this->_mutate(function (array &$rows) use ($sql, $params, $db, &$out) {
             if (1 === preg_match(
-                '/^SELECT `taskBootIP`, `taskSecretsServed` FROM `tasks` WHERE `taskID` = :id$/',
+                '/^SELECT `taskBootIP`, `taskSecretsServed`, `taskTypeID` FROM `tasks` WHERE `taskID` = :id$/',
                 $sql
             )) {
                 $row = $rows[(int)$params[':id']] ?? null;

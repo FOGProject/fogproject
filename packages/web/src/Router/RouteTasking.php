@@ -61,6 +61,15 @@ final class RouteTasking extends FOGBase
         self::_requireFound($class);
         $tids = Route::getIds('tasktype', false);
         $task = RouteRequest::_requestObject();
+        $profileRevision = null;
+        if (ApiVersion::isV2() && property_exists($task, 'biosProfileRevisionID')) {
+            $profileRevision = $task->biosProfileRevisionID;
+            if (($task->taskTypeID ?? null) !== \FOG\Items\TaskType::BIOS_PROFILE_COMPARE
+                || !is_int($profileRevision) || $profileRevision < 0
+            ) {
+                throw RouteProblem::message(_('Choose a BIOS profile revision for a BIOS profile task.'), 400);
+            }
+        }
         $reportConflicts = ApiVersion::isV2() && true === ($task->reportTaskConflicts ?? false);
         try {
             Authorization::assertTaskType(
@@ -344,9 +353,11 @@ final class RouteTasking extends FOGBase
             // A host may already hold a task, and a snapin task converts it
             // and makes none. Read its id before the call to tell the two.
             $had = self::heldTaskID($class);
-            $create = static function (?callable $guard = null) use ($class, $packageArgs) {
-                // The last slot of both.
+            $create = static function (?callable $guard = null) use ($class, $packageArgs, $profileRevision) {
                 $packageArgs[] = $guard;
+                if (null !== $profileRevision) {
+                    $packageArgs[] = $profileRevision;
+                }
                 return $class->createImagePackage(...$packageArgs);
             };
             if (null !== $generation && $class instanceof Host && $TaskType->isMulticast) {

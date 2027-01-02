@@ -524,6 +524,9 @@ final class V2Routes extends FOGBase
                 if ('host' === $class || 'group' === $class) {
                     $routes[] = self::_entry('POST', $one . '/tasks', 'task', $class, 'startTask', $group);
                 }
+                if ('task' === $class) {
+                    $routes[] = self::_entry('GET', $one . '/bios-profile-result', 'indiv', $class, 'getBiosProfileResult', $group);
+                }
                 if ('storagegroup' === $class) {
                     $routes[] = self::_entry('POST', $one . '/snapin-files', 'uploadSnapinFiles', $class, 'uploadSnapinFiles', $group);
                 }
@@ -538,6 +541,15 @@ final class V2Routes extends FOGBase
                     $minimums = $one . '/firmware-minimums';
                     $routes[] = self::_entry('GET', $minimums, 'indiv', $class, 'getFirmwareMinimums', $group);
                     $routes[] = self::_entry('POST', $minimums, 'update', $class, 'setFirmwareMinimum', $group);
+                    $profiles = $one . '/bios-profiles';
+                    $routes[] = self::_entry('GET', $profiles, 'indiv', $class, 'getBiosProfiles', $group);
+                    $routes[] = self::_entry('POST', $profiles, 'biosprofileedit', $class, 'saveBiosProfile', $group);
+                    $profile = $profiles . '/{profileId}';
+                    $routes[] = self::_entry('PATCH', $profile, 'biosprofileedit', $class, 'renameBiosProfile', $group);
+                    $routes[] = self::_entry('DELETE', $profile, 'biosprofileedit', $class, 'deleteBiosProfile', $group);
+                    $routes[] = self::_entry('POST', $profile . '/revisions', 'biosprofileedit', $class, 'saveBiosProfileRevision', $group);
+                    $routes[] = self::_entry('GET', $profile . '/revisions/{revisionId}', 'indiv', $class, 'getBiosProfileRevision', $group);
+                    $routes[] = self::_entry('GET', $one . '/bios-profile-observations', 'indiv', $class, 'listBiosProfileObservations', $group);
                 }
                 $routes = array_merge($routes, self::_actions($class, $group));
             }
@@ -816,7 +828,7 @@ final class V2Routes extends FOGBase
         foreach (array_keys(self::FILTER_KINDS) as $kind) {
             self::$_schemaNames[$kind . 'Filter'] = self::$_schemaNames[$kind . 'FilterOperators'] = true;
         }
-        foreach (self::EVENT_SCHEMAS as $name) {
+        foreach (array_merge(self::EVENT_SCHEMAS, V2OpenAPI::BIOS_PROFILE_SCHEMAS) as $name) {
             self::$_schemaNames[$name] = true;
         }
         // The live lists have no class, so their names are taken here.
@@ -883,7 +895,7 @@ final class V2Routes extends FOGBase
                     foreach (self::all() as $route) {
                         $r->addRoute(
                             $route['method'],
-                            str_replace('{id}', '{id:' . self::ID_PATTERN . '}', $route['path']),
+                            preg_replace('/\{(id|profileId|revisionId)\}/', '{${1}:' . self::ID_PATTERN . '}', $route['path']),
                             $route
                         );
                     }
@@ -896,7 +908,13 @@ final class V2Routes extends FOGBase
         }
         $found = self::$_dispatcher->dispatch('HEAD' === $method ? 'GET' : $method, $path);
         if (\FastRoute\Dispatcher::FOUND === $found[0]) {
-            return [$found[1], (int)($found[2]['id'] ?? 0), []];
+            $route = $found[1];
+            foreach (['profileId', 'revisionId'] as $parameter) {
+                if (isset($found[2][$parameter])) {
+                    $route[$parameter] = (int)$found[2][$parameter];
+                }
+            }
+            return [$route, (int)($found[2]['id'] ?? 0), []];
         }
         $allowed = [];
         if (\FastRoute\Dispatcher::METHOD_NOT_ALLOWED === $found[0]) {

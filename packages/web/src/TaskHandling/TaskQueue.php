@@ -600,6 +600,15 @@ class TaskQueue extends TaskingElement
         $report = '';
         $firmwareRefusal = '';
         try {
+            if (\FOG\Util\BiosProfileTask::isBiosTask($this->Task)) {
+                \FOG\Util\BiosProfileTask::assertCheckIn(
+                    $this->Task,
+                    self::$Host,
+                    (int)self::requestParam('taskid', 0),
+                    ReportToken::posted(),
+                    (string)self::$remoteaddr
+                );
+            }
             // FOS or the FOG WinPE script (#3029): a WIM task checks in only
             // for the WinPE runner, a Partclone task only for FOS.
             $runner = ImagingEngine::RUNNER_FOS;
@@ -3517,6 +3526,10 @@ class TaskQueue extends TaskingElement
      */
     public function checkout()
     {
+        if (\FOG\Util\BiosProfileTask::isBiosTask($this->Task)) {
+            http_response_code(409);
+            exit('A BIOS profile task requires its current observation.');
+        }
         self::randWait();
         if ($this->Task->isSnapinTasking()) {
             die('##');

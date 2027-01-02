@@ -368,6 +368,7 @@ class Authorization extends FOGBase
             // The Images tab (#3584). Each write sub also calls
             // HardwareModelImageAssociation::assertChangeable().
             'getimagelist' => 'hardwaremodel.view',
+            'biosprofiles' => 'biosprofile.edit',
             'addimage' => 'hardwaremodel.edit',
             'deleteimage' => 'hardwaremodel.edit',
             // The old Manufacturers page, now a redirect to the
@@ -778,6 +779,7 @@ class Authorization extends FOGBase
      * @var array
      */
     const API_ROUTE_PERMISSIONS = [
+        'biosprofileedit' => 'biosprofile.edit',
         'status' => null,
         'bandwidth' => null,
         'whoami' => null,
@@ -1323,6 +1325,7 @@ class Authorization extends FOGBase
             'bundle' => _('Bundles'),
             'regprofile' => _('Quick Registration Profiles'),
             'hardwaremodel' => _('Hardware Models'),
+            'biosprofile' => _('BIOS Profiles'),
             'winpe' => _('WinPE Boot Media'),
             'printer' => _('Printers'),
             'module' => _('Modules'),
@@ -1537,6 +1540,7 @@ class Authorization extends FOGBase
             // a holder of '*' has it until an administrator grants it. Setting
             // the model of one host needs host.edit, not this node.
             'hardwaremodel' => ['view', 'create', 'edit', 'delete'],
+            'biosprofile' => ['edit'],
             // WinPE boot media (#2914). A holder uploads files that a client
             // boots without a login. No schema step seeds it, as for
             // `software`: only a holder of '*' has it until an administrator
