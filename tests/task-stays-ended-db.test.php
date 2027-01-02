@@ -539,7 +539,7 @@ foreach ($cancelJob as $manager => $cancel) {
     $second = $addJob($id, 1, 1);
     $addTask($id, 'a first one');
     $cancel([$second]);
-    $is("$manager: cancelling the later job leaves the older task active", [1, 5, 1, 5], $id);
+    $is("$manager: canceling the later job leaves the older task active", [1, 5, 1, 5], $id);
 
     $id = $run();
     $second = $addJob($id, 1, 1);
@@ -644,13 +644,13 @@ foreach ($cancelTask as $class => $cancel) {
     $id = $pair(1);
     $other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $id");
     $cancel($id);
-    $is("$class: cancelling the deploy preserves the later standalone task and its job", [5, 1, 1, 0], $id);
+    $is("$class: canceling the deploy preserves the later standalone task and its job", [5, 1, 1, 0], $id);
     $t->check("$class: the preserved task has no cancellation audit row", [] === $source("{$id}5"));
     $id = $pair();
     $other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $id");
     $cancel($id);
     $is(
-        "$class: cancelling the deploy ends its own work and preserves the later snapin",
+        "$class: canceling the deploy ends its own work and preserves the later snapin",
         [5, 1, 5, 1],
         $id
     );
