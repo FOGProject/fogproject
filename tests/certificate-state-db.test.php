@@ -98,7 +98,7 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
                 $asUser();
                 list($class, $item, $method) = 'tab.host' === $action
                     ? [HostManagement::class, new Host(1), 'hostCertificateResults']
-                    : [CertificateManagement::class, new Certificate(1), 'certificateResults'];
+                    : [CertificateManagement::class, new Certificate(1), 'getResultsList'];
                 $page = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
                 $obj = new \ReflectionProperty(FOGPage::class, 'obj');
                 $obj->setAccessible(true);
@@ -451,12 +451,18 @@ for ($id = 100; $id < 117; $id++) {
     $pdo->exec("INSERT INTO `certificateAssoc` (`caHostID`, `caCertificateID`) VALUES (1, $id)");
 }
 $page = $run('tab.host', ['SNAP_PERMS' => $all])['body'];
-$t->check('the tab says when the list is over the limit', false !== strpos($page, 'the limit is 262144'));
+$t->check('the tab says when the list is over the limit', false !== strpos($page, 'The limit is 262144 bytes'));
 $pdo->exec('DELETE FROM `certificateAssoc` WHERE `caHostID` = 1 AND `caCertificateID` >= 100');
 $without = implode(',', array_diff($every, ['certificate.view']));
 $t->check('the card needs certificate.view', '' === trim($run('tab.host', ['SNAP_PERMS' => $without])['body']));
 $page = $run('tab.certificate', ['SNAP_PERMS' => $all])['body'];
-$t->check('the certificate page shows the result of its host', false !== strpos($page, 'alpha'));
+$t->check('the certificate page shows the result of its host: ' . substr($page, 0, 300), false !== strpos($page, 'alpha'));
+$page = $run('tab.certificate', ['SNAP_PERMS' => implode(',', array_diff($every, ['host.view']))])['body'];
+$t->check('and not without host.view', false === strpos($page, 'alpha'));
+$pdo->exec('RENAME TABLE `certificateStatus` TO `certificateStatusAway`');
+$page = $run('tab.host', ['SNAP_PERMS' => $all])['body'];
+$pdo->exec('RENAME TABLE `certificateStatusAway` TO `certificateStatus`');
+$t->check('a failed read leaves the host page, with the reason', false !== strpos($page, 'could not read its database'));
 
 // --- the API ---------------------------------------------------------------------------------
 $r = $call($all, 'GET', 'certificatestatus');

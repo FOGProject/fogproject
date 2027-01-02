@@ -670,36 +670,34 @@ class CertificateManagement extends FOGPage
      */
     public function certificateResults()
     {
-        $scope = Authorization::scopedObjectIDs('host');
-        $visible = null === $scope ? null : array_flip(array_map('intval', (array)$scope));
-        $rows = '';
-        foreach (
-            HardwareCatalogJson::rows(
-                'SELECT `cstHostID`, `hostName`, `cstOS`, `cstStatus`, `cstReason`, `cstChecked` '
-                . 'FROM `certificateStatus` INNER JOIN `hosts` ON `hostID` = `cstHostID` '
-                . 'WHERE `cstCertificateID` = ? ORDER BY `hostName`, `cstOS`',
-                [(int)$this->obj->get('id')]
-            ) as $row
-        ) {
-            $hostID = (int)$row['cstHostID'];
-            if (null !== $visible && !isset($visible[$hostID])) {
-                continue;
-            }
-            $rows .= '<tr><td>' . self::entityLink('host', $hostID, $row['hostName']) . '</td>'
-                . self::certificateResultCells($row) . '</tr>';
-        }
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header"><h4 class="card-title">'
-            . \Initiator::e(_('Results of the hosts'))
-            . '</h4></div>';
-        echo '<div class="card-body">';
-        echo self::listTable(
-            'certificate-results-table',
+        $this->renderHistoryTab(
             [_('Host'), _('System'), _('Result'), _('Reason'), _('Reported')],
-            $rows
+            [[], [], [], [], []],
+            _('Results of the hosts'),
+            'certificate-results-table'
         );
-        echo '</div>';
-        echo '</div>';
+    }
+    /**
+     * The rows of that list, one page at a time. The read leaves out the hosts
+     * of other sites.
+     *
+     * @return void
+     */
+    public function getResultsList()
+    {
+        header('Content-type: application/json');
+        Authorization::assertActorPermission(
+            'host.view',
+            _('You do not have permission to see these.')
+        );
+        Route::listemGrid('certificatestatus', ['certificateID' => (int)$this->obj->get('id')]);
+        foreach (Route::$data['data'] as &$row) {
+            $row['os'] = self::certificateSystemLabel((string)$row['os']);
+            $row['status'] = self::certificateStatusLabel((string)$row['status']);
+        }
+        unset($row);
+        echo Route::getData();
+        exit;
     }
     /**
      * The edit display method

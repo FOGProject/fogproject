@@ -86,13 +86,12 @@ class CertificateSet extends FOGBase
         try {
             return ['certificates' => self::certificatesOf($hostID)];
         } catch (\Throwable $e) {
-            // Only this block is lost. The rest of the state still goes.
+            // Only this block is lost. The rest of the state still goes. The
+            // line names no host: one cause can hold for hundreds of them, and
+            // logFaultOnce() finds a line only near the end of the log. The
+            // Certificates tab of a host shows its reason.
             self::logFaultOnce(
-                sprintf(
-                    'FOG agent certificates: host %d gets no list: %s',
-                    $hostID,
-                    $e->getMessage()
-                ),
+                'FOG agent certificates: a host gets no list: ' . $e->getMessage(),
                 self::LOG_SECONDS
             );
             return null;
@@ -160,8 +159,7 @@ class CertificateSet extends FOGBase
         if ($bytes > self::MAX_LIST_BYTES) {
             throw new \RuntimeException(
                 sprintf(
-                    _('The certificates of the host have %1$d bytes, and the limit is %2$d.'),
-                    $bytes,
+                    _('The certificates of the host are too large together. The limit is %d bytes.'),
                     self::MAX_LIST_BYTES
                 )
             );

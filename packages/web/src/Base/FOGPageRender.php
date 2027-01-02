@@ -337,6 +337,40 @@ trait FOGPageRender
     }
 
     /**
+     * The name of a system that reported a certificate result (#4440).
+     *
+     * @param string $os the stored value
+     *
+     * @return string
+     */
+    protected static function certificateSystemLabel(string $os): string
+    {
+        $systems = ['windows' => 'Windows', 'linux' => 'Linux', 'darwin' => 'macOS'];
+
+        return $systems[$os] ?? _('Unknown');
+    }
+
+    /**
+     * The words for a certificate result (#4440).
+     *
+     * @param string $status the stored value
+     *
+     * @return string
+     */
+    protected static function certificateStatusLabel(string $status): string
+    {
+        $statuses = [
+            'converged' => _('Present'),
+            'installed' => _('Installed'),
+            'held' => _('Removal held'),
+            'unsupported' => _('Unsupported'),
+            'failed' => _('Failed')
+        ];
+
+        return $statuses[$status] ?? $status;
+    }
+
+    /**
      * The cells of one certificate result of a host (#4440): the system, the
      * result, the reason and the time. A row with no result gets empty cells.
      * The reason is the text of the computer, so it is escaped like the rest.
@@ -351,19 +385,9 @@ trait FOGPageRender
             return '<td></td><td>' . \Initiator::e(_('No report'))
                 . '</td><td></td><td data-order=""></td>';
         }
-        $systems = ['windows' => 'Windows', 'linux' => 'Linux', 'darwin' => 'macOS'];
-        $statuses = [
-            'converged' => _('Present'),
-            'installed' => _('Installed'),
-            'held' => _('Removal held'),
-            'unsupported' => _('Unsupported'),
-            'failed' => _('Failed')
-        ];
-        $os = (string)$result['cstOS'];
-        $status = (string)$result['cstStatus'];
         $checked = (string)$result['cstChecked'];
-        return '<td>' . \Initiator::e($systems[$os] ?? _('Unknown'))
-            . '</td><td>' . \Initiator::e($statuses[$status] ?? $status)
+        return '<td>' . \Initiator::e(self::certificateSystemLabel((string)$result['cstOS']))
+            . '</td><td>' . \Initiator::e(self::certificateStatusLabel((string)$result['cstStatus']))
             . '</td><td>' . \Initiator::e((string)$result['cstReason'])
             . '</td><td data-order="' . \Initiator::e($checked) . '">'
             . \Initiator::e(self::dateOrNever($checked, 'certificateStatus', 'cstChecked'))

@@ -6071,37 +6071,49 @@ class HostManagement extends FOGPage
         } catch (\RuntimeException $e) {
             $problem = $e->getMessage();
         }
-        $sources = Resolver::certificateSources([$hostID])[$hostID] ?? [];
-        $results = [];
-        foreach (
-            HardwareCatalogJson::rows(
-                'SELECT `cstCertificateID`, `cstOS`, `cstStatus`, `cstReason`, `cstChecked` '
-                . 'FROM `certificateStatus` WHERE `cstHostID` = ? ORDER BY `cstOS`',
-                [$hostID]
-            ) as $row
-        ) {
-            $results[(int)$row['cstCertificateID']][] = $row;
-        }
-        $ids = array_unique(array_merge(array_keys($sources), array_keys($results)));
-
-        $names = [];
-        if ($ids) {
+        $sources = $results = $ids = $names = [];
+        $fault = '';
+        try {
+            $sources = Resolver::certificateSources([$hostID])[$hostID] ?? [];
             foreach (
                 HardwareCatalogJson::rows(
-                    'SELECT `certID`, `certName` FROM `certificates` WHERE `certID` IN ('
-                    . implode(',', array_map('intval', $ids)) . ')'
+                    'SELECT `cstCertificateID`, `cstOS`, `cstStatus`, `cstReason`, `cstChecked` '
+                    . 'FROM `certificateStatus` WHERE `cstHostID` = ? ORDER BY `cstOS`',
+                    [$hostID]
                 ) as $row
             ) {
-                $names[(int)$row['certID']] = (string)$row['certName'];
+                $results[(int)$row['cstCertificateID']][] = $row;
             }
+            $ids = array_unique(array_merge(array_keys($sources), array_keys($results)));
+            if ($ids) {
+                foreach (
+                    HardwareCatalogJson::rows(
+                        'SELECT `certID`, `certName` FROM `certificates` WHERE `certID` IN ('
+                        . implode(',', array_map('intval', $ids)) . ')'
+                    ) as $row
+                ) {
+                    $names[(int)$row['certID']] = (string)$row['certName'];
+                }
+            }
+        } catch (\PDOException $e) {
+            // The other tabs of the host still show.
+            $fault = self::databaseFault('FOG: host certificate results', $e);
+            $sources = $results = $ids = $names = [];
         }
         // A group or a bundle the user cannot see is named by its type only.
-        $grantor = static function ($node, $id, $label, $hidden) {
-            if (!Authorization::can($node . '.view') || !Authorization::objectInScope($node, $id)) {
-                return \Initiator::e($hidden);
+        // One of them can give many certificates, so each is read once.
+        $known = [];
+        $grantor = static function ($node, $id, $label, $hidden) use (&$known) {
+            if (!isset($known[$node][$id])) {
+                if (!Authorization::can($node . '.view') || !Authorization::objectInScope($node, $id)) {
+                    $known[$node][$id] = \Initiator::e($hidden);
+                } else {
+                    $Item = 'group' === $node ? new Group($id) : new Bundle($id);
+                    $known[$node][$id] = \Initiator::e($label) . ' '
+                        . self::entityLink($node, $id, $Item->get('name'));
+                }
             }
-            $Item = 'group' === $node ? new Group($id) : new Bundle($id);
-            return \Initiator::e($label) . ' ' . self::entityLink($node, $id, $Item->get('name'));
+            return $known[$node][$id];
         };
 
         $rows = '';
@@ -6135,7 +6147,9 @@ class HostManagement extends FOGPage
             . \Initiator::e(_('Certificates of this host'))
             . '</h4></div>';
         echo '<div class="card-body">';
-        if ('' !== $problem) {
+        if ('' !== $fault) {
+            echo '<div class="alert alert-warning">' . \Initiator::e($fault) . '</div>';
+        } elseif ('' !== $problem) {
             echo '<div class="alert alert-warning">'
                 . \Initiator::e(
                     _('The computer gets no certificate list, so its certificates do not change.')
