@@ -9676,6 +9676,10 @@ msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on th
 msgstr ""
 
 #, php-format
+msgid "FOG cannot send image files from the folder %1$s of this storage node: its web server is set up for the folder %2$s. For the image path of the node, set STORAGE_image_share_path in /opt/fog/.fogsettings first. Then run the FOG installer again on this storage node."
+msgstr ""
+
+#, php-format
 msgid "FOG cannot sign in to storage node %s over SSH. Correct the Node Service Account or its password on the page of that node."
 msgstr ""
 
@@ -27067,6 +27071,9 @@ msgstr ""
 #, fuzzy
 msgid "The image path cannot be used"
 msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
+msgid "The image path changed. On this storage node, set STORAGE_image_share_path in /opt/fog/.fogsettings to the new path, and then run the FOG installer again. Until then, its web server does not send image files from the new path, and other storage nodes cannot pull images from it over HTTPS."
+msgstr ""
 
 #, fuzzy
 msgid "The image path has a . or .. folder. Use a path without them."
