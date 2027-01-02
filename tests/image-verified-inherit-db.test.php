@@ -285,6 +285,9 @@ foreach (['a row' => $old, 'no row' => null] as $label => $node) {
 }
 
 // ---- READ COMMITTED: a lock on a missing row stops no insert --------------------------------------------------------
+// A new table: MySQL keeps a deleted row until its purge, and a lock on that
+// row makes the other writer wait.
+$pdo->exec('TRUNCATE TABLE `imageVerifications`');
 $reset();
 $link->exec('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
 $got = $race(HELD, $one($fails(2)));

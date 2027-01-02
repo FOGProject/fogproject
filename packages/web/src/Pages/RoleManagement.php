@@ -56,7 +56,7 @@ class RoleManagement extends FOGPage
             'remoteserver', 'imagetransfer', 'snapintransfer', 'printercatalog',
             'agentpeer', 'network'
         ],
-        ['service', 'module', 'bundle', 'software', 'snapin', 'printer', 'agent'],
+        ['service', 'module', 'bundle', 'software', 'snapin', 'printer', 'certificate', 'agent'],
         [
             'report', 'firmware', 'activity', 'audit', 'logviewer',
             'agentactivity', 'usertracking'

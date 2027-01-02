@@ -329,6 +329,7 @@ class RecyclePolicy extends FOGBase
         return [
             'architecture' => _('Architecture'),
             'bundle' => _('Bundle'),
+            'certificate' => _('Client Certificate'),
             'hardwaremanufacturer' => _('Hardware Manufacturer'),
             'hardwaremodel' => _('Hardware Model'),
             'host' => _('Host'),
@@ -538,6 +539,22 @@ class RecyclePolicy extends FOGBase
             return '*';
         }
         return $node . '.create';
+    }
+
+    /**
+     * Whether the user may restore an entry. A certificate also needs
+     * certificate.edit, because a restore changes what computers trust
+     * (ADR 0073).
+     *
+     * @param string $type       the type
+     * @param string $permission restorePermission() of the entry
+     *
+     * @return bool
+     */
+    public static function mayRestore($type, $permission)
+    {
+        return Authorization::can($permission)
+            && ('certificate' !== $type || Authorization::can('certificate.edit'));
     }
 
     /**

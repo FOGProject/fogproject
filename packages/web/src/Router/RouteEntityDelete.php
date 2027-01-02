@@ -1605,7 +1605,7 @@ final class RouteEntityDelete extends FOGBase
                         );
                         self::_afterDelete($classname, $heldHosts, $catchAllDeleted, $ids);
                         foreach ($rows as $row) {
-                            RecycleBin::recordCapturedDelete($classname, (int)$row[$key], (string)$row[$name]);
+                            RecycleBin::recordCapturedDelete($classname, (int)$row[$key], (string)$row[$name], $row);
                         }
                         if (count($ids) === 1 && 'pxemenuoptions' !== $classname) {
                             Audit::identify($classname, $ids[0], (string)$rows[0][$name]);

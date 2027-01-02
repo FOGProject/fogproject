@@ -110,6 +110,9 @@ final class V2Routes extends FOGBase
             'groupbundleassociation' => 'group-bundle-associations',
             'hardwaremodelbundleassociation' => 'hardware-model-bundle-associations',
         ],
+        'certificates' => [
+            'certificate' => 'certificates',
+        ],
         'hardware' => [
             'hardwaremanufacturer' => 'hardware-manufacturers',
             'hardwaremanufactureralias' => 'hardware-manufacturer-aliases',
