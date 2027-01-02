@@ -453,6 +453,8 @@ const TABLE = [
     'ActivityWindow' => 'Audit',
     'AuditStats' => 'Audit',
     'FleetStats' => 'Audit',
+    // The Performance Report reads these measurements from task history.
+    'ImagingPerformanceStats' => 'Audit',
     'ImagingStats' => 'Audit',
     'InventoryStats' => 'Audit',
     'PerformanceStats' => 'Audit',

@@ -80,6 +80,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Audit\\AuditStats' => __DIR__ . '/../..' . '/src/Audit/AuditStats.php',
         'FOG\\Audit\\Blame' => __DIR__ . '/../..' . '/src/Audit/Blame.php',
         'FOG\\Audit\\FleetStats' => __DIR__ . '/../..' . '/src/Audit/FleetStats.php',
+        'FOG\\Audit\\ImagingPerformanceStats' => __DIR__ . '/../..' . '/src/Audit/ImagingPerformanceStats.php',
         'FOG\\Audit\\ImagingStats' => __DIR__ . '/../..' . '/src/Audit/ImagingStats.php',
         'FOG\\Audit\\InventoryStats' => __DIR__ . '/../..' . '/src/Audit/InventoryStats.php',
         'FOG\\Audit\\PerformanceStats' => __DIR__ . '/../..' . '/src/Audit/PerformanceStats.php',

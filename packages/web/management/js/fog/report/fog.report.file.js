@@ -28,6 +28,27 @@
     return '../management/index.php?' + params.toString();
   }
 
+  function registerImagingPerformanceTable(table) {
+    table.registerTable(null, {
+      order: [[4, 'desc']],
+      buttons: reportFileButtons,
+      columns: [
+        {data: 'hostLink'},
+        {data: 'model', render: $.fn.dataTable.render.text()},
+        {data: 'operation', render: $.fn.dataTable.render.text()},
+        {data: 'state', render: $.fn.dataTable.render.text()},
+        {data: 'finished', render: $.fn.dataTable.render.text()},
+        {data: 'duration', render: $.fn.dataTable.render.text()},
+        {data: 'rate', render: $.fn.dataTable.render.text()}
+      ],
+      columnDefs: [{targets: [5, 6], type: 'fog-rate'}],
+      processing: true,
+      serverSide: false,
+      select: false,
+      ajax: {url: windowedUrl(), type: 'post'}
+    });
+  }
+
   // This will call our respective calls
   // to report the requested data.
   switch (reportString) {
@@ -539,11 +560,12 @@
       // through entityLink(), which escapes the name, so it is the one
       // column not passed through render.text().
     case 'performance report':
+      var imagingPerformanceTable = $('#performance-imaging-table');
       $.fn.dataTable.ext.type.order['fog-rate-pre'] = function(text) {
         return parseFloat(text) || 0;
       };
       var performanceTable = $('#performancereport-table'),
-        table = performanceTable.registerTable(null, {
+        table = performanceTable.length && performanceTable.registerTable(null, {
           order: [],
           buttons: reportFileButtons,
           columns: [
@@ -567,6 +589,9 @@
             type: 'post'
           }
         });
+      if (imagingPerformanceTable.length) {
+        registerImagingPerformanceTable(imagingPerformanceTable);
+      }
       break;
     case 'hardware report':
       var hardwareTable = $('#hardwarereport-table'),

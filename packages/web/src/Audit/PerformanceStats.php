@@ -161,6 +161,25 @@ class PerformanceStats extends WindowedStats
     }
 
     /**
+     * The same model label in both Performance Report views.
+     *
+     * @param string $key Model key, or empty when unknown
+     * @param array  $row Model assignment and inventory fields
+     *
+     * @return string
+     */
+    public static function modelLabel($key, array $row)
+    {
+        if ('' === $key) {
+            return _('Unknown model');
+        }
+        if ((int)$row['modelID'] > 0) {
+            return (string)$row['modelName'];
+        }
+        return self::_text($row['sysman']) . ' ' . self::_text($row['sysproduct']);
+    }
+
+    /**
      * An inventory string as plain text.
      *
      * The inventory endpoint HTML-escapes what it stores; the fog-agent does
@@ -223,14 +242,7 @@ class PerformanceStats extends WindowedStats
                 (string)$row['sysman'],
                 (string)$row['sysproduct']
             );
-            if ('' === $key) {
-                $label = _('Unknown model');
-            } elseif ((int)$row['modelID'] > 0) {
-                $label = (string)$row['modelName'];
-            } else {
-                $label = self::_text($row['sysman']) . ' '
-                    . self::_text($row['sysproduct']);
-            }
+            $label = self::modelLabel($key, $row);
             // A rate of 0 was not measured. FOS stores the network rate
             // multiplied by the compression ratio (times 100) of the image
             // it read, so it is divided by it to compare two images.
