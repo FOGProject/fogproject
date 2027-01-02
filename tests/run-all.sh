@@ -61,11 +61,13 @@
 # Exit status 0 = every test passed or skipped, 1 = at least one failed.
 
 # The clock in milliseconds. A date without %N (BusyBox) counts whole seconds.
+# Not %3N: the date of Ubuntu 26.04 drops its leading zeros first, so a time
+# comes out wrong or below zero.
 millis() {
-    now=$(date +%s%3N)
+    now=$(date +%s%N)
     case $now in
         *[!0-9]*) echo "$(date +%s)000" ;;
-        *) echo "$now" ;;
+        *) echo "${now%??????}" ;;
     esac
 }
 
