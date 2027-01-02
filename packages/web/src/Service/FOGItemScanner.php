@@ -512,26 +512,48 @@ abstract class FOGItemScanner extends FOGService
             $this->_groupItems($StorageNode->get('storagegroupID')),
             $scanned
         );
-        if ($StorageNode->sftpConnect(self::$FOGSSH)) {
-            $this->_scanOver($StorageNode, $items);
+        if (!$StorageNode->sftpConnect(self::$FOGSSH)) {
+            $why = self::$FOGSSH->failureText('');
+            self::outall(
+                sprintf(
+                    ' * %s',
+                    sprintf(
+                        _('Cannot connect to %s over SFTP, skipping its group'),
+                        $StorageNode->get('name')
+                    )
+                ) . ('' === $why ? '' : ': ' . $why)
+            );
+            $this->_scanStandIns($StorageNode, $items);
             return;
         }
-        $why = self::$FOGSSH->failureText('');
-        self::outall(
-            sprintf(
-                ' * %s',
-                sprintf(
-                    _('Cannot connect to %s over SFTP, skipping its group'),
-                    $StorageNode->get('name')
-                )
-            ) . ('' === $why ? '' : ': ' . $why)
-        );
-        // Each item that another node has on the store of the master.
-        foreach ($this->standIns($StorageNode) as $other) {
-            $shared = array_filter($items, function ($Item) use ($StorageNode, $other): bool {
-                return $this->isOnOneStore($StorageNode, $other, $Item);
+        $this->_scanOver($StorageNode, $items);
+    }
+    /**
+     * Reads each item that another node has on the store of a master that does
+     * not answer.
+     *
+     * @param \FOG\Items\StorageNode $master The master.
+     * @param array                  $items  The items of its group.
+     *
+     * @return void
+     */
+    private function _scanStandIns($master, array $items): void
+    {
+        foreach ($this->standIns($master) as $other) {
+            $shared = array_filter($items, function ($Item) use ($master, $other): bool {
+                return $this->isOnOneStore($master, $other, $Item);
             });
-            if ([] === $shared || !$other->sftpConnect(self::$FOGSSH)) {
+            if ([] === $shared) {
+                continue;
+            }
+            if (!$other->sftpConnect(self::$FOGSSH)) {
+                $why = self::$FOGSSH->failureText('');
+                self::outall(
+                    sprintf(
+                        ' * %s',
+                        sprintf(_('Cannot connect to %s over SFTP'), $other->get('name'))
+                    ) . ('' === $why ? '' : ': ' . $why)
+                );
                 continue;
             }
             self::outall(

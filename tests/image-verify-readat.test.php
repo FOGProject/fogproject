@@ -198,7 +198,7 @@ $key = FileHashFakes::key(
 );
 FileHashFakes::$rows[$key]['hashedAt'] = '2029-06-01 00:00:00';
 // A row with a newer time than its hashes makes the check read again (#4248).
-$iv->row['readAt'] = '2029-06-01 00:00:00';
+$iv->row['readAt'] = date('Y-m-d H:i:s', mktime(0, 0, 0, 5, 1, 2029));
 FileHashFakes::$now = '2030-01-04 10:00:00';
 $t->check(
     'one old cached file holds readAt back: it is the oldest of the files',
