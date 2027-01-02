@@ -1,5 +1,6 @@
 <?php
 
+use FOG\Db\SchemaReconciler;
 use FOG\Items\Inventory;
 use FOG\Items\User;
 use FOG\Util\HardwareCompliance;
@@ -11,6 +12,11 @@ if (!getenv('FOG_TEST_DSN')) {
 require_once __DIR__ . '/lib/edit-field-db.php';
 $pdo = efdBoot('hwcompliance');
 $tests = new FogChecks();
+// The manifest fixture creates tables without constraints. Apply the native
+// imaging-history and hardware-model constraints exercised by the deletes.
+foreach ([15, 23] as $group) {
+    $tests->check('native deletion constraints are present', true === SchemaReconciler::applyConstraints($group));
+}
 $pdo->exec("INSERT INTO `groups` (groupID, groupName) VALUES (10, 'Classroom'), (11, 'Hidden'), (12, 'Mixed')");
 $pdo->exec("INSERT INTO hardwareModels (hwmID, hwmName) VALUES (1, 'Expected model')");
 $pdo->exec("INSERT INTO hosts (hostID, hostName, hostHardwareModelID) VALUES
@@ -45,8 +51,9 @@ foreach ([1 => 'Model AB', 2 => 'Model BC', 3 => 'Model AB', 4 => 'Model AB'] as
 }
 $now = HardwareCompliance::storageNow();
 $stale = HardwareCompliance::niceDate()->modify('-40 days')->format('Y-m-d H:i:s');
-$link = $pdo->prepare('INSERT INTO hostImagingRates (hirHostID, hirTaskTypeID, hirLinkMbps, hirRecordedAt) VALUES (?, 1, ?, ?)');
-foreach ([[1, 100, $now], [1, 1000, $now], [1, null, $now], [2, 100, $now], [4, 1000, $stale]] as $rate) {
+$link = $pdo->prepare('INSERT INTO hostImagingRates (hirHostID, hirTaskTypeID, hirLinkMbps, hirRecordedAt, hirRateBytes) VALUES (?, 1, ?, ?, ?)');
+foreach ([[1, 100, $now, 0], [1, 1000, $now, 10000000], [1, null, $now, 0],
+    [2, 100, $now, 125000000], [4, 1000, $stale, 0]] as $rate) {
     $link->execute($rate);
 }
 $profile = static function (string $field, string $op, $value): array {
@@ -61,6 +68,9 @@ $report = array_column(HardwareCompliance::report($filters), null, 'host');
 $tests->check('group only reports its hosts, in name order', ['different', 'missing', 'reference'] === array_keys($report));
 $tests->check('most recent suitable row wins even with a later null at tied time', 'Compliant' === $report['reference']['state']);
 $tests->check('different hardware and slower imaging link are deviations', 'Non-compliant' === $report['different']['state']);
+$slowLink = array_column($report['different']['rows'], null, 'metric')['link'];
+$tests->check('100 Mbps link fails a 1 Gbps rule even when recorded throughput reaches 1 Gbps',
+    'Non-compliant' === $slowLink['state'] && 100 === (int)$slowLink['observed'] && $now === $slowLink['time']);
 $tests->check('old imaging observation remains unknown', 'Unknown' === $report['missing']['state']
     && 'stale_observation' === $report['missing']['rows'][0]['reason']
     && $stale === $report['missing']['rows'][0]['time']);
@@ -109,6 +119,62 @@ $tests->check('deleting a native group removes its link but retains the profile'
 $pdo->exec("UPDATE inventory SET iSysproduct = 'Model changed manually' WHERE iHostID = 1");
 $tests->check('a manual edit cannot inherit native observation time', !in_array('product', array_column(HardwareCompliance::reference(10, 1, 30), 'metric'), true));
 
+$retired = HardwareCompliance::save(0, 0, 'Retired example', $profile('cpu', 'eq', 'Processor Alpha'));
+HardwareCompliance::assign($retired, 'group', 10, true);
+HardwareCompliance::assign($retired, 'hardwaremodel', 1, true);
+HardwareCompliance::save($retired, 1, 'Retired example', $profile('cpu', 'eq', 'Processor Alpha'));
+$tests->check('a stale editor cannot remove a newer policy', $testRefusal(409, static function () use ($retired): void {
+    HardwareCompliance::retire($retired, 1);
+}));
+HardwareCompliance::retire($retired, 2);
+$tests->check('removal withdraws the profile and both assignments', !isset(array_column(HardwareCompliance::profiles(), null, 'id')[$retired])
+    && [] === HardwareCompliance::attachments($retired));
+$tests->check('removal retains published revisions and audits the detached targets', 2 === (int)$pdo->query(
+    'SELECT COUNT(*) FROM hardwareComplianceRevisions WHERE hcrProfileID = ' . $retired
+)->fetchColumn() && 7 === (int)$pdo->query(
+    "SELECT COUNT(*) FROM auditLog WHERE alType = 'hardwarecompliance.change' AND alSubjectID = " . $retired
+)->fetchColumn());
+$tests->check('an archived profile cannot be reopened by posting revision zero', $testRefusal(409, static function () use ($retired, $profile): void {
+    HardwareCompliance::save($retired, 0, 'Retired example', $profile('cpu', 'eq', 'Processor Alpha'));
+}));
+
+$pdo->exec("INSERT INTO `groups` (groupID, groupName) VALUES (14, 'Large synthetic group')");
+$pdo->exec("INSERT INTO hardwareModels (hwmID, hwmName) VALUES (2, 'Temporary model')");
+for ($first = 100; $first < 5200; $first += 100) {
+    $values = [];
+    $members = [];
+    foreach (range($first, $first + 99) as $host) {
+        $values[] = "($host, 'synthetic-$host', 2)";
+        $members[] = "(14,$host)";
+    }
+    $pdo->exec('INSERT INTO hosts (hostID, hostName, hostHardwareModelID) VALUES ' . implode(',', $values));
+    $pdo->exec('INSERT INTO groupMembers (gmGroupID,gmHostID) VALUES ' . implode(',', $members));
+}
+HardwareCompliance::assign($id, 'group', 14, true);
+HardwareCompliance::assign($base, 'hardwaremodel', 2, true);
+$link->execute([5199, 100, $now, 125000000]);
+$largeFilters = array_replace($filters, ['group' => 14]);
+$total = 0;
+HardwareCompliance::eachReportedHost($largeFilters, static function (array $host) use (&$total): void {
+    $total += 2 === count($host['profiles']) ? 1 : 0;
+});
+$tests->check('all hosts beyond the former limit are evaluated with both profiles', 5100 === $total);
+$tests->check('evaluated filters reach hosts beyond the first batch', ['synthetic-5199'] === array_column(
+    HardwareCompliance::report(array_replace($largeFilters, ['state' => 'Non-compliant', 'metric' => 'link'])),
+    'host'
+));
+$pdo->exec('DELETE FROM hosts WHERE hostID = 5199');
+$tests->check('native host deletion removes the host and its imaging measurement', 0 === (int)$pdo->query(
+    'SELECT COUNT(*) FROM hostImagingRates WHERE hirHostID = 5199'
+)->fetchColumn() && [] === HardwareCompliance::report(array_replace($largeFilters, ['host' => 'synthetic-5199'])));
+$pdo->exec('DELETE FROM hardwareModels WHERE hwmID = 2');
+$tests->check('deleting a native model clears the host model, removes its link and retains the profile', 0 === (int)$pdo->query(
+    'SELECT COUNT(*) FROM hosts WHERE hostHardwareModelID = 2'
+)->fetchColumn() && [1] === array_map(
+    'intval',
+    array_column(HardwareCompliance::attachments($base), 'id')
+));
+
 $pdo->exec("INSERT INTO users (uId, uName, uPass) VALUES (2, 'scoped', 'fixture')");
 $pdo->exec("INSERT INTO sites (siteID, siteName) VALUES (1, 'Visible'), (2, 'Other')");
 $pdo->exec('INSERT INTO siteUserMembers (sumSiteID, sumUserID) VALUES (1, 2)');
@@ -132,6 +198,9 @@ $tests->check('scoped editor cannot create global policies or copy reference dat
     && $testRefusal(403, static function (): void {
         HardwareCompliance::reference(10, 1, 30);
     }));
+$tests->check('scoped editor cannot remove a policy', $testRefusal(403, static function () use ($id): void {
+    HardwareCompliance::retire($id, 1);
+}));
 $tests->check('delegated group editor cannot assign over mixed site membership', $testRefusal(403, static function () use ($id): void {
     HardwareCompliance::assign($id, 'group', 12, true);
 }));

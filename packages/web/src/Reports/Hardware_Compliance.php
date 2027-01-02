@@ -47,10 +47,25 @@ class Hardware_Compliance extends ReportManagement
             return;
         }
         if ('csv' === self::input(INPUT_GET, 'format')) {
-            $this->writeCsv($this->reportRows()['data']);
+            $this->writeCsv($filters);
             return;
         }
-        $hosts = HardwareCompliance::report($filters);
+        $requested = self::integer(INPUT_GET, 'page', 1);
+        $hosts = [];
+        $lastPage = [];
+        $count = 0;
+        HardwareCompliance::eachReportedHost($filters, static function (array $host) use ($requested, &$hosts, &$lastPage, &$count): void {
+            $page = intdiv($count, self::PER_PAGE) + 1;
+            if ($page === $requested) {
+                $hosts[] = $host;
+            }
+            if (0 === $count % self::PER_PAGE) {
+                $lastPage = [];
+            }
+            $lastPage[] = $host;
+            ++$count;
+        });
+        $pages = max(1, (int)ceil($count / self::PER_PAGE));
         echo '<h2>' . \Initiator::e($this->title) . '</h2>';
         echo '<p>' . \Initiator::e(_('This report evaluates visible assignments. FOS usable RAM can be lower than installed RAM. Historical imaging link speed describes the link during imaging.')) . '</p>';
         echo '<p><a href="' . \Initiator::e(self::url(['view' => 'profiles', 'group' => $filters['group'], 'age' => $filters['age']])) . '">'
@@ -58,7 +73,7 @@ class Hardware_Compliance extends ReportManagement
         $this->filterForm($filters);
         echo '<p><a class="btn btn-primary" href="' . \Initiator::e(self::url($filters + ['format' => 'csv'])) . '">'
             . \Initiator::e(_('Export CSV')) . '</a></p>';
-        $this->reportTable($hosts, $filters);
+        $this->reportTable($requested > $pages ? $lastPage : $hosts, $count, min($requested, $pages), $pages, $filters);
     }
 
     /**
@@ -85,7 +100,8 @@ class Hardware_Compliance extends ReportManagement
     public function exportAll()
     {
         try {
-            $this->writeCsv($this->reportRows()['data']);
+            Authorization::assertPermission('host.view');
+            $this->writeCsv(self::filters());
         } catch (\Exception $error) {
             throw self::pageError($error);
         }
@@ -115,6 +131,9 @@ class Hardware_Compliance extends ReportManagement
                 self::input(INPUT_POST, 'name'),
                 self::submittedRules(is_array($alternatives) ? $alternatives : [])
             );
+        } elseif ('retire' === $action && 'yes' === self::input(INPUT_POST, 'confirm')) {
+            HardwareCompliance::retire($id, self::integer(INPUT_POST, 'revision'));
+            $id = 0;
         } elseif ('attach' === $action || 'detach' === $action) {
             HardwareCompliance::assign(
                 $id,
@@ -292,16 +311,14 @@ class Hardware_Compliance extends ReportManagement
         return $lines;
     }
 
-    private function reportTable(array $hosts, array $filters): void
+    private function reportTable(array $hosts, int $count, int $page, int $pages, array $filters): void
     {
-        $pages = max(1, (int)ceil(count($hosts) / self::PER_PAGE));
-        $page = min($pages, self::integer(INPUT_GET, 'page', 1));
         echo '<div class="table-responsive"><table class="table table-striped"><thead><tr>';
         foreach (self::heads() as $head) {
             echo '<th scope="col">' . \Initiator::e($head) . '</th>';
         }
         echo '</tr></thead><tbody>';
-        foreach (array_slice($hosts, ($page - 1) * self::PER_PAGE, self::PER_PAGE) as $host) {
+        foreach ($hosts as $host) {
             foreach (self::lines($host) as $line) {
                 echo '<tr>';
                 foreach ($line as $cell) {
@@ -311,7 +328,7 @@ class Hardware_Compliance extends ReportManagement
             }
         }
         echo '</tbody></table></div>';
-        echo '<p>' . \Initiator::e(sprintf(_('%1$d hosts. Page %2$d of %3$d.'), count($hosts), $page, $pages)) . '</p>';
+        echo '<p>' . \Initiator::e(sprintf(_('%1$d hosts. Page %2$d of %3$d.'), $count, $page, $pages)) . '</p>';
         foreach ([[$page - 1, _('Previous')], [$page + 1, _('Next')]] as [$number, $label]) {
             if ($number > 0 && $number <= $pages) {
                 echo '<a class="btn btn-secondary me-2" href="' . \Initiator::e(self::url($filters + ['page' => $number]))
@@ -320,7 +337,33 @@ class Hardware_Compliance extends ReportManagement
         }
     }
 
-    private function writeCsv(array $lines): void
+    private function writeCsv(array $filters): void
+    {
+        $stream = fopen('php://temp', 'w+b');
+        if (false === $stream) {
+            throw new \RuntimeException(_('The CSV export could not be opened.'), 500);
+        }
+        try {
+            if (false === fwrite($stream, "\xEF\xBB\xBF") || false === fputcsv($stream, self::heads(), ',', '"', '')) {
+                throw new \RuntimeException(_('The CSV export could not be written.'), 500);
+            }
+            HardwareCompliance::eachReportedHost($filters, static function (array $host) use ($stream): void {
+                foreach (self::lines($host) as $line) {
+                    if (false === fputcsv($stream, array_map([self::class, 'csvFormulaSafe'], $line), ',', '"', '')) {
+                        throw new \RuntimeException(_('The CSV export could not be written.'), 500);
+                    }
+                }
+            });
+            rewind($stream);
+            $this->sendCsv($stream);
+        } finally {
+            fclose($stream);
+        }
+        exit;
+    }
+
+    /** @param resource $stream */
+    private function sendCsv($stream): void
     {
         while (ob_get_level()) {
             ob_end_clean();
@@ -328,17 +371,7 @@ class Hardware_Compliance extends ReportManagement
         header('Content-Type: text/csv; charset=UTF-8');
         header('Content-Disposition: attachment; filename="hardware-compliance.csv"');
         header('Cache-Control: private, no-store');
-        $stream = fopen('php://output', 'w');
-        if (false === $stream) {
-            throw new \RuntimeException(_('The CSV export could not be opened.'), 500);
-        }
-        fwrite($stream, "\xEF\xBB\xBF");
-        fputcsv($stream, self::heads(), ',', '"', '');
-        foreach ($lines as $line) {
-            fputcsv($stream, array_map([self::class, 'csvFormulaSafe'], $line), ',', '"', '');
-        }
-        fclose($stream);
-        exit;
+        fpassthru($stream);
     }
 
     private function profiles(array $filters): void
@@ -382,6 +415,13 @@ class Hardware_Compliance extends ReportManagement
         }
         (new Page())->addJavascript('js/fog/report/fog.hardware.compliance.js');
         $this->editor($id, $profile, $alternatives);
+        if ($id) {
+            self::postForm(['action' => 'retire', 'profile' => $id, 'revision' => $profile['revision']]);
+            echo '<label class="form-check-label"><input class="form-check-input" type="checkbox" name="confirm" value="yes" required> '
+                . \Initiator::e(_('Remove this profile and its assignments. Published revisions remain in the database.')) . '</label> ';
+            self::submit(_('Remove profile'));
+            echo '</form>';
+        }
     }
 
     private function readRules(array $profile): void

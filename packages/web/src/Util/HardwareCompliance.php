@@ -18,8 +18,7 @@ use FOG\Router\V2Name;
  */
 final class HardwareCompliance extends FOGBase
 {
-    const MAX_HOSTS = 5000;
-    const MAX_REPORT_ROWS = 25000;
+    const HOST_BATCH = 250;
     const HOST_COLUMNS = 'h.hostID, h.hostName, h.hostHardwareModelID,'
         . ' h.hostSbState, h.hostSbStateTime, h.hostReplacedTime';
     const TARGETS = [
@@ -133,7 +132,7 @@ final class HardwareCompliance extends FOGBase
             }
             if ($id) {
                 $existing = self::rows('SELECT hcpRevision FROM hardwareComplianceProfiles WHERE hcpID = ?', [$id]);
-                if (!$existing || (int)$existing[0]['hcpRevision'] !== $revision) {
+                if ($revision < 1 || !$existing || (int)$existing[0]['hcpRevision'] !== $revision) {
                     throw new \RuntimeException(_('This profile has changed. Open it again before saving.'), 409);
                 }
                 self::write(
@@ -169,6 +168,30 @@ final class HardwareCompliance extends FOGBase
     private static function lockPolicies(): void
     {
         self::rows('SELECT hcpID FROM hardwareComplianceProfiles ORDER BY hcpID FOR UPDATE');
+    }
+
+    public static function retire(int $id, int $revision): void
+    {
+        if (!self::canEdit()) {
+            throw new \RuntimeException(_('You cannot edit hardware compliance profiles.'), 403);
+        }
+        self::$DB->transaction(static function () use ($id, $revision): void {
+            self::lockPolicies();
+            $current = self::rows('SELECT hcpName, hcpRevision FROM hardwareComplianceProfiles WHERE hcpID = ?', [$id]);
+            if ($revision < 1 || !$current || (int)$current[0]['hcpRevision'] !== $revision) {
+                throw new \RuntimeException(_('This profile has changed. Open it again before removing it.'), 409);
+            }
+            $name = (string)$current[0]['hcpName'];
+            foreach (self::TARGETS as $type => [, , , $link]) {
+                foreach (self::rows("SELECT hcaTargetID FROM `$link` WHERE hcaProfileID = ?", [$id]) as $target) {
+                    self::audit($id, $name, sprintf(_('Detached from %1$s %2$d'), $type, $target['hcaTargetID']));
+                }
+                self::write("DELETE FROM `$link` WHERE hcaProfileID = ?", [$id]);
+            }
+            // Revision zero has no published rules. Keep the profile identity and its revisions for audit.
+            self::write('UPDATE hardwareComplianceProfiles SET hcpRevision = 0 WHERE hcpID = ?', [$id]);
+            self::audit($id, $name, _('Removed hardware compliance profile'));
+        });
     }
 
     public static function attachments(int $profile): array
@@ -283,7 +306,17 @@ final class HardwareCompliance extends FOGBase
                 . " WHERE h.hostID IN ($ids) AND " . self::scope('hardwaremodel', 't.hwmID')
             ));
         }
-        $profiles = array_column(self::profiles(), null, 'id');
+        if (!$assignments) {
+            return [];
+        }
+        // The assignment queries already selected targets visible to this user.
+        $profileIDs = implode(',', array_unique(array_map('intval', array_column($assignments, 'profile'))));
+        $profiles = array_column(self::rows(
+            'SELECT p.hcpID AS id, p.hcpName AS name, p.hcpRevision AS revision, r.hcrRules AS rules'
+            . ' FROM hardwareComplianceProfiles p JOIN hardwareComplianceRevisions r'
+            . ' ON r.hcrProfileID = p.hcpID AND r.hcrRevision = p.hcpRevision'
+            . " WHERE p.hcpID IN ($profileIDs)"
+        ), null, 'id');
         $rules = [];
         $contexts = [];
         foreach ($assignments as $assignment) {
@@ -311,31 +344,44 @@ final class HardwareCompliance extends FOGBase
     private static function checkPolicies(int $profile): void
     {
         $scoped = self::scope('host', 'h.hostID');
-        $hosts = self::rows(
-            'SELECT h.hostID FROM hosts h WHERE ' . $scoped
+        $where = $scoped
             . ' AND (EXISTS (SELECT 1 FROM hardwareComplianceModels l WHERE l.hcaProfileID = ?'
             . ' AND l.hcaTargetID = h.hostHardwareModelID)'
             . ' OR EXISTS (SELECT 1 FROM groupMembers m JOIN hardwareComplianceGroups l'
-            . ' ON l.hcaTargetID = m.gmGroupID WHERE l.hcaProfileID = ? AND m.gmHostID = h.hostID))'
-            . ' ORDER BY h.hostID LIMIT ' . (self::MAX_HOSTS + 1),
-            [$profile, $profile]
-        );
-        self::checkSize($hosts);
-        foreach (self::contexts($hosts) as $context) {
-            $issue = HardwareComplianceRules::policyIssue($context);
-            if ('' !== $issue) {
-                throw new \RuntimeException(
-                    self::reason($issue) . ' ' . implode(', ', self::contextLabels($context)),
-                    409
-                );
+            . ' ON l.hcaTargetID = m.gmGroupID WHERE l.hcaProfileID = ? AND m.gmHostID = h.hostID))';
+        foreach (self::hostBatches($where, [$profile, $profile]) as $hosts) {
+            $seen = [];
+            foreach (self::contexts($hosts) as $context) {
+                $key = implode(',', array_keys($context));
+                if (!isset($seen[$key])) {
+                    $issue = HardwareComplianceRules::policyIssue($context);
+                    if ('' !== $issue) {
+                        throw new \RuntimeException(
+                            self::reason($issue) . ' ' . implode(', ', self::contextLabels($context)),
+                            409
+                        );
+                    }
+                    $seen[$key] = true;
+                }
             }
         }
     }
 
-    private static function checkSize(array $hosts): void
+    private static function hostBatches(string $where, array $params): \Generator
     {
-        if (count($hosts) > self::MAX_HOSTS) {
-            throw new \RuntimeException(_('Too many hosts. Narrow the hardware compliance selection.'), 422);
+        $query = 'SELECT ' . self::HOST_COLUMNS . ' FROM hosts h WHERE ' . $where;
+        $order = ' ORDER BY h.hostName, h.hostID LIMIT ' . self::HOST_BATCH;
+        $hosts = self::rows($query . $order, $params);
+        while ($hosts) {
+            yield $hosts;
+            $last = end($hosts);
+            if (count($hosts) < self::HOST_BATCH) {
+                break;
+            }
+            $hosts = self::rows(
+                $query . ' AND (h.hostName > ? OR (h.hostName = ? AND h.hostID > ?))' . $order,
+                array_merge($params, [$last['hostName'], $last['hostName'], (int)$last['hostID']])
+            );
         }
     }
 
@@ -348,53 +394,55 @@ final class HardwareCompliance extends FOGBase
 
     public static function report(array $filters): array
     {
-        return self::$DB->transaction(static function () use ($filters): array {
-            [$where, $params] = self::hostWhere($filters);
-            $hosts = self::rows(
-                'SELECT ' . self::HOST_COLUMNS . ' FROM hosts h WHERE ' . $where
-                . ' ORDER BY h.hostName, h.hostID LIMIT ' . (self::MAX_HOSTS + 1),
-                $params
-            );
-            self::checkSize($hosts);
-            $contexts = self::contexts($hosts);
-            $evidence = self::evidence($hosts, $filters['age']);
-            $result = [];
-            $issues = [];
-            $lineCount = 0;
-            foreach ($hosts as $host) {
-                $id = (int)$host['hostID'];
-                $context = $contexts[$id] ?? [];
-                if ($filters['profile'] && !isset($context[$filters['profile']])) {
-                    continue;
-                }
-                $key = implode(',', array_map(static function (array $profile): int {
-                    return $profile['revision'];
-                }, $context)) . ':' . implode(',', array_keys($context));
-                $issues[$key] = $issues[$key] ?? HardwareComplianceRules::policyIssue($context);
-                $evaluated = HardwareComplianceRules::evaluate($context, $evidence[$id], $issues[$key]);
-                if ('' !== $filters['state'] && $evaluated['state'] !== $filters['state']) {
-                    continue;
-                }
-                if ('' !== $filters['metric'] || '' !== $filters['reason']) {
-                    $evaluated['rows'] = array_values(array_filter(
-                        $evaluated['rows'],
-                        static function (array $row) use ($filters): bool {
-                            return ('' === $filters['metric'] || $filters['metric'] === $row['metric'])
-                                && ('' === $filters['reason'] || $filters['reason'] === $row['reason']);
-                        }
-                    ));
-                    if (!$evaluated['rows'] && ('' !== $filters['metric'] || $evaluated['reason'] !== $filters['reason'])) {
-                        continue;
-                    }
-                }
-                $lineCount += max(1, count($evaluated['rows']));
-                if ($lineCount > self::MAX_REPORT_ROWS) {
-                    throw new \RuntimeException(_('Too many rule results. Narrow the hardware compliance selection.'), 422);
-                }
-                $result[] = $evaluated + ['host' => (string)$host['hostName'], 'profiles' => self::contextLabels($context)];
-            }
-            return $result;
+        $result = [];
+        self::eachReportedHost($filters, static function (array $host) use (&$result): void {
+            $result[] = $host;
         });
+        return $result;
+    }
+
+    public static function eachReportedHost(array $filters, callable $consume): void
+    {
+        self::$DB->transaction(static function () use ($filters, $consume): void {
+            [$where, $params] = self::hostWhere($filters);
+            $now = self::niceDate()->getTimestamp();
+            foreach (self::hostBatches($where, $params) as $hosts) {
+                self::reportBatch($hosts, $filters, $now, $consume);
+            }
+        });
+    }
+
+    private static function reportBatch(array $hosts, array $filters, int $now, callable $consume): void
+    {
+        $contexts = self::contexts($hosts);
+        $evidence = self::evidence($hosts, $filters['age'], $now);
+        $issues = [];
+        foreach ($hosts as $host) {
+            $id = (int)$host['hostID'];
+            $context = $contexts[$id] ?? [];
+            if ($filters['profile'] && !isset($context[$filters['profile']])) {
+                continue;
+            }
+            $key = implode(',', array_keys($context));
+            $issues[$key] = $issues[$key] ?? HardwareComplianceRules::policyIssue($context);
+            $evaluated = HardwareComplianceRules::evaluate($context, $evidence[$id], $issues[$key]);
+            if ('' !== $filters['state'] && $evaluated['state'] !== $filters['state']) {
+                continue;
+            }
+            if ('' !== $filters['metric'] || '' !== $filters['reason']) {
+                $evaluated['rows'] = array_values(array_filter(
+                    $evaluated['rows'],
+                    static function (array $row) use ($filters): bool {
+                        return ('' === $filters['metric'] || $filters['metric'] === $row['metric'])
+                            && ('' === $filters['reason'] || $filters['reason'] === $row['reason']);
+                    }
+                ));
+                if (!$evaluated['rows'] && ('' !== $filters['metric'] || $evaluated['reason'] !== $filters['reason'])) {
+                    continue;
+                }
+            }
+            $consume($evaluated + ['host' => (string)$host['hostName'], 'profiles' => self::contextLabels($context)]);
+        }
     }
 
     public static function referenceHosts(int $group): array
@@ -404,27 +452,32 @@ final class HardwareCompliance extends FOGBase
         }
         $filters = ['group' => $group, 'model' => 0, 'host' => ''];
         [$where, $params] = self::hostWhere($filters);
-        $hosts = self::rows(
-            'SELECT ' . self::HOST_COLUMNS . ' FROM hosts h WHERE ' . $where
-            . ' ORDER BY h.hostName, h.hostID LIMIT ' . (self::MAX_HOSTS + 1),
+        return self::rows(
+            'SELECT h.hostID, h.hostName FROM hosts h WHERE ' . $where
+            . ' ORDER BY h.hostName, h.hostID',
             $params
         );
-        self::checkSize($hosts);
-        return $hosts;
     }
 
     public static function reference(int $group, int $host, int $age): array
     {
+        if (!self::canEdit() || !Authorization::can('host.view')) {
+            throw new \RuntimeException(_('You cannot create hardware compliance profiles.'), 403);
+        }
         if ($group < 1) {
             throw new \InvalidArgumentException(_('Select a reference group first.'));
         }
         return self::$DB->transaction(static function () use ($group, $host, $age): array {
-            $hosts = array_column(self::referenceHosts($group), null, 'hostID');
-            if (!isset($hosts[$host])) {
+            [$where, $params] = self::hostWhere(['group' => $group, 'model' => 0, 'host' => '']);
+            $hosts = self::rows(
+                'SELECT ' . self::HOST_COLUMNS . ' FROM hosts h WHERE ' . $where . ' AND h.hostID = ?',
+                array_merge($params, [$host])
+            );
+            if (!$hosts) {
                 throw new \RuntimeException(_('A referenced object does not exist.'), 404);
             }
             $rules = [];
-            foreach (self::evidence([$hosts[$host]], $age)[$host] as $metric => $fact) {
+            foreach (self::evidence($hosts, $age)[$host] as $metric => $fact) {
                 if ('' === $fact['reason']) {
                     $rules[] = [
                         'metric' => $metric,
@@ -461,7 +514,7 @@ final class HardwareCompliance extends FOGBase
      * Read each native source with its own observation time. No inventory
      * field takes its age from another observation or from the row creation.
      */
-    private static function evidence(array $hosts, int $age): array
+    private static function evidence(array $hosts, int $age, ?int $now = null): array
     {
         if (!$hosts) {
             return [];
@@ -480,7 +533,7 @@ final class HardwareCompliance extends FOGBase
             . ' ORDER BY l.hirRecordedAt DESC, l.hirID DESC LIMIT 1)'
             . " WHERE h.hostID IN ($ids)"
         ), null, 'hirHostID');
-        $now = self::niceDate()->getTimestamp();
+        $now = $now ?? self::niceDate()->getTimestamp();
         $cutoff = $now - $age * 86400;
         $result = [];
         foreach ($hosts as $host) {
