@@ -560,6 +560,24 @@ class Resolver extends FOGBase
      */
     public static function resolveCertificates(array $hostIDs)
     {
+        return array_map('array_keys', self::certificateSources($hostIDs));
+    }
+
+    /**
+     * The certificates of resolveCertificates(), in its order, each with
+     * every grant that gives it. The host tab shows these, so that it and the
+     * agent read one resolution.
+     *
+     * @param array $hostIDs the hosts to resolve for
+     *
+     * @return array hostID => [certificateID => [['groupID' => int,
+     *               'bundleID' => int], ...]]. Both are 0 for the host's own
+     *               grant. A bundle grant of the host or its hardware model
+     *               has groupID 0.
+     * @throws \RuntimeException on any query failure
+     */
+    public static function certificateSources(array $hostIDs)
+    {
         $hostIDs = self::_ids($hostIDs);
         if (count($hostIDs) < 1) {
             return [];
@@ -591,16 +609,27 @@ class Resolver extends FOGBase
 
         $resolved = [];
         foreach ($hostIDs as $hostID) {
-            $out = $direct[$hostID] ?? [];
+            $out = [];
+            foreach ($direct[$hostID] ?? [] as $id) {
+                $out[$id][] = ['groupID' => 0, 'bundleID' => 0];
+            }
             foreach ($ordered as $groupID) {
-                if (isset($groupsByHost[$hostID][$groupID])) {
-                    $out = array_merge($out, $byGroup[$groupID] ?? []);
+                if (!isset($groupsByHost[$hostID][$groupID])) {
+                    continue;
+                }
+                foreach ($byGroup[$groupID] ?? [] as $id) {
+                    $out[$id][] = ['groupID' => $groupID, 'bundleID' => 0];
                 }
             }
             foreach ($grants[$hostID] ?? [] as $grant) {
-                $out = array_merge($out, array_column($items[$grant['bundleID']] ?? [], 'id'));
+                foreach ($items[$grant['bundleID']] ?? [] as $item) {
+                    $out[$item['id']][] = [
+                        'groupID' => $grant['groupID'],
+                        'bundleID' => $grant['bundleID']
+                    ];
+                }
             }
-            $resolved[$hostID] = array_values(array_unique($out));
+            $resolved[$hostID] = $out;
         }
 
         return $resolved;

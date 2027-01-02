@@ -67,6 +67,9 @@ class State extends FOGBase
         // The agent runs capabilities in this order, so software comes
         // before snapin: packages are installed before any snapin runs. A
         // Sysprep snapin must not run before its software (forum 18322).
+        // Certificates come before both: a package source behind the CA
+        // then works in the same pass (#4440).
+        'certificates' => 'certificates',
         'software' => 'software',
         'snapin' => 'snapinclient',
         'power' => 'powermanagement',
@@ -115,6 +118,7 @@ class State extends FOGBase
         'snapin' => Snapins::class,
         'software' => SoftwareSet::class,
         'printers' => PrinterSet::class,
+        'certificates' => CertificateSet::class,
         // The row here is the host's own membership, and the agent
         // addresses it by the only id it knows: its host id. Deliberately
         // an ITEM report and not a shape of its own -- the outer `status`
@@ -511,6 +515,15 @@ class State extends FOGBase
                 if (null !== $winpe) {
                     $state['task']['winpe'] = $winpe;
                 }
+            }
+        }
+        if (in_array('certificates', $capabilities, true)) {
+            // The CA certificates the computer has to trust (ADR 0073).
+            // Omitted on any error: no block means "do nothing", and an
+            // empty list removes certificates.
+            $certificates = CertificateSet::desired($Host);
+            if (null !== $certificates) {
+                $state['certificates'] = $certificates;
             }
         }
         if (in_array('snapin', $capabilities, true)) {

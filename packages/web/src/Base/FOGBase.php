@@ -2661,6 +2661,9 @@ abstract class FOGBase
         //     FOG_CLIENT_<name>_ENABLED in lowercase.
         $services = [
             'autologout' => 'autologoff',
+            // The values come back in setting name order, and the names here
+            // pair with them by position: keep this list in that order.
+            'certificates' => true,
             'hostnamechanger' => true,
             'hostregister' => true,
             'powermanagement' => true,

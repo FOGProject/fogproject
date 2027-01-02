@@ -5556,13 +5556,15 @@ abstract class FOGPage extends FOGBase
         }
         ob_end_clean();
         try {
-            // The legacy client has no module for `software`: the agent
-            // takes it through /agent/v1 (Agent\State). Left in this list
-            // the default branch below resolves the key to Items\Software,
-            // which has no json(), and every legacy check-in fatals.
+            // The legacy client has no module for `software` or
+            // `certificates`: the agent takes them through /agent/v1
+            // (Agent\State). Left in this list the default branch below
+            // resolves the key to a class with no json(), and every legacy
+            // check-in fatals.
             $igMods = [
                 'hostregister',
                 'software',
+                'certificates',
             ];
             $globalModules = array_diff(
                 self::getGlobalModuleStatus(false, true),
