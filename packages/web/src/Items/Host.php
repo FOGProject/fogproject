@@ -3758,10 +3758,6 @@ class Host extends FOGController
                         }
                     );
                 }
-                // It can have started since the check above (#4696).
-                if ($staleTask && ($running = $this->_runningFosTask())) {
-                    throw new DeployRefused(self::activeTaskMessage($running));
-                }
                 // A Deploy starts clean; a capture does only when asked to. Cancel
                 // the snapins an earlier task left queued, and drop the cached job
                 // so a Deploy with snapins opens a new job instead of appending to
@@ -3776,6 +3772,10 @@ class Host extends FOGController
                     $cancelSnapins,
                     &$serverFault
                 ): void {
+                    // It can have started since the check above (#4696).
+                    if ($staleTask && ($running = $this->_runningFosTask())) {
+                        throw new DeployRefused(self::activeTaskMessage($running));
+                    }
                     if ($staleTask && !$staleTask->cancel()) {
                         $serverFault = true;
                         throw new ServerFault(_('Unable to update task'));

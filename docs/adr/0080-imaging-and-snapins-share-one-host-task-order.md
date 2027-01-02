@@ -48,14 +48,17 @@ snapins. Existing jobs with no parent keep their compatibility handling. A
 named schema step adds the nullable link, without backfilling ambiguous jobs.
 If the database saves the cancellation of a task and the cancellation of its
 job fails, neither client may take that job. A retry resolves the same linked
-job by task ID.
+job by task ID. The stored ID survives removal of the task from history. A
+bound job with a missing parent cannot fall back to the unbound-job path.
 
 Selection and the identity of an existing task are separate. A task ID or
 report token keeps its existing scope. FOS check-in can wait when the shared
 order selects a different task. Such a request must never be rebound to a
 different image. Legacy FOS lookup for status and terminal reports keeps its
 existing behavior. The #4696 protection for running FOS tasks still applies
-when a new imaging task is submitted.
+when a new imaging task is submitted. The conflict admission and confirmed
+cancellation paths from #4015 acquire the same host-order lock before taking
+native row or port locks.
 
 ## Consequences
 
@@ -64,3 +67,8 @@ intentional: the deployment still owns the next change to the disk. Canceling
 the deployment lets the client reevaluate the snapin. Task names can be edited
 without changing the coordinated order. Firmware, Maintenance, independent
 software and wider workflow ordering remain separate decisions.
+
+The shared start boundary is the foundation for [#4685](https://github.com/FOGProject/fogproject/issues/4685#issuecomment-8283165320)
+and [#4123](https://github.com/FOGProject/fogproject/issues/4123#issuecomment-8281959758).
+Task-scoped SSH lifetime and future Maintenance rules are defined by those
+issues. This decision covers deployment, capture and snapins.

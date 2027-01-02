@@ -168,9 +168,13 @@ final class V2Entity extends FOGBase
      */
     const NUMBERS = ['task' => ['diskselect' => [0, 1, 2]]];
     /**
-     * Columns that no code reads or writes, so v2 does not have them.
+     * Internal or unused columns that v2 does not expose.
      */
-    const HIDDEN = ['plugin' => ['pAnon5'], 'task' => ['NFSFailures']];
+    const HIDDEN = [
+        'plugin' => ['pAnon5'],
+        'task' => ['NFSFailures'],
+        'snapinjob' => ['taskID'],
+    ];
     /**
      * The lists of related values an object carries: v2 name => where they
      * are. `class` is the association class, `owner` its field for this
