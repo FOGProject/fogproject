@@ -276,6 +276,7 @@ foreach ($members as $member) {
     $memberHost = (int)$memberTask->get('hostID');
     $binding = $pdo->query('SELECT `bptRevisionID` FROM `biosProfileTasks` WHERE `bptTaskID` = ' . $member['id']);
     $checks->check('group participant pins the revision', (int)$binding->fetchColumn() === $r2);
+    $binding->closeCursor();
     $groupToken = $start($member['id']);
     BiosProfileTask::assertCheckIn(new Task($member['id']), new Host($memberHost), $member['id'], $groupToken, $address);
     $pdo->exec('UPDATE `tasks` SET `taskStateID` = ' . (int)TaskState::getCancelledState() . ' WHERE `taskID` = ' . $member['id']);
@@ -299,6 +300,9 @@ if ($runtime !== false && is_file($runtime)) {
     $port = (int)substr($listen, strrpos($listen, ':') + 1);
     $database = $pdo->query('SELECT DATABASE()');
     putenv('FOG_A1_FIXTURE_DB=' . ($database ? $database->fetchColumn() : ''));
+    if ($database !== false) {
+        $database->closeCursor();
+    }
     $log = tempnam(sys_get_temp_dir(), 'bios-profile-http-');
     if ($log === false) {
         throw new \RuntimeException('Could not allocate the fixture HTTP log.');

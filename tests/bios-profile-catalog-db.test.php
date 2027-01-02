@@ -77,8 +77,14 @@ try {
 }
 $count = $pdo->query('SELECT COUNT(*) FROM `hardwareModelBiosProfileRevisions`');
 requireCatalogResult($count !== false && (int)$count->fetchColumn() === 4, 'Failed saves leave the catalog unchanged');
+if ($count !== false) {
+    $count->closeCursor();
+}
 $audits = $pdo->query("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'hardwaremodel.biosprofile'");
 requireCatalogResult($audits !== false && (int)$audits->fetchColumn() === 4, 'Each saved revision is audited');
+if ($audits !== false) {
+    $audits->closeCursor();
+}
 BiosProfileCatalog::change(1, $id, 'Renamed');
 $profiles = array_column(BiosProfileCatalog::profiles(1), null, 'id');
 requireCatalogResult($profiles[$id]['name'] === 'Renamed' && $profiles[$id]['revision'] === $updated, 'Rename keeps the ID and head revision');
